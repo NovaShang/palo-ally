@@ -36,10 +36,11 @@ type InFlightOwner = { origin: Channel; wechat?: WechatReplyTarget; sentAt?: num
 // What the assistant is told after the watchdog restarted it mid-turn (its own turn; a host-initiated one).
 const stallContinueProactive = (): string => t("stall.continueProactive");
 
-// Compaction (PRD §6.1): Claude Code compacts natively when the context nears
-// session.compactWindowTokens (passed as its autoCompactWindow). The host adds
-// one trigger: compact before the prompt cache expires, at a clean break. A
-// clean break means nothing is running or waiting and the owner has been quiet this long.
+// Compaction (PRD §6.1): the host compacts a big context once the assistant
+// has been idle a while, at a clean break (agent/idleCompact.ts); Claude Code
+// compacts natively mid-work only near session.compactWindowTokens (passed as
+// its autoCompactWindow), the backstop. A clean break means nothing is running
+// or waiting and the owner has been quiet this long.
 export const COMPACT_QUIET_MS = 5 * 60_000;
 // stripSkip removes the "[skip]" marker a proactive turn uses to stay silent.
 

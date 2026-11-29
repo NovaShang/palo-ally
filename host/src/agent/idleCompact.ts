@@ -1,10 +1,10 @@
-// Idle compaction (flag `autoCompact`, the assistant's), mirroring Claude
-// Code's own (2.1.299): once the session has been idle most of the prompt
-// cache's one-hour life, a big context is compacted before the cache expires,
-// so the next message doesn't re-read the whole thing at full price. Claude
-// Code's version is server-gated and terminal-only; SDK sessions don't get it.
-// The timer starts when a turn ends. (Size-based compaction is Claude Code's:
-// session.compactWindowTokens.) It compacts only at a clean break.
+// Idle compaction (flag `autoCompact`, the assistant's): once the context is
+// past session.idleCompactMinTokens, it is compacted at the first idle stretch
+// of session.idleCompactMinutes, so the owner isn't kept waiting by a
+// compaction mid-work (Claude Code's own, near session.compactWindowTokens,
+// is only the backstop). Idle within the prompt cache's hour, the compaction
+// itself reads the context at the cached price. The timer starts when a turn
+// ends. It compacts only at a clean break.
 import type { Audit } from "../audit.ts";
 import type { Config } from "../config.ts";
 

@@ -439,7 +439,7 @@ describe("native compaction at clean breaks", () => {
   };
   const later = (min: number) => Date.now() + min * 60_000;
 
-  test("idle 54 minutes with 200k+ of context: compacts once, never mid-exchange", async () => {
+  test("idle 10 minutes with 200k+ of context: compacts once, never mid-exchange", async () => {
     const { hub, driver } = makeHub({ script: compactScript });
     driver.contextTokens = 230_000;
     hub.userMessage("你好", "app");
@@ -448,10 +448,10 @@ describe("native compaction at clean breaks", () => {
     // the app's status carries it as a percent of the model's window
     // (past a 200k model's window: it runs on the long one)
     expect(hub.status()).toMatchObject({ contextTokens: 230_000, contextWindow: 1_000_000, contextPct: 23 });
-    // the owner just spoke and the cache is warm: nothing
+    // the owner just spoke, or only paused: nothing
     expect(hub.conversation.maybeIdleCompact()).toBeNull();
-    expect(hub.conversation.maybeIdleCompact(undefined, later(53))).toBeNull();
-    expect(hub.conversation.maybeIdleCompact(undefined, later(54))).toBe("started");
+    expect(hub.conversation.maybeIdleCompact(undefined, later(9))).toBeNull();
+    expect(hub.conversation.maybeIdleCompact(undefined, later(10))).toBe("started");
     await hub.idle();
     expect(driver.last!.sent.at(-1)).toBe("/compact");
     const audit = hub.audit.tail(20);
@@ -560,9 +560,15 @@ describe("native compaction at clean breaks", () => {
     const paths = tmpPaths();
     writeFileSync(paths.config, JSON.stringify({ session: { compactAfterTokens: 300_000, idleCompactHours: 5, compactBeforeBrief: false } }));
     const cfg = loadConfig(paths);
-    expect(cfg.session).toEqual({ compactWindowTokens: 200_000, idleCompactMinutes: 54, idleCompactMinTokens: 200_000 });
+    expect(cfg.session).toEqual({ compactWindowTokens: 400_000, idleCompactMinutes: 10, idleCompactMinTokens: 200_000 });
     writeFileSync(paths.config, JSON.stringify({ session: { idleCompactMinutes: 30 } }));
-    expect(loadConfig(paths).session).toMatchObject({ idleCompactMinutes: 30, compactWindowTokens: 200_000 });
+    expect(loadConfig(paths).session).toMatchObject({ idleCompactMinutes: 30, compactWindowTokens: 400_000 });
+    // The old defaults, as a saved config carries them: the new ones.
+    writeFileSync(paths.config, JSON.stringify({ session: { compactWindowTokens: 200_000, idleCompactMinutes: 54, idleCompactMinTokens: 200_000 } }));
+    expect(loadConfig(paths).session).toEqual({ compactWindowTokens: 400_000, idleCompactMinutes: 10, idleCompactMinTokens: 200_000 });
+    // Set on purpose: kept.
+    writeFileSync(paths.config, JSON.stringify({ session: { compactWindowTokens: 200_000, idleCompactMinutes: 20 } }));
+    expect(loadConfig(paths).session).toMatchObject({ compactWindowTokens: 200_000, idleCompactMinutes: 20 });
   });
 
   test("the harness' own auto-compaction is logged as such", async () => {
