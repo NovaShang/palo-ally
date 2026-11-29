@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Audit } from "../src/audit.ts";
 import { Bus } from "../src/bus.ts";
-import { PendingStore, SNOOZE_AFTER_REMINDER_MS, STALE_MS } from "../src/pending.ts";
+import { CONTEXT_MAX, PendingStore, SNOOZE_AFTER_REMINDER_MS, STALE_MS } from "../src/pending.ts";
 import { handleRpc } from "../src/rpc.ts";
 import type { FakeScript } from "./fakeDriver.ts";
 import { cleanup, makeHub, tick, tmpPaths } from "./helpers.ts";
@@ -38,6 +38,16 @@ describe("PendingStore", () => {
     expect(again.get(a.id)!.status).toBe("done");
     expect(again.get(b.id)!.status).toBe("open");
     cleanup(paths);
+  });
+
+  test("a long background (a whole draft) is kept whole, up to the cap", () => {
+    const { s } = store();
+    const draft = "第一段。\n".repeat(2_000); // 10k characters
+    const a = s.add({ source: { kind: "palo", name: "Palo" }, title: "这封信能发吗", context: draft });
+    expect(a.context).toBe(draft.trim());
+    const b = s.add({ source: { kind: "palo", name: "Palo" }, title: "这份更长的呢", context: "字".repeat(CONTEXT_MAX + 500) });
+    expect(b.context!.length).toBeLessThanOrEqual(CONTEXT_MAX);
+    expect(b.context!.length).toBeGreaterThan(CONTEXT_MAX - 10);
   });
 
   test("a brief mentions an item left open three days, once; days later it's put away (still listed)", () => {

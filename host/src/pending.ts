@@ -16,6 +16,11 @@ import { t } from "./i18n/index.ts";
 // step): the list is everything that waits, and the apps' badges count it.
 // One store, kept on disk; `pending.updated` carries each change to the apps.
 
+// An item's background: a sentence or two, or the whole of what the owner
+// decides on (a draft, a letter, the details). The card shows its start and
+// opens to all of it.
+export const CONTEXT_MAX = 20_000;
+
 /** Open this long: a brief mentions it once. */
 export const STALE_MS = 3 * 24 * 3600_000;
 /** Mentioned and still open this much later: put away (已收起), still listed. */
@@ -106,7 +111,7 @@ export class PendingStore {
       id: newId("p_"),
       source: n.source,
       title,
-      ...(n.context?.trim() ? { context: truncate(n.context.trim(), 600) } : {}),
+      ...(n.context?.trim() ? { context: truncate(n.context.trim(), CONTEXT_MAX) } : {}),
       ...(options.length ? { options } : {}),
       createdAt: this.now(),
       blocking: !!n.blocking,
@@ -223,7 +228,7 @@ export class PendingStore {
     if (!cur) return this.add(n);
     if (cur.status !== "open") return wire(cur);
     const title = truncate(n.title.trim().replace(/\s+/g, " "), 200);
-    const context = n.context?.trim() ? truncate(n.context.trim(), 600) : undefined;
+    const context = n.context?.trim() ? truncate(n.context.trim(), CONTEXT_MAX) : undefined;
     let changed = false;
     if (title && cur.title !== title) (cur.title = title), (changed = true);
     if (context !== cur.context) {

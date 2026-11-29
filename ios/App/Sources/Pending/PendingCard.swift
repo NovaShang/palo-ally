@@ -40,7 +40,7 @@ struct PendingCard<Content: View, Actions: View>: View {
     let header: PendingCardHeader
     /// What to decide.
     let title: String
-    /// One line of background (a few when it's all there is).
+    /// Its background: a few lines, opening to all of it (a whole draft).
     var background: String? = nil
     var error: String? = nil
     /// Inside a list row: a little tighter.
@@ -62,11 +62,8 @@ struct PendingCard<Content: View, Actions: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let background, !background.isEmpty {
-                Text(background)
+                PendingBackground(text: background, lines: compact ? 3 : 6)
                     .font(compact ? .footnote : .subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(compact ? 3 : 6)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             content()
             actions()
@@ -82,6 +79,52 @@ struct PendingCard<Content: View, Actions: View>: View {
             RoundedRectangle(cornerRadius: compact ? 14 : 18, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
         }
+    }
+}
+
+/// A card's background: its first lines, and when there's more, a tap opens
+/// it to all of it (selectable then, to copy a draft out).
+struct PendingBackground: View {
+    let text: String
+    let lines: Int
+    @State private var expanded = false
+    @State private var shown: CGFloat = 0 // the cut-short text's height
+    @State private var full: CGFloat = 0 // the whole text's, at the same width
+
+    private var cut: Bool { full > shown + 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if expanded {
+                Text(text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(text)
+                    .lineLimit(lines)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                    .background(alignment: .top) {
+                        Text(text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
+                    }
+            }
+            if cut || expanded {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .contentShape(.rect)
+        .onTapGesture {
+            guard cut || expanded else { return }
+            withAnimation(.snappy) { expanded.toggle() }
+        }
+        .accessibilityAddTraits(cut || expanded ? .isButton : [])
     }
 }
 
