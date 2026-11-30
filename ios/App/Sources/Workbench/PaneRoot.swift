@@ -338,6 +338,7 @@ private struct PaneTitle: View {
 private struct PaneStatusButton: View {
     let id: String
     let details: TileDetails
+    @Environment(WindowModel.self) private var model
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -354,7 +355,10 @@ private struct PaneStatusButton: View {
         }
         .buttonStyle(.plain)
         .popover(isPresented: details.binding(id)) {
-            PaneDetail(id: id, details: details)
+            AgentDetailView()
+                .environment(model)
+                .environment(store.palStore(id))
+                .environment(\.tileDetail, details.binding(id))
                 .presentationCompactAdaptation(.sheet)
         }
         .accessibilityLabel(Text(verbatim: "\(pal?.displayName ?? "")，\(StatusDot.label(dot))"))
@@ -381,21 +385,6 @@ private struct PaneStatusButton: View {
     private func drop(dot: StatusDotKind, running: Int) -> some View {
         SessionIndicator(state: dot, size: PaneMetrics.drop, running: running, voiceOwner: .some(id))
             .frame(width: PaneMetrics.button, height: PaneMetrics.button)
-    }
-}
-
-/// The details the status icon opens: the session's own store.
-private struct PaneDetail: View {
-    let id: String
-    let details: TileDetails
-    @Environment(WindowModel.self) private var model
-    @Environment(AppStore.self) private var store
-
-    var body: some View {
-        AgentDetailView()
-            .environment(model)
-            .environment(store.palStore(id))
-            .environment(\.tileDetail, details.binding(id))
     }
 }
 

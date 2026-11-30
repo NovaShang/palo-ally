@@ -231,12 +231,15 @@ struct PendingListSheet: View {
 /// The sheet's place: the assistant's conversation (one per window).
 struct PendingSheetHost: ViewModifier {
     @Environment(WindowModel.self) private var model
+    @Environment(AppStore.self) private var store
     let enabled: Bool
 
     func body(content: Content) -> some View {
         @Bindable var model = model
         if enabled {
-            content.sheet(isPresented: $model.showPendingSheet) { PendingListSheet() }
+            content.sheet(isPresented: $model.showPendingSheet) {
+                PendingListSheet().environment(model).environment(store)
+            }
         } else {
             content
         }

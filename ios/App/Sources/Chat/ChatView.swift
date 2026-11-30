@@ -878,7 +878,7 @@ struct StatusBanner: View {
                 }
             }
         }
-        .sheet(isPresented: $signingIn) { ClaudeLoginSheet() }
+        .sheet(isPresented: $signingIn) { ClaudeLoginSheet().environment(store) }
         #if DEBUG
         // `-demoScreen claudeLogin` (with `-demoState authLogin`): the sign-in sheet, open.
         .task {
