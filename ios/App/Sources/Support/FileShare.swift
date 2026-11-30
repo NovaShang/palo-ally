@@ -112,6 +112,15 @@ extension View {
     /// Present the download-then-share sheet: `.sheet(item: $target) { FileShareSheet(target: $0) }`.
     /// Kept as a convenience so each entry point writes the same presentation.
     @MainActor func fileShareSheet(item: Binding<FileShareTarget?>) -> some View {
-        sheet(item: item) { FileShareSheet(target: $0) }
+        modifier(FileShareSheetModifier(item: item))
+    }
+}
+
+private struct FileShareSheetModifier: ViewModifier {
+    @Binding var item: FileShareTarget?
+    @Environment(AppStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $item) { FileShareSheet(target: $0).environment(store) }
     }
 }
