@@ -1,4 +1,5 @@
 import { AntigravityHarness } from "./harness/antigravity/index.ts";
+import { DshHarness } from "./harness/dsh/index.ts";
 import { join } from "node:path";
 import { chmodSync } from "node:fs";
 import { t } from "./i18n/index.ts";
@@ -76,7 +77,7 @@ export async function startDaemon(
       : [];
   // The other harnesses an agent may run on, where they're installed (docs/multi-harness-design.md).
   const run = join(paths.root, "run");
-  const otherHarnesses = [new AntigravityHarness({ state: paths.state, run })];
+  const otherHarnesses = [new AntigravityHarness({ state: paths.state, run }), new DshHarness({ state: paths.state, run })];
   const hub = new Hub({ paths, config, driver, pushers, wechat, otherHarnesses });
 
   if (wechat) {
