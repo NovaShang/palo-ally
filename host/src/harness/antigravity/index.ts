@@ -44,7 +44,7 @@ export class AntigravityHarness extends OwnHarness {
         models: MODELS,
         efforts: EFFORTS,
         permissionModes: MODES,
-        defaultPermissionMode: "accept-edits",
+        defaultPermissionMode: "auto",
         labels: { "accept-edits": t("harness.mode.acceptEdits"), auto: t("harness.mode.auto"), default: t("harness.mode.default"), plan: t("harness.mode.plan"), xhigh: t("harness.effort.xhigh") },
         projectFile: "AGENTS.md",
         questions: { multiSelect: true, maxOptions: 6 },

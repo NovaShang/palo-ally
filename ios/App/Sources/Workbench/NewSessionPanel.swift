@@ -28,8 +28,8 @@ struct NewSessionPanel: View {
     @State private var starting: String?
     @State private var failure: String?
     @State private var browsing = false
-    /// The model it starts on, with its harness; nil: the assistant's harness, its default model.
-    @State private var chosen: (harness: String, model: ModelOption)?
+    /// The harness it starts on, on that harness' default model; nil: the assistant's.
+    @State private var chosenHarness: String?
     @FocusState private var searching: Bool
 
     /// The workspace of the page that's open: ⌘↩ puts the new session in it.
@@ -105,45 +105,20 @@ struct NewSessionPanel: View {
         .accessibilityIdentifier("new-session")
     }
 
-    /// More than one harness here: the model it starts on, by harness (the harness is the model's, for good).
+    /// More than one harness here: which one it starts on, side by side (the assistant's first, chosen by default).
     private var modelPicker: some View {
         let harnesses = store.agentHarnesses
-        return HStack {
-            Menu {
-                ForEach(Array(harnesses.enumerated()), id: \.element.id) { i, h in
-                    Section(h.name) {
-                        if i == 0 {
-                            Button { chosen = nil } label: { pick(String(localized: "默认"), on: chosen == nil) }
-                        }
-                        ForEach(h.models) { m in
-                            Button { chosen = (h.id, m) } label: { pick(m.displayName, on: chosen?.harness == h.id && chosen?.model.value == m.value) }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(chosen?.model.displayName ?? harnesses.first?.name ?? "")
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                .font(.subheadline)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .glassEffect(.regular, in: .capsule)
+        return HStack(spacing: 10) {
+            ForEach(Array(harnesses.enumerated()), id: \.element.id) { i, h in
+                let on = (chosenHarness ?? harnesses.first?.id) == h.id
+                Button { chosenHarness = i == 0 ? nil : h.id } label: { HarnessTile(harness: h, on: on) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("new-session-harness-\(h.id)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .tint(.primary)
-            .accessibilityIdentifier("new-session-model")
-            Spacer()
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-    }
-
-    @ViewBuilder private func pick(_ title: String, on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
+        .padding(.bottom, 12)
     }
 
     private var list: some View {
@@ -223,10 +198,8 @@ struct NewSessionPanel: View {
         Task {
             defer { starting = nil }
             do {
-                let main = store.agentHarnesses.first?.id
-                let other = chosen.flatMap { $0.harness == main ? nil : $0.harness }
                 let pal = try await store.createSession(cwd: path, text: first.map { AppStore.backlogQuote($0.item) }, workspaceId: workspaceID,
-                                                        harness: other, model: chosen?.model.value)
+                                                        harness: chosenHarness)
                 if let first { store.markBacklogStarted(first.item, by: pal.id, forPal: first.owner) }
                 dismiss()
                 opened()
@@ -241,6 +214,67 @@ struct NewSessionPanel: View {
                 failure = Copy.error(error)
                 browsing = false
             }
+        }
+    }
+}
+
+/// One harness to start an agent on: its mark, the family's name, its default model.
+private struct HarnessTile: View {
+    let harness: HarnessCapabilities
+    let on: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HarnessMark(id: harness.id).frame(width: 30, height: 30)
+            Text(HarnessMark.family(harness)).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(HarnessMark.defaultModel(harness)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(on ? AnyShapeStyle(Color.primary.opacity(scheme == .dark ? 0.16 : 0.03)) : AnyShapeStyle(Color.primary.opacity(0.06)),
+                    in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.5)
+        }
+        .contentShape(.rect(cornerRadius: 16))
+    }
+}
+
+/// Each harness' mark: its model family's logo.
+struct HarnessMark: View {
+    let id: String
+
+    static func family(_ h: HarnessCapabilities) -> String {
+        switch h.id {
+        case "claude-code": "Claude"
+        case "antigravity": "Gemini"
+        case "dsh": "DeepSeek"
+        default: h.name
+        }
+    }
+
+    /// Its default model, short: Claude's says which model "default" is.
+    static func defaultModel(_ h: HarnessCapabilities) -> String {
+        guard let m = h.models.first else { return "" }
+        let name = m.value == "default" && !m.description.isEmpty ? m.description.components(separatedBy: " · ").first ?? m.description : m.displayName
+        return name.replacingOccurrences(of: "Gemini ", with: "").replacingOccurrences(of: "DeepSeek ", with: "")
+    }
+
+    var body: some View {
+        Image(asset)
+            .resizable()
+            .scaledToFit()
+            .accessibilityHidden(true)
+    }
+
+    // The makers' marks (lobehub/icons, MIT), as each tile names its family.
+    private var asset: String {
+        switch id {
+        case "antigravity": "HarnessGemini"
+        case "dsh": "HarnessDeepSeek"
+        default: "HarnessClaude"
         }
     }
 }
