@@ -82,11 +82,13 @@ public struct Pal: Codable, Sendable, Hashable, Identifiable {
     public var openInTerminal = false
     /// What the owner said to it meanwhile: it goes in, in order, once it's back.
     public var queued: [QueuedMessage]?
+    /// The harness it runs on (an id of the host's `harnesses`), fixed at its birth; nil: Claude Code.
+    public var harness: String?
 
     enum CodingKeys: String, CodingKey {
         case id, name, cwd, sessionId, status, lastLine, pending, model, lastWakeUsd, createdBy, activity, note, updatedAt
         case attention, finishedAt, seenAt, contextPct, workspaceId, effort, permissionMode, folded, tasksRunning
-        case openInTerminal, queued, waiting
+        case openInTerminal, queued, waiting, harness
     }
 
     public init(id: String, name: String, cwd: String, sessionId: String, status: PalStatus, lastLine: String? = nil,
@@ -137,6 +139,7 @@ public struct Pal: Codable, Sendable, Hashable, Identifiable {
         folded = l.bool("folded") ?? false
         openInTerminal = l.bool("openInTerminal") ?? false
         queued = l.array(QueuedMessage.self, "queued")
+        harness = l.string("harness")
         // New fields a host from before the workbench lacks: worked out, not reported as missing.
         if let a = l.decode(PalAttention.self, "attention"), a != .unknown {
             attention = a

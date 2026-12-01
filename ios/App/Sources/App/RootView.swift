@@ -225,6 +225,7 @@ private struct LayoutStressTest: ViewModifier {
                     // `pending-talk:<id>` 聊这件; `pending-answer:<id>:<option>`; `pending-ignore:<id>`;
                     // `pending-reopen:<id>` 撤回 / 放回.
                     case "pending": w.openPendingList()
+                    case "newsession": w.newSession = true
                     // `decide-all`: every card waiting on the owner decided as its
                     // yes (a question: each one's first option), the way its
                     // buttons do (`AppStore.decide`): the folded cards' look.

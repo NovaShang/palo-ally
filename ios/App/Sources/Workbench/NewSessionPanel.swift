@@ -28,6 +28,8 @@ struct NewSessionPanel: View {
     @State private var starting: String?
     @State private var failure: String?
     @State private var browsing = false
+    /// The model it starts on, with its harness; nil: the assistant's harness, its default model.
+    @State private var chosen: (harness: String, model: ModelOption)?
     @FocusState private var searching: Bool
 
     /// The workspace of the page that's open: ⌘↩ puts the new session in it.
@@ -65,6 +67,7 @@ struct NewSessionPanel: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .accessibilityIdentifier("new-session-search")
+                if store.agentHarnesses.count > 1 { modelPicker }
                 list
             }
             .navigationTitle("新建 agent")
@@ -100,6 +103,47 @@ struct NewSessionPanel: View {
         #endif
         .presentationDetents([.medium, .large])
         .accessibilityIdentifier("new-session")
+    }
+
+    /// More than one harness here: the model it starts on, by harness (the harness is the model's, for good).
+    private var modelPicker: some View {
+        let harnesses = store.agentHarnesses
+        return HStack {
+            Menu {
+                ForEach(Array(harnesses.enumerated()), id: \.element.id) { i, h in
+                    Section(h.name) {
+                        if i == 0 {
+                            Button { chosen = nil } label: { pick(String(localized: "默认"), on: chosen == nil) }
+                        }
+                        ForEach(h.models) { m in
+                            Button { chosen = (h.id, m) } label: { pick(m.displayName, on: chosen?.harness == h.id && chosen?.model.value == m.value) }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(chosen?.model.displayName ?? harnesses.first?.name ?? "")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .glassEffect(.regular, in: .capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .tint(.primary)
+            .accessibilityIdentifier("new-session-model")
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder private func pick(_ title: String, on: Bool) -> some View {
+        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
     }
 
     private var list: some View {
@@ -179,7 +223,10 @@ struct NewSessionPanel: View {
         Task {
             defer { starting = nil }
             do {
-                let pal = try await store.createSession(cwd: path, text: first.map { AppStore.backlogQuote($0.item) }, workspaceId: workspaceID)
+                let main = store.agentHarnesses.first?.id
+                let other = chosen.flatMap { $0.harness == main ? nil : $0.harness }
+                let pal = try await store.createSession(cwd: path, text: first.map { AppStore.backlogQuote($0.item) }, workspaceId: workspaceID,
+                                                        harness: other, model: chosen?.model.value)
                 if let first { store.markBacklogStarted(first.item, by: pal.id, forPal: first.owner) }
                 dismiss()
                 opened()

@@ -130,10 +130,10 @@ extension AppStore {
 
     /// 新建会话: a session in a folder; the host may still be starting it.
     @discardableResult
-    public func createSession(cwd: String, name: String? = nil, text: String? = nil, workspaceId: String? = nil) async throws -> Pal {
-        if let parent { return try await parent.createSession(cwd: cwd, name: name, text: text, workspaceId: workspaceId) }
+    public func createSession(cwd: String, name: String? = nil, text: String? = nil, workspaceId: String? = nil, harness: String? = nil, model: String? = nil) async throws -> Pal {
+        if let parent { return try await parent.createSession(cwd: cwd, name: name, text: text, workspaceId: workspaceId, harness: harness, model: model) }
         let r: PalWakeResult = try await rpc.call(RPCMethod.palsCreate,
-                                                  params: PalCreateParams(cwd: cwd, name: name, text: text, workspaceId: workspaceId),
+                                                  params: PalCreateParams(cwd: cwd, name: name, text: text, workspaceId: workspaceId, harness: harness, model: model),
                                                   timeout: 45)
         guard let p = r.pal else { throw RPCError.badResponse }
         upsert(pal: p)

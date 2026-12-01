@@ -1536,9 +1536,16 @@ export class Pals {
   }
 
   /** pals.detail: what the capsule's details show. */
+  // The models an agent can switch between: its own harness' (Claude Code's from its live list).
+  private async modelsOf(rec: PalRecord): Promise<import("./harness/types.ts").ModelOption[]> {
+    const h = this.harnessOf(rec);
+    if (h !== this.d.harness) return h.capabilities([]).models;
+    return (await this.d.models?.().catch(() => [])) ?? [];
+  }
+
   async detail(id: string): Promise<PalDetail> {
     const pal = this.mustGet(id);
-    const options = (await this.d.models?.().catch(() => [])) ?? [];
+    const options = await this.modelsOf(pal.rec);
     const models = options.map((m) => ({ id: m.value, name: m.displayName, efforts: m.efforts }));
     const info = pal.detailInfo();
     const modelOption = optionFor(info.model, options);
@@ -1562,7 +1569,7 @@ export class Pals {
     if (pal.rec.stoppedFor) throw new Error(t("pals.stoppedNoModel"));
     // The same check as the assistant's (model.set); the model it will run on is
     // the one asked for, else the one it has (a full id matches its alias's entry).
-    const models = (await this.d.models?.().catch(() => [])) ?? [];
+    const models = await this.modelsOf(pal.rec);
     checkModelChoice(models, { model, effort }, pal.rec.model);
     await pal.setModel({ ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
     this.d.audit.log("pal.model", { pal: pal.id, model: model ?? null, effort: effort ?? null });
@@ -1577,7 +1584,9 @@ export class Pals {
   async setMode(id: string, mode: unknown): Promise<{ pal: Pal }> {
     const pal = this.mustGet(id);
     const m = typeof mode === "string" ? mode : "";
-    if (!(PAL_MODES as readonly string[]).includes(m)) throw new Error(t("pals.modeBad"));
+    const h = this.harnessOf(pal.rec);
+    const modes: readonly string[] = h === this.d.harness ? PAL_MODES : h.settings.permissionModes;
+    if (!modes.includes(m)) throw new Error(t("pals.modeBad"));
     if (pal.rec.stoppedFor) throw new Error(t("pals.stoppedNoModel"));
     await pal.setMode(m);
     this.d.audit.log("pal.mode", { pal: pal.id, mode: m });

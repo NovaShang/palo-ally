@@ -813,7 +813,9 @@ public actor DemoHost {
             if let c = p["client"]?.stringValue { helloClient = c }
             var hello: [String: JSONValue] = ["hostName": .string(hostName), "version": .string(status.version), "status": try .from(status)]
             if let machineId { hello["machineId"] = .string(machineId) }
-            hello["harnesses"] = ["claude-code": Self.claudeCode]
+            hello["harnesses"] = UserDefaults.standard.bool(forKey: "demoHarnesses")
+                ? ["claude-code": Self.claudeCode, "antigravity": Self.antigravity, "dsh": Self.dsh]
+                : ["claude-code": Self.claudeCode]
             hello["harness"] = "claude-code"
             return .object(hello)
         case RPCMethod.sync:

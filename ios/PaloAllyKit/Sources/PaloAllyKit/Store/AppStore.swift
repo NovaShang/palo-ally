@@ -157,10 +157,17 @@ public final class AppStore {
         set { shared.modelInfo = newValue }
     }
     /// What the harness this conversation runs on can do (the host's descriptor;
-    /// an older host's: the lists the app had built in). One harness per computer
-    /// today: the assistant and every agent run on it.
+    /// an older host's: the lists the app had built in): an agent's own (it may
+    /// run on another than the assistant's), else the assistant's.
     public var harness: HarnessCapabilities {
-        shared.harnesses[shared.assistantHarness ?? HarnessCapabilities.claudeCodeFallback.id] ?? shared.harnesses.values.first ?? .claudeCodeFallback
+        if let id = palID, let h = pal(id: id)?.harness, let c = shared.harnesses[h] { return c }
+        return shared.harnesses[shared.assistantHarness ?? HarnessCapabilities.claudeCodeFallback.id] ?? shared.harnesses.values.first ?? .claudeCodeFallback
+    }
+    /// The harnesses agents can be started on here, the assistant's first (more than one: a new agent picks by model).
+    public var agentHarnesses: [HarnessCapabilities] {
+        let main = shared.assistantHarness ?? HarnessCapabilities.claudeCodeFallback.id
+        let first = shared.harnesses[main].map { [$0] } ?? [.claudeCodeFallback]
+        return first + shared.harnesses.values.filter { $0.id != main }.sorted { $0.name < $1.name }
     }
     /// Highest contiguous chat seq we hold — the `sync{sinceSeq}` cursor.
     public private(set) var lastSeq: Int64 = 0

@@ -390,8 +390,11 @@ public struct PalCreateParams: Codable, Sendable {
     public var name: String?
     public var text: String?
     public var workspaceId: String?
-    public init(cwd: String, name: String? = nil, text: String? = nil, workspaceId: String? = nil) {
-        self.cwd = cwd; self.name = name; self.text = text; self.workspaceId = workspaceId
+    /// Another harness than the assistant's, chosen with its model (nil: the assistant's, its default model).
+    public var harness: String?
+    public var model: String?
+    public init(cwd: String, name: String? = nil, text: String? = nil, workspaceId: String? = nil, harness: String? = nil, model: String? = nil) {
+        self.cwd = cwd; self.name = name; self.text = text; self.workspaceId = workspaceId; self.harness = harness; self.model = model
     }
 }
 

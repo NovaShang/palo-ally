@@ -32,4 +32,30 @@ extension DemoHost {
         "terminal": ["exitCommand": "/exit", "resumeCommand": "claude --resume {sessionId}", "newCommand": "claude"],
         "memory": ["projectFile": "CLAUDE.md"],
     ]
+
+    /// Two more harnesses (`-demoHarnesses YES`): a host with Antigravity and DeepSeek Harness installed.
+    static func other(id: String, name: String, models: [(String, String)], efforts: [String], modes: [String]) -> JSONValue {
+        [
+            "id": .string(id), "name": .string(name), "commandPrefix": "/",
+            "login": ["kind": "none", "account": .string(name), "fromPhone": false],
+            "models": .array(models.map { ["value": .string($0.0), "displayName": .string($0.1), "description": "", "efforts": .array(efforts.map { .string($0) })] }),
+            "efforts": .array(efforts.map { .string($0) }),
+            "permissionModes": .array(modes.map { .string($0) }),
+            "labels": [:],
+            "features": [
+                "rewind": false, "restoreFiles": false, "compact": true, "autoCompact": true, "takeOverTerminal": false,
+                "handBackToTerminal": false, "rename": false, "subagents": false, "backgroundTasks": false, "images": true, "files": true,
+                "questions": ["multiSelect": true, "maxOptions": 6], "liveModelSwitch": true, "liveModeSwitch": true,
+                "projectMemory": false, "globalHooks": false,
+            ],
+            "terminal": ["exitCommand": "", "resumeCommand": "", "newCommand": ""],
+            "memory": ["projectFile": "AGENTS.md"],
+        ]
+    }
+    static let antigravity = other(id: "antigravity", name: "Antigravity",
+                                   models: [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon"), ("gemini-4-hydrogen", "Gemini 4 Hydrogen")],
+                                   efforts: ["low", "medium", "high", "xhigh"], modes: ["default", "accept-edits", "auto", "plan"])
+    static let dsh = other(id: "dsh", name: "DeepSeek Harness",
+                           models: [("deepseek-v4-pro", "DeepSeek V4 Pro"), ("deepseek-v4-flash", "DeepSeek V4 Flash")],
+                           efforts: ["low", "medium", "high", "max"], modes: ["read-only", "workspace-write", "danger-full-access"])
 }
