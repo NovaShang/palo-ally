@@ -263,8 +263,8 @@ export class AcpSession implements MainSession {
         const text = u.content?.type === "text" ? String(u.content.text ?? "") : "";
         if (!text) return;
         if (!this.reply.id) this.reply.id = newId("m_");
+        // (Replies show whole: the text block goes out when it ends.)
         this.reply.text += text;
-        this.o.onEvent({ type: "text_delta", text, messageId: this.reply.id });
         return;
       }
       case "tool_call": {
@@ -327,7 +327,9 @@ export class AcpSession implements MainSession {
     const keys = Object.keys(props).filter((k) => !k.endsWith("_other"));
     const questions = keys.map((k) => {
       const s = props[k];
-      const choices: { const: string; title: string }[] = (s.oneOf ?? s.anyOf ?? []).map((c: any) => ({ const: String(c.const), title: String(c.title ?? c.const) }));
+      // (Antigravity marks its suggestion "(Recommended)" in the choice's words; the card shows them plain.)
+      const plain = (t: unknown) => String(t ?? "").replace(/^\s*\(recommended\)\s*/i, "").replace(/\s*\(recommended\)\s*$/i, "");
+      const choices: { const: string; title: string }[] = (s.oneOf ?? s.anyOf ?? []).map((c: any) => ({ const: String(c.const), title: plain(c.title ?? c.const) }));
       const items = s.items?.anyOf ?? s.items?.oneOf;
       return {
         key: k,

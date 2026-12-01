@@ -257,7 +257,6 @@ export class DshSession implements MainSession {
           .trim();
         if (!text) return;
         const id = newId("m_");
-        this.o.onEvent({ type: "text_delta", text, messageId: id });
         this.o.onEvent({ type: "assistant_text", text, parentToolUseId: null, messageId: id });
         this.transcripts.append(this.ref(), {
           type: "assistant", uuid: id, ts: Date.now(), text, model: this.model,
