@@ -58,3 +58,20 @@
 | 5 | 在单独的测试主机上三家各跑一遍，Mac 和手机上点一遍 | 3 |
 
 合计 23 到 28 小时。每一步在分支上提交，全做完、测完再请主人合并。
+
+## 第四家：Codex（12-01 加）
+
+`codex app-server`（它自己的 IDE 插件和 App 用的协议，stdio JSON-RPC）。登录是主人在电脑上登的 ChatGPT 或 API key（`~/.codex/auth.json`）。
+
+| 共有 | Codex |
+|---|---|
+| 接着上次 | `thread/resume`，Palo 的规矩和工具每次重新带上 |
+| 发话 | `turn/start`；忙时的话用 `turn/steer` 插进正在跑的那一轮 |
+| 动手前问主人 | 命令、改文件、要权限三种请求，都走主人的卡片（不用它自己的自动审核） |
+| 选择题 | `request_user_input`（0.164 要开 `default_mode_request_user_input` 开关），单选，可以自己写答案 |
+| 停 | `turn/interrupt`；还有命令在跑就结束进程再接着上次，不然命令会在后台跑完 |
+| 换模型、深度、权限 | 跟着下一轮走，不用重启 |
+| 压缩 | `thread/compact/start`，有反馈 |
+| 权限模式 | 只读、只改这个文件夹（默认）、不限制 |
+| 接管 | `thread/list` 列它 App、CLI、IDE 里的对话；10 分钟内用过的不接；接过来用 `thread/read` 抄一份记录 |
+| 花费 | 订阅，记 0；上下文按它报的窗口算 |

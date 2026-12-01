@@ -133,7 +133,7 @@ export const DELIVERY_TOOLS = ["SendUserFile", "Artifact", "copy_to_clipboard", 
 export type DeliveryToolHandlers = Pick<ToolHandlers, (typeof DELIVERY_TOOLS)[number]>;
 
 // pal_propose's engines: the model families an agent can run on, by the harness that runs them.
-export const PAL_ENGINES = { claude: "claude-code", gemini: "antigravity", deepseek: "dsh" } as const;
+export const PAL_ENGINES = { claude: "claude-code", gemini: "antigravity", deepseek: "dsh", codex: "codex" } as const;
 export type PalEngine = keyof typeof PAL_ENGINES;
 
 export interface ToolHandlers {
