@@ -251,6 +251,7 @@ struct HarnessMark: View {
         case "claude-code": "Claude"
         case "antigravity": "Gemini"
         case "dsh": "DeepSeek"
+        case "codex": "Codex"
         default: h.name
         }
     }
@@ -274,6 +275,7 @@ struct HarnessMark: View {
         switch id {
         case "antigravity": "HarnessGemini"
         case "dsh": "HarnessDeepSeek"
+        case "codex": "HarnessCodex"
         default: "HarnessClaude"
         }
     }

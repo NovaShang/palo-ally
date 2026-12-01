@@ -58,4 +58,7 @@ extension DemoHost {
     static let dsh = other(id: "dsh", name: "DeepSeek Harness",
                            models: [("deepseek-v4-pro", "DeepSeek V4 Pro"), ("deepseek-v4-flash", "DeepSeek V4 Flash")],
                            efforts: ["low", "medium", "high", "max"], modes: ["read-only", "workspace-write", "danger-full-access"])
+    static let codex = other(id: "codex", name: "Codex",
+                             models: [("gpt-5.6-sol", "GPT-5.6 Sol"), ("gpt-6.1-terra", "GPT-6.1 Terra"), ("gpt-6.1-sol", "GPT-6.1 Sol")],
+                             efforts: ["low", "medium", "high", "xhigh"], modes: ["read-only", "workspace-write", "danger-full-access"])
 }

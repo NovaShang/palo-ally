@@ -718,7 +718,7 @@ public actor DemoHost {
             var hello: [String: JSONValue] = ["hostName": .string(hostName), "version": .string(status.version), "status": try .from(status)]
             if let machineId { hello["machineId"] = .string(machineId) }
             hello["harnesses"] = UserDefaults.standard.bool(forKey: "demoHarnesses")
-                ? ["claude-code": Self.claudeCode, "antigravity": Self.antigravity, "dsh": Self.dsh]
+                ? ["claude-code": Self.claudeCode, "antigravity": Self.antigravity, "dsh": Self.dsh, "codex": Self.codex]
                 : ["claude-code": Self.claudeCode]
             hello["harness"] = "claude-code"
             return .object(hello)
@@ -1143,10 +1143,10 @@ public actor DemoHost {
                 let sid = UUID().uuidString.lowercased()
                 // The harness the owner picked on the card, else what was proposed (Claude Code: none).
                 let picked = p["harness"]?.stringValue ?? proposal.harness
-                let harness = picked == "antigravity" || picked == "dsh" ? picked : nil
+                let harness = ["antigravity", "dsh", "codex"].contains(picked ?? "") ? picked : nil
                 var pal = Pal(id: "pal-\(nextID("p"))", name: proposal.name, cwd: proposal.cwd, sessionId: sid, status: .busy,
                               lastLine: "在看交接说明…",
-                              model: harness == "antigravity" ? "gemini-4-neon" : harness == "dsh" ? "deepseek-v4-pro" : "claude-sonnet-4-5",
+                              model: harness == "antigravity" ? "gemini-4-neon" : harness == "dsh" ? "deepseek-v4-pro" : harness == "codex" ? "gpt-5.6-sol" : "claude-sonnet-4-5",
                               createdBy: .palo)
                 pal.harness = harness
                 proposal.harness = harness

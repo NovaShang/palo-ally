@@ -449,7 +449,7 @@ extension DemoHost {
         // Another harness' (Antigravity's app, DeepSeek Harness): an agent on it.
         if let h = r.harness {
             pal.harness = h
-            pal.model = h == "dsh" ? "deepseek-v4-pro" : "gemini-4-neon"
+            pal.model = h == "dsh" ? "deepseek-v4-pro" : h == "codex" ? "gpt-5.6-sol" : "gemini-4-neon"
         }
         pals.insert(pal, at: 0)
         palLogs[id] = lines.enumerated().map { i, l in
@@ -794,11 +794,13 @@ extension DemoHost {
             RecentSession(sessionId: "d3f9a1c7-8e2b-4d6a-b5c4-7a0e3f1d9b86", cwd: "/Users/demo/Documents/旅行",
                           title: "比较三家酒店的退改规则", lastModified: now - 9 * day, size: 205_000),
         ] + (UserDefaults.standard.bool(forKey: "demoHarnesses") ? [
-            // `-demoHarnesses YES`: conversations opened in Antigravity's own app and in DeepSeek Harness.
+            // `-demoHarnesses YES`: conversations opened in Antigravity's own app, in DeepSeek Harness and in Codex.
             RecentSession(sessionId: "agy-6f1e2d3c-4b5a-4968-8776-655443322110", cwd: "/Users/demo/code/recipes",
                           title: "Add a print view for recipes", lastModified: now - 4 * hour, size: 0, harness: "antigravity"),
             RecentSession(sessionId: "session-1a2b3c4d-5e6f-4789-9abc-def012345678", cwd: "/Users/demo/code/site",
                           title: "整理站点的图片大小", lastModified: now - 26 * hour, size: 72_000, harness: "dsh"),
+            RecentSession(sessionId: "019a0c11-2b3c-7d4e-8f50-61728394a5b6", cwd: "/Users/demo/code/notes",
+                          title: "把笔记按月份归档", lastModified: now - 2 * day, size: 0, harness: "codex"),
         ] : [])
         let blog: [(ChatRole, String, Int64, ChatChannel, String?)] = [
             (.user, "博客的评论区太挤了，改得松一点", 2 * 24 * hour + 30 * min, .cli, nil),
