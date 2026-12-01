@@ -183,12 +183,12 @@ extension AppStore {
     /// Never two processes on one record (§5): when the original can't be
     /// stopped, this throws with the host's reason.
     @discardableResult
-    public func adopt(sessionId: String) async throws -> AdoptOutcome {
-        if let parent { return try await parent.adopt(sessionId: sessionId) }
+    public func adopt(sessionId: String, harness: String? = nil) async throws -> AdoptOutcome {
+        if let parent { return try await parent.adopt(sessionId: sessionId, harness: harness) }
         adoptions[sessionId] = .working
         do {
             // Stopping a background session and resuming it takes a few seconds.
-            let r: PalAdoptResult = try await rpc.call(RPCMethod.palsAdopt, params: PalAdoptParams(sessionId: sessionId),
+            let r: PalAdoptResult = try await rpc.call(RPCMethod.palsAdopt, params: PalAdoptParams(sessionId: sessionId, harness: harness),
                                                        timeout: 30)
             cancelledWaits.remove(sessionId)
             if let p = r.pal {

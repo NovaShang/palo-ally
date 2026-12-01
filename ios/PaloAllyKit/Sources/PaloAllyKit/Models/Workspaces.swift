@@ -275,7 +275,8 @@ public struct EarlierItem: Codable, Sendable, Hashable, Identifiable {
         public static let fallback = Kind.unknown
     }
     public var kind: Kind
-    /// Stable: `ended:<sessionId>`, `folded:<palId>`, `recent:<sessionId>`.
+    /// Stable: `ended:<sessionId>`, `folded:<palId>`, `recent:<sessionId>`
+    /// (another harness': `recent:<harness>:<sessionId>`).
     public var key: String
     /// Folded only: the session's id.
     public var palId: String?
@@ -286,15 +287,18 @@ public struct EarlierItem: Codable, Sendable, Hashable, Identifiable {
     public var at: Int64
     /// Ended only: the workspace it was in.
     public var workspaceId: String?
+    /// The harness it is on when not Claude Code's (an id of the host's `harnesses`): one
+    /// opened in Antigravity's or DeepSeek Harness' own app, or an agent that ran on one.
+    public var harness: String?
 
     public var id: String { key }
 
-    enum CodingKeys: String, CodingKey { case kind, key, palId = "id", sessionId, name, cwd, at, workspaceId }
+    enum CodingKeys: String, CodingKey { case kind, key, palId = "id", sessionId, name, cwd, at, workspaceId, harness }
 
     public init(kind: Kind, key: String, palId: String? = nil, sessionId: String, name: String, cwd: String, at: Int64,
-                workspaceId: String? = nil) {
+                workspaceId: String? = nil, harness: String? = nil) {
         self.kind = kind; self.key = key; self.palId = palId; self.sessionId = sessionId; self.name = name
-        self.cwd = cwd; self.at = at; self.workspaceId = workspaceId
+        self.cwd = cwd; self.at = at; self.workspaceId = workspaceId; self.harness = harness
     }
 
     public init(from decoder: Decoder) throws {
@@ -307,6 +311,7 @@ public struct EarlierItem: Codable, Sendable, Hashable, Identifiable {
         cwd = l.string("cwd", or: "")
         at = l.millis("at", or: 0)
         workspaceId = l.string("workspaceId")
+        harness = l.string("harness")
     }
 
     /// What it's called: its name on one line, else its folder's.

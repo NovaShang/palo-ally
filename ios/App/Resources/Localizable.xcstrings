@@ -7548,6 +7548,17 @@
         }
       }
     },
+    "%@ 里开过" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From %@"
+          }
+        }
+      }
+    },
     "终端里开过" : {
       "extractionState" : "manual",
       "localizations" : {

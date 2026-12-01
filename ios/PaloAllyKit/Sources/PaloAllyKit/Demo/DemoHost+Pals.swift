@@ -444,8 +444,13 @@ extension DemoHost {
         recentSessions.removeAll { $0.sessionId == sid }
         let id = "pal-\(nextID("p"))"
         let lines = DemoHost.recentLines[sid] ?? [(.user, r.title), (.assistant, "好，我先看一下相关的文件。")]
-        let pal = Pal(id: id, name: r.displayTitle, cwd: r.cwd, sessionId: sid, status: .idle, lastLine: lines.last?.1,
+        var pal = Pal(id: id, name: r.displayTitle, cwd: r.cwd, sessionId: sid, status: .idle, lastLine: lines.last?.1,
                       model: "claude-opus-5-5", createdBy: .owner, updatedAt: Date().epochMillis)
+        // Another harness' (Antigravity's app, DeepSeek Harness): an agent on it.
+        if let h = r.harness {
+            pal.harness = h
+            pal.model = h == "dsh" ? "deepseek-v4-pro" : "gemini-4-neon"
+        }
         pals.insert(pal, at: 0)
         palLogs[id] = lines.enumerated().map { i, l in
             var m = ChatMessage(seq: Int64(i + 1), id: "\(id)-\(i + 1)", role: l.0, kind: .text, text: l.1,
@@ -788,7 +793,13 @@ extension DemoHost {
                           title: "整理十一月东京行程", lastModified: now - 5 * hour, size: 64_000),
             RecentSession(sessionId: "d3f9a1c7-8e2b-4d6a-b5c4-7a0e3f1d9b86", cwd: "/Users/demo/Documents/旅行",
                           title: "比较三家酒店的退改规则", lastModified: now - 9 * day, size: 205_000),
-        ]
+        ] + (UserDefaults.standard.bool(forKey: "demoHarnesses") ? [
+            // `-demoHarnesses YES`: conversations opened in Antigravity's own app and in DeepSeek Harness.
+            RecentSession(sessionId: "agy-6f1e2d3c-4b5a-4968-8776-655443322110", cwd: "/Users/demo/code/recipes",
+                          title: "Add a print view for recipes", lastModified: now - 4 * hour, size: 0, harness: "antigravity"),
+            RecentSession(sessionId: "session-1a2b3c4d-5e6f-4789-9abc-def012345678", cwd: "/Users/demo/code/site",
+                          title: "整理站点的图片大小", lastModified: now - 26 * hour, size: 72_000, harness: "dsh"),
+        ] : [])
         let blog: [(ChatRole, String, Int64, ChatChannel, String?)] = [
             (.user, "博客的评论区太挤了，改得松一点", 2 * 24 * hour + 30 * min, .cli, nil),
             (.assistant, "好，我把评论之间的间距加大，头像缩小一点。", 2 * 24 * hour + 29 * min, .app, nil),

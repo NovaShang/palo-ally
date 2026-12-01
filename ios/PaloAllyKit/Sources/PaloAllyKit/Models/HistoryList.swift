@@ -34,6 +34,13 @@ public struct HistoryEntry: Sendable, Hashable, Identifiable {
         }
     }
     public var path: String { CCSession.shortPath(cwd) }
+    /// The harness it is on when not Claude Code's (a terminal session: Claude Code's).
+    public var harness: String? {
+        switch source {
+        case .earlier(let e): return e.harness
+        case .live: return nil
+        }
+    }
     /// Milliseconds.
     public var at: Int64 {
         switch source {

@@ -47,12 +47,27 @@ struct ArchivePage: View {
         return listed + found.filter { !keys.contains($0.key) }
     }
 
+    /// Another harness' mark, where the host has more than one: Antigravity's or DeepSeek Harness' conversations.
+    private func mark(_ entry: HistoryEntry) -> String? {
+        let all = store.agentHarnesses
+        guard let h = entry.harness, h != HarnessCapabilities.claudeCodeFallback.id, all.count > 1,
+              all.contains(where: { $0.id == h }) else { return nil }
+        return h
+    }
+
     /// Why it's here, in a few words.
     private func reason(_ item: EarlierItem) -> String {
         switch item.kind {
         case .ended: String(localized: "你归档的")
         case .folded: String(localized: "一阵子没用")
-        default: String(localized: "终端里开过")
+        default:
+            // Opened in Antigravity's or DeepSeek Harness' own app or CLI: that one's name.
+            if let h = item.harness, h != HarnessCapabilities.claudeCodeFallback.id,
+               let name = store.agentHarnesses.first(where: { $0.id == h })?.name {
+                String(localized: "\(name) 里开过")
+            } else {
+                String(localized: "终端里开过")
+            }
         }
     }
 
@@ -61,9 +76,16 @@ struct ArchivePage: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(item.displayTitle)
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
+                        HStack(spacing: 6) {
+                            if let h = mark(entry) {
+                                HarnessMark(id: h)
+                                    .frame(width: 16, height: 16)
+                                    .accessibilityIdentifier("archive-harness-\(h)")
+                            }
+                            Text(item.displayTitle)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                        }
                         Text(verbatim: "\(entry.path) · \(reason(item)) · \(Copy.relative(item.at))")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)

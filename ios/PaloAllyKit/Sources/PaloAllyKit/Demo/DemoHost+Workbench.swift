@@ -58,7 +58,7 @@ extension DemoHost {
             palTurns[id] = nil
             pals.removeAll { $0.id == id }
             let item = EarlierItem(kind: .ended, key: "ended:\(pal.sessionId)", sessionId: pal.sessionId, name: pal.displayName,
-                                   cwd: pal.cwd, at: Date().epochMillis, workspaceId: pal.workspaceId)
+                                   cwd: pal.cwd, at: Date().epochMillis, workspaceId: pal.workspaceId, harness: pal.harness)
             endedItems.insert(item, at: 0)
             if let ws = pal.workspaceId { removeMember(id, from: ws) }
             emitPals()
@@ -76,8 +76,8 @@ extension DemoHost {
                 items.append(e)
             }
             for r in recentSessions where sids.insert(r.sessionId).inserted && !pals.contains(where: { $0.sessionId == r.sessionId }) {
-                items.append(EarlierItem(kind: .recent, key: "recent:\(r.sessionId)", sessionId: r.sessionId, name: r.displayTitle,
-                                         cwd: r.cwd, at: r.lastModified))
+                items.append(EarlierItem(kind: .recent, key: r.harness.map { "recent:\($0):\(r.sessionId)" } ?? "recent:\(r.sessionId)",
+                                         sessionId: r.sessionId, name: r.displayTitle, cwd: r.cwd, at: r.lastModified, harness: r.harness))
             }
             if UserDefaults.standard.bool(forKey: "demoRecentEmpty") { items.removeAll { $0.kind == .recent } }
             if let folder = p["folder"]?.stringValue, !folder.isEmpty {
@@ -103,6 +103,8 @@ extension DemoHost {
                 setPal(rest) { $0.updatedAt = Date().epochMillis }
                 return ["pal": try .from(pals.first { $0.id == rest })]
             case "recent":
+                // recent:<harness>:<sessionId>: one opened in another harness' own app.
+                let rest = rest.split(separator: ":", maxSplits: 1).last.map(String.init) ?? rest
                 await pause(1.0)
                 if let why = UserDefaults.standard.string(forKey: "demoAdoptError"), !why.isEmpty { throw DemoError(message: why) }
                 // One the search found from before the last 30 days.

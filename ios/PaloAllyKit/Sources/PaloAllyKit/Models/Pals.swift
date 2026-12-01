@@ -222,7 +222,11 @@ public struct PalsResult: Decodable, Sendable {
 public struct PalAdoptParams: Codable, Sendable {
     public var sessionId: String
     public var cancel: Bool?
-    public init(sessionId: String, cancel: Bool? = nil) { self.sessionId = sessionId; self.cancel = cancel }
+    /// One opened in another harness' own app or CLI (nil: Claude Code's).
+    public var harness: String?
+    public init(sessionId: String, cancel: Bool? = nil, harness: String? = nil) {
+        self.sessionId = sessionId; self.cancel = cancel; self.harness = harness
+    }
 }
 
 /// Why an adoption hasn't finished yet.
@@ -375,13 +379,16 @@ public struct RecentSession: Codable, Sendable, Hashable, Identifiable {
     public var lastModified: Int64
     /// Its record's size in bytes.
     public var size: Int64
+    /// The harness it was opened in when not Claude Code's (Antigravity's app, DeepSeek Harness).
+    public var harness: String?
 
     public var id: String { sessionId }
 
-    enum CodingKeys: String, CodingKey { case sessionId, cwd, title, lastModified, size }
+    enum CodingKeys: String, CodingKey { case sessionId, cwd, title, lastModified, size, harness }
 
-    public init(sessionId: String, cwd: String, title: String, lastModified: Int64, size: Int64 = 0) {
+    public init(sessionId: String, cwd: String, title: String, lastModified: Int64, size: Int64 = 0, harness: String? = nil) {
         self.sessionId = sessionId; self.cwd = cwd; self.title = title; self.lastModified = lastModified; self.size = size
+        self.harness = harness
     }
 
     public init(from decoder: Decoder) throws {
@@ -391,6 +398,7 @@ public struct RecentSession: Codable, Sendable, Hashable, Identifiable {
         title = l.string("title", or: "")
         lastModified = l.millis("lastModified", or: 0)
         size = l.int64("size", or: 0)
+        harness = l.string("harness")
     }
 
     /// What it's called: its title on one line, else its folder's name.

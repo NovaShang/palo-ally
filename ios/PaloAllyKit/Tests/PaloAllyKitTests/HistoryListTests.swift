@@ -30,6 +30,19 @@ import Testing
         #expect(e.map(\.kind) == [.ended, .live, .folded, .older])
     }
 
+    @Test func anotherHarnessConversationSaysWhichAndAnOlderHostsDoesnt() throws {
+        let json = #"[{"kind":"recent","key":"recent:dsh:s1","sessionId":"s1","name":"x","cwd":"/a","at":1,"harness":"dsh"},"# +
+            #"{"kind":"recent","key":"recent:s2","sessionId":"s2","name":"y","cwd":"/a","at":2}]"#
+        let items = try JSONDecoder().decode([EarlierItem].self, from: Data(json.utf8))
+        #expect(items.map(\.harness) == ["dsh", nil])
+        let e = HistoryList.entries(earlier: items, live: [live("l", at: 0)])
+        #expect(e.map(\.harness) == [nil, "dsh", nil])
+        let p = try JSONSerialization.jsonObject(with: JSONEncoder().encode(PalAdoptParams(sessionId: "s1", harness: "dsh"))) as? [String: Any]
+        #expect(p?["harness"] as? String == "dsh")
+        let old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(PalAdoptParams(sessionId: "s1"))) as? [String: Any]
+        #expect(old?["harness"] == nil)
+    }
+
     @Test func runningTerminalSessionShowsOnce() {
         let s = HistoryList.build(earlier: [item(.recent, "l", at: 1)], live: [live("l")])
         #expect(s.count == 1 && s[0].kind == .live)
