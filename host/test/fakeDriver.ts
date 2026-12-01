@@ -311,10 +311,8 @@ export class FakeDriver implements HarnessDriver {
   }
 }
 
-// default: echo, streaming in two deltas.
+// default: echo.
 export const defaultScript: FakeScript = async (text, ctx) => {
   const reply = `收到：${text}`;
-  ctx.emit({ type: "text_delta", text: reply.slice(0, 3) });
-  ctx.emit({ type: "text_delta", text: reply.slice(3) });
   ctx.emit({ type: "assistant_text", text: reply, parentToolUseId: null });
 };

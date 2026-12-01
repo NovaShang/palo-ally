@@ -42,14 +42,11 @@ const exited = (p: ChildProcess) => new Promise<void>((r) => (p.exitCode !== nul
 
 const FAST: Partial<PalsTiming> = { readyMs: 2_000, restartMs: [30, 30, 30, 30, 30], exitWaitMs: 1_000, exitPollMs: 50, stopWaitMs: 400, guardMs: 50, startStaggerMs: 5 };
 
-// The Pal's turn: streams its answer in two pieces of one API message, the
-// way Claude Code does (the same id streamed and final).
+// The Pal's turn: its answer, one API message's text block.
 let msgN = 0;
 const echo: FakeScript = async (text, ctx) => {
   const id = `msg_${++msgN}`;
   const reply = `收到：${text}`;
-  ctx.emit({ type: "text_delta", text: reply.slice(0, 3), messageId: id });
-  ctx.emit({ type: "text_delta", text: reply.slice(3), messageId: id });
   ctx.emit({ type: "assistant_text", text: reply, parentToolUseId: null, messageId: id });
 };
 
@@ -365,9 +362,7 @@ describe("talking to a Pal", () => {
     expect(mine).toMatchObject({ id: sent.id, seq: sent.seq, role: "user", kind: "text", text: "先别管登录页，把列表页做完", pal: pal.id, clientMsgId: "c-1", channel: "app" });
     expect(mine.from).toBeUndefined();
     expect(reply).toMatchObject({ role: "assistant", kind: "text", text: "收到：先别管登录页，把列表页做完", pal: pal.id });
-    const deltas = t.palEvents("chat.delta");
-    expect(deltas.map((d) => d.id)).toEqual([reply.id, reply.id]);
-    expect(deltas.map((d) => d.text).join("")).toBe(reply.text);
+    expect(t.palEvents("chat.delta")).toEqual([]);
     expect(t.hub.chat.lastSeq).toBe(before);
     expect(t.events.filter((e) => e.event === "chat.message" && !e.data.pal && e.data.seq > before)).toEqual([]);
     // the same send again (the app retried): one message
@@ -467,7 +462,7 @@ describe("talking to a Pal", () => {
         // Claude Code ends a stopped turn at once, or a while later (a tool slow to stop)
         if (slowStop) {
           await tick(slowStop);
-          ctx.emit({ type: "text_delta", text: "停", messageId: "msg_late" });
+          ctx.emit({ type: "assistant_text", text: "停", parentToolUseId: null, messageId: "msg_late" });
           ctx.emit({ type: "tool_use", id: "t-late", name: "Read", input: { file_path: "/x" }, parentToolUseId: null });
         }
       },
@@ -510,7 +505,7 @@ describe("talking to a Pal", () => {
     await t.call("pals.stop", { id: pal.id });
     expect(Date.now() - t0).toBeLessThan(300);
     expect(await said("idle", t0)).toBeLessThan(300);
-    await waitFor(() => t.palEvents("chat.delta").some((d) => d.id === "msg_late"), 3_000);
+    await waitFor(() => t.palEvents("chat.message").some((m) => m.id === "msg_late"), 3_000);
     await tick(100);
     expect(lists.filter((l) => l.at >= t0 + 300).every((l) => l.status === "idle")).toBe(true);
     expect(t.hub.pals.list()[0]!.status).toBe("idle");
@@ -566,10 +561,9 @@ describe("talking to a Pal", () => {
     await t.hub.pals.stopAndWait();
   });
 
-  test("history: its whole conversation from its transcript — the owner, its replies (one per API message), the assistant's words under its name, other sessions'; paged by id; the newest page has the reply being written", async () => {
+  test("history: its whole conversation from its transcript — the owner, its replies (one per API message), the assistant's words under its name, other sessions'; paged by id; nothing half-written mid-reply", async () => {
     const t = setup({
       palScript: async (_text, ctx) => {
-        ctx.emit({ type: "text_delta", text: "正在", messageId: "msg_live" });
         await ctx.interrupted;
       },
     });
@@ -602,11 +596,10 @@ describe("talking to a Pal", () => {
     expect(messages[0]).toMatchObject({ seq: Date.parse("2026-10-12T10:00:00Z"), ts: Date.parse("2026-10-12T10:00:00Z"), kind: "text", pal: pal.id });
     expect((await t.call("pals.history", { id: pal.id, before: "u3", limit: 2 })).messages.map((m: any) => m.id)).toEqual(["msg_1", "msg_2"]);
     expect((await t.call("pals.history", { id: pal.id, before: Date.parse("2026-10-12T10:00:06Z"), limit: 5 })).messages.map((m: any) => m.id)).toEqual(["u1"]);
-    // mid-reply: the newest page carries what's been written so far
+    // mid-reply: the newest page has no reply being written
     await t.call("pals.send", { id: pal.id, text: "接着做" });
-    await waitFor(() => t.palEvents("chat.delta").length > 0);
-    expect((await t.call("pals.history", { id: pal.id })).streaming).toEqual({ id: "msg_live", text: "正在" });
-    expect((await t.call("pals.history", { id: pal.id, before: "u3" })).streaming).toBeUndefined();
+    await waitFor(() => t.hub.pals.list()[0]!.status === "busy");
+    expect((await t.call("pals.history", { id: pal.id })).streaming).toBeUndefined();
     await t.call("pals.stop", { id: pal.id });
     await expect(t.call("pals.history", { id: "pal_nope" })).rejects.toThrow("找不到这个 agent");
     await t.hub.pals.stopAndWait();

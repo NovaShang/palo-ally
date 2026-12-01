@@ -9,10 +9,9 @@ export type HarnessEvent =
   // the harness' slash commands (built-ins, skills, plugins…); replaces any earlier list
   | { type: "commands"; commands: SlashCommandInfo[] }
   | { type: "models"; models: ModelOption[] }
-  // messageId: the API message the text belongs to (a Pal's message id, the same in its transcript)
-  | { type: "text_delta"; text: string; messageId?: string }
   // the model began writing a tool call (its input may stream for minutes, e.g. a big Write)
   | { type: "tool_start"; name: string; parentToolUseId: string | null }
+  // messageId: the API message the text belongs to (a Pal's message id, the same in its transcript)
   | { type: "assistant_text"; text: string; parentToolUseId: string | null; messageId?: string }
   | { type: "tool_use"; id: string; name: string; input: Record<string, unknown>; parentToolUseId: string | null }
   | { type: "tool_result"; toolUseId: string; content: string; isError: boolean; parentToolUseId: string | null }

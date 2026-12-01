@@ -10,7 +10,7 @@ import type { Attachment, ChatMessage } from "../../types.ts";
 // transcript (what Claude Code keeps), so it's the whole conversation from
 // before PaloAlly hosted it too. Ids are the transcript's own: a message's
 // uuid for what went in, the API message id for a reply, which is also what
-// the live stream uses (chat.delta / chat.message), so the two never
+// the live messages use (chat.message), so the two never
 // disagree. `seq` is the time in ms: Pal messages don't take numbers from
 // the assistant's conversation.
 

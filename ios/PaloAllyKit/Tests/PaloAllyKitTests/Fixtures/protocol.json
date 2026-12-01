@@ -3201,17 +3201,6 @@
       "version": "0.1.0",
       "metAt": 1795544512658
     },
-    "chat.delta": [
-      {
-        "id": "m_mwv0ucuuwxok",
-        "text": "你好"
-      },
-      {
-        "id": "msg_06",
-        "text": "好，",
-        "pal": "pal_5a47b0eb1baf"
-      }
-    ],
     "commands.updated": {
       "commands": [
         {

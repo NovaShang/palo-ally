@@ -47,7 +47,7 @@ describe("activity line: tool → plain Chinese", () => {
 });
 
 describe("activity line: lifecycle", () => {
-  test("set by tools, replaced by the next tool and by the reply, gone at turn end, never in the chat log", async () => {
+  test("set by tools, replaced by the next tool, gone at turn end, never in the chat log", async () => {
     const lines: string[] = [];
     const { hub, paths } = makeHub({
       script: async (_t, ctx) => {
@@ -60,7 +60,7 @@ describe("activity line: lifecycle", () => {
         ctx.emit({ type: "tool_use", id: "t3", name: "AskUserQuestion", input: {}, parentToolUseId: null });
         await tick(5);
         ctx.emit({ type: "tool_result", toolUseId: "t3", content: "ok", isError: false, parentToolUseId: null });
-        ctx.emit({ type: "text_delta", text: "查到了" });
+        ctx.emit({ type: "assistant_text", text: "查到了", parentToolUseId: null });
         await tick(5);
       },
     });
@@ -70,10 +70,10 @@ describe("activity line: lifecycle", () => {
     hub.userMessage("看看邮件", "app");
     await hub.idle();
     // AskUserQuestion keeps the previous line rather than naming itself
-    expect(lines).toEqual(["在查邮件", "在翻文件", "在写回复"]);
+    expect(lines).toEqual(["在查邮件", "在翻文件"]);
     expect(hub.status().activity).toBeUndefined();
     const log = readFileSync(`${paths.state}/chat.jsonl`, "utf8");
-    for (const l of ["在查邮件", "在翻文件", "在写回复"]) expect(log).not.toContain(l);
+    for (const l of ["在查邮件", "在翻文件"]) expect(log).not.toContain(l);
     expect(lines.join(" ")).not.toContain("secret@x.com");
     expect(lines.join(" ")).not.toContain("/Users/");
     cleanup(paths);

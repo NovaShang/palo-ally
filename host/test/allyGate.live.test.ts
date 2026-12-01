@@ -82,9 +82,9 @@ d(`live: the Ally turn's gate in auto mode (${MODEL})`, () => {
   const events: HarnessEvent[] = [];
   const orig = hub.onHarnessEvent.bind(hub);
   hub.onHarnessEvent = (e) => {
-    if (e.type !== "text_delta") events.push(e);
+    events.push(e);
     if (e.type === "init") sessionIds.add(e.sessionId);
-    if (TRACE && e.type !== "text_delta") console.log(`[trace] ${JSON.stringify(e).slice(0, 300)}`);
+    if (TRACE) console.log(`[trace] ${JSON.stringify(e).slice(0, 300)}`);
     orig(e);
   };
   // Anything the harness would ask the owner about: refused at once, and counted.

@@ -38,15 +38,13 @@ class FakeWechat implements WechatChannel {
 }
 
 describe("Hub: main conversation", () => {
-  test("streams deltas then a final message with the same id", async () => {
+  test("a reply comes whole, as one message (nothing streamed)", async () => {
     const { hub, events, paths } = makeHub();
     hub.userMessage("你好", "app");
     await hub.idle();
-    const deltas = events.filter((e) => e.event === "chat.delta");
-    expect(deltas.map((d) => d.data.text).join("")).toBe("收到：你好");
+    expect(events.some((e) => e.event === "chat.delta")).toBe(false);
     const final = events.filter((e) => e.event === "chat.message").map((e) => e.data as ChatMessage);
     expect(texts(final)).toEqual(["user:你好", "assistant:收到：你好"]);
-    expect(final[1]!.id).toBe(deltas[0]!.data.id);
     // busy went true then false
     const busy = events.filter((e) => e.event === "status").map((e) => e.data.busy);
     expect(busy).toContain(true);
@@ -57,26 +55,27 @@ describe("Hub: main conversation", () => {
     cleanup(paths);
   });
 
-  test("a client syncing mid-reply gets the reply's text so far", async () => {
+  test("a client syncing mid-reply gets no partial reply; the reply comes whole once written", async () => {
     let finish!: () => void;
     const { hub, events, paths } = makeHub({
       script: async (_text, ctx) => {
-        ctx.emit({ type: "text_delta", text: "写到" });
-        ctx.emit({ type: "text_delta", text: "一半" });
         await new Promise<void>((r) => (finish = r));
-        ctx.emit({ type: "assistant_text", text: "写到一半，写完了", parentToolUseId: null });
+        ctx.emit({ type: "assistant_text", text: "写完了", parentToolUseId: null });
       },
     });
     const ctx = { clientId: "app_1_dev-x", deviceId: "dev-x", channel: "app" as const, local: false };
     const sync = async () => JSON.parse(JSON.stringify(await handleRpc(hub, { method: "sync", params: { sinceSeq: 0 } }, ctx)));
-    expect((await sync()).streaming).toBeUndefined();
     hub.userMessage("写点东西", "app");
     await tick(20);
-    const id = events.find((e) => e.event === "chat.delta")!.data.id;
-    expect((await sync()).streaming).toEqual({ id, text: "写到一半" });
+    const mid = await sync();
+    expect(mid.streaming).toBeUndefined();
+    expect(mid.messages.some((m: ChatMessage) => m.role === "assistant")).toBe(false);
     finish();
     await hub.idle();
-    expect((await sync()).streaming).toBeUndefined();
+    const done = await sync();
+    expect(done.streaming).toBeUndefined();
+    expect(done.messages.filter((m: ChatMessage) => m.role === "assistant").map((m: ChatMessage) => m.text)).toEqual(["写完了"]);
+    expect(events.some((e) => e.event === "chat.delta")).toBe(false);
     cleanup(paths);
   });
 
@@ -600,12 +599,14 @@ describe("Hub: restarts", () => {
     expect(events).toEqual([{ type: "mode", mode: "acceptEdits" }]);
   });
 
-  test("a reply's text carries its API message id, streamed and final; a refused start says why", async () => {
+  test("a reply's text carries its API message id and isn't streamed; a tool call being written is; a refused start says why", async () => {
     const { mapMessage } = await import("../src/harness/claude.ts");
     const state = { lastCost: 0, contextTokens: 0 };
-    mapMessage({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "msg_1" } } } as any, state);
-    const [d] = mapMessage({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: "好" } } } as any, state);
-    expect(d).toEqual({ type: "text_delta", text: "好", messageId: "msg_1" });
+    expect(mapMessage({ type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: "msg_1" } } } as any, state)).toEqual([]);
+    expect(mapMessage({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: "好" } } } as any, state)).toEqual([]);
+    expect(mapMessage({ type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_start", content_block: { type: "tool_use", name: "Write" } } } as any, state)).toEqual([
+      { type: "tool_start", name: "Write", parentToolUseId: null },
+    ]);
     const [a] = mapMessage({ type: "assistant", parent_tool_use_id: null, message: { id: "msg_1", content: [{ type: "text", text: "好的" }] } } as any, state);
     expect(a).toEqual({ type: "assistant_text", text: "好的", parentToolUseId: null, messageId: "msg_1" });
     // a subagent's text keeps none (it isn't the session's own reply)
@@ -779,21 +780,19 @@ describe("Hub: review regressions", () => {
     cleanup(paths);
   });
 
-  test("a stream cut off by an error is finalized; stop unsticks a hung tool", async () => {
-    const { hub, driver, paths, events } = makeHub({
+  test("an error ends the turn; stop unsticks a hung tool", async () => {
+    const { hub, driver, paths } = makeHub({
       script: async (t, ctx) => {
         if (t === "hang") {
           ctx.emit({ type: "tool_use", id: "h1", name: "Bash", input: { command: "sleep 9999" }, parentToolUseId: null });
           await new Promise(() => {});
         }
-        ctx.emit({ type: "text_delta", text: "写到一半" });
         ctx.emit({ type: "error", message: "boom" });
       },
     });
     hub.userMessage("go", "app");
     await hub.idle();
-    const deltaId = events.find((e) => e.event === "chat.delta")!.data.id;
-    expect(hub.chat.recent(5).some((m) => m.id === deltaId && m.text === "写到一半")).toBe(true);
+    expect(hub.status().busy).toBe(false);
     hub.userMessage("hang", "app");
     await tick(10);
     expect(hub.status().busy).toBe(true);

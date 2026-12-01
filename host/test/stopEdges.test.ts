@@ -12,10 +12,9 @@ import { waitFor } from "./relayClient.ts";
 
 afterAll(cleanupBoth);
 
-/** 「长篇」 streams half a reply and hangs until it's stopped; 「卡住」 asks first; anything else is answered. */
+/** 「长篇」 is writing a reply (nothing of it shown yet) until it's stopped; 「卡住」 asks first; anything else is answered. */
 const script: FakeScript = async (text, ctx) => {
   if (text === "长篇") {
-    ctx.emit({ type: "text_delta", text: "写到一半", messageId: "msg_cut" });
     await ctx.interrupted;
     return;
   }
@@ -57,10 +56,10 @@ describe("the assistant's stop", () => {
     expect(t.hub.conversation.quiet).toBe(true);
     expect(asked()).toBe(1);
     expect(proc.closed).toBe(true);
-    expect(t.replies().at(-1)).toMatchObject({ text: "写到一半", channel: "app" });
-    // what went out: the half reply closed, then the status (idle) twice (the turn's end, the stop's)
+    expect(t.replies().at(-1)).toMatchObject({ text: "回：先说", channel: "app" });
+    // what went out: no half reply, the status (idle) twice (the turn's end, the stop's)
     const out = t.events.slice(before).map((e) => e.event);
-    expect(out.filter((e) => e === "chat.message")).toHaveLength(1);
+    expect(out.filter((e) => e === "chat.message")).toHaveLength(0);
     expect(t.events.slice(before).filter((e) => e.event === "status").map((e) => e.data.busy)).toEqual([false, false]);
     expect(t.hub.audit.tail(10).find((e) => e.type === "stop")).toMatchObject({ by: "app" });
     t.hub.userMessage("在吗", "app");
@@ -216,7 +215,8 @@ describe("an agent's stop", () => {
     const t = both({ palScript: script });
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "长篇" });
-    await waitFor(() => t.palEvents("chat.delta", pal.id).length === 1);
+    await waitFor(() => t.statusOf(pal.id) === "busy");
+    await tick(5);
     const proc = t.driver.pals.at(-1)!;
     const asked = interrupts(proc);
     const t0 = Date.now();
@@ -226,7 +226,7 @@ describe("an agent's stop", () => {
     expect(t.statusOf(pal.id)).toBe("idle");
     expect(t.attentionOf(pal.id)).toBe("idle");
     expect(proc.closed).toBe(false);
-    expect(t.said(pal.id)).toEqual(["user:长篇", "assistant:写到一半"]);
+    expect(t.said(pal.id)).toEqual(["user:长篇"]);
     expect(t.hub.audit.tail(10).find((e) => e.type === "pal.stop")).toMatchObject({ pal: pal.id, by: "app" });
     await t.call("pals.send", { id: pal.id, text: "在吗" });
     await waitFor(() => t.said(pal.id).at(-1) === "assistant:回：在吗" && t.statusOf(pal.id) === "idle");
@@ -263,7 +263,8 @@ describe("an agent's stop", () => {
     const proc = t.driver.pals.at(-1)!;
     await t.call("pals.send", { id: pal.id, text: "长篇" });
     await t.call("pals.send", { id: pal.id, text: "后面一句" });
-    await waitFor(() => t.palEvents("chat.delta", pal.id).length === 1);
+    await waitFor(() => proc.sent.length === 2);
+    await tick(5);
     const t0 = Date.now();
     await t.call("pals.stop", { id: pal.id }); // its result leaves 「后面一句」 unanswered: the host drops it after the settle
     expect(Date.now() - t0).toBeGreaterThanOrEqual(200);
@@ -295,13 +296,13 @@ describe("an agent's stop", () => {
     const t = both({
       palScript: async (text, ctx) => {
         if (text !== "慢") return script(text, ctx);
-        ctx.emit({ type: "text_delta", text: "半", messageId: "msg_half" });
+        ctx.emit({ type: "assistant_text", text: "半", parentToolUseId: null, messageId: "msg_half" });
         await new Promise<void>((r) => (end = r));
       },
     });
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "慢" });
-    await waitFor(() => t.palEvents("chat.delta", pal.id).length === 1);
+    await waitFor(() => t.said(pal.id).includes("assistant:半"));
     const stopping = t.call("pals.stop", { id: pal.id });
     await tick(20);
     const proc = t.driver.pals.at(-1)!;
@@ -312,7 +313,7 @@ describe("an agent's stop", () => {
     await waitFor(() => t.said(pal.id).includes("assistant:回：改说这个"));
     await waitFor(() => t.statusOf(pal.id) === "idle");
     expect(proc.sent).toEqual(["慢", "改说这个"]);
-    expect(t.said(pal.id)).toEqual(["user:慢", "user:改说这个", "assistant:半", "assistant:回：改说这个"]);
+    expect(t.said(pal.id)).toEqual(["user:慢", "assistant:半", "user:改说这个", "assistant:回：改说这个"]);
     await t.hub.pals.stopAndWait();
   });
 
@@ -320,13 +321,13 @@ describe("an agent's stop", () => {
     const t = both({
       palScript: async (text, ctx) => {
         if (text !== "不理") return script(text, ctx);
-        ctx.emit({ type: "text_delta", text: "半", messageId: "msg_half" });
+        ctx.emit({ type: "assistant_text", text: "半", parentToolUseId: null, messageId: "msg_half" });
         await new Promise<void>(() => {});
       },
     });
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "不理" });
-    await waitFor(() => t.palEvents("chat.delta", pal.id).length === 1);
+    await waitFor(() => t.said(pal.id).includes("assistant:半"));
     const asked = interrupts(t.driver.pals.at(-1)!);
     await Promise.all([t.call("pals.stop", { id: pal.id }), t.call("pals.stop", { id: pal.id })]);
     expect(asked()).toBe(2);

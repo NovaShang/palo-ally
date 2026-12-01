@@ -23,7 +23,7 @@ import { type PalTask, type PastPalTask, RecordTasks } from "./agent/taskProject
 // One Pal (docs/pals-prd.md §4, §7): one of the owner's Claude Code
 // sessions, run by the host itself by resuming its transcript. What the owner
 // types in its page goes in as the owner's own words; its replies stream to
-// the app as `chat.delta` / `chat.message` carrying `pal`; its permission
+// the app as `chat.message` carrying `pal`, each whole; its permission
 // prompts and questions are the hub's ordinary cards, with the Pal as their
 // source, always on the phone. It stays up so SendMessage always reaches it,
 // and comes back by itself when its process ends without being asked to.
@@ -81,7 +81,7 @@ export interface PalSessionDeps {
   helperFailed: (why: string) => void;
   /** Live processes holding the session, other than `own`. */
   holders: (sessionId: string, own?: number) => Promise<Holder[]>;
-  emit: (event: "chat.message" | "chat.delta", data: unknown) => void;
+  emit: (event: "chat.message", data: unknown) => void;
   changed: () => void; // its line in the list changed
   save: () => void; // its record changed
   mapOptions: () => Omit<PalMapOptions, "pal">;
@@ -503,7 +503,7 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
     if (o.woke) this.d.onWoke?.(this);
   }
 
-  // Not running any more: whatever was streaming is closed, its cards go.
+  // Not running any more: its turn ends, its cards go.
   private down(why: string, closing: boolean): void {
     this.reportedMode = undefined;
     this.follower?.stop();

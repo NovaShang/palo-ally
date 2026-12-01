@@ -23,7 +23,6 @@ export const zhCopy = {
   "activity.forYou": "在准备给你的东西",
   "activity.noting": "在记下来",
   "activity.generic": "在处理",
-  "activity.reply": "在写回复",
   "activity.ally": "在拟要传的话",
   "activity.thinking": "在想",
 
