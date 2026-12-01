@@ -348,7 +348,8 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
     case "pals.adopt":
       // cancel: the owner stopped waiting for a terminal session to be quit.
       if (p.cancel === true) return hub.pals.cancelAdopt(String(p.sessionId ?? ""), ctx.channel);
-      return await hub.pals.adopt(String(p.sessionId ?? ""), ctx.channel);
+      // harness: one opened in Antigravity's or DeepSeek Harness' own app or CLI (none: Claude Code's).
+      return await hub.pals.adopt(String(p.sessionId ?? ""), ctx.channel, typeof p.harness === "string" && p.harness ? { harness: p.harness } : {});
     case "pals.release":
       return await hub.pals.release(String(p.id ?? ""), ctx.channel);
     case "pals.remove":

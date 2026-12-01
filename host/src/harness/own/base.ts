@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { tools as vocabulary } from "../vocabulary.ts";
 import { OwnTranscripts } from "./transcript.ts";
 import { ToolBridge } from "./toolBridge.ts";
-import type { Harness, HarnessAuth, HarnessCapabilities, HarnessDriver, HarnessSettings, MemoryLocator, ModelOption, Rewinder, SessionDirectory } from "../types.ts";
+import type { Harness, HarnessAuth, HarnessCapabilities, HarnessDriver, HarnessSettings, MemoryLocator, ModelOption, Rewinder, SessionDirectory, SessionInfo, SessionRef } from "../types.ts";
 
 export interface OwnHarnessParts {
   id: string;
@@ -105,15 +105,37 @@ export abstract class OwnHarness implements Harness {
     dropped: () => [],
   };
 
+  // Its conversations opened in its own app or CLI, to take over (each harness reads its own).
   readonly sessions: SessionDirectory = {
     live: () => [],
-    recent: { list: async () => [], info: async () => undefined },
+    recent: { list: (o) => this.listSessions(o), info: (id) => this.sessionInfo(id) },
     rename: async () => {},
     resumeCommand: () => "",
     terminalRun: () => {
       throw new Error("unsupported");
     },
+    adopting: (ref) => this.adoptSession(ref),
+    nativeId: (id) => this.nativeId(id),
   };
+
+  /** Its conversations, newest first (at most `limit`). */
+  protected async listSessions(_o: { limit: number }): Promise<SessionInfo[]> {
+    return [];
+  }
+
+  /** One of them, read afresh. */
+  protected async sessionInfo(_sessionId: string): Promise<SessionInfo | undefined> {
+    return undefined;
+  }
+
+  /** Refuses one in use; copies its conversation into Palo's transcript under the same id. */
+  protected async adoptSession(_ref: SessionRef): Promise<void> {
+    throw new Error("unsupported");
+  }
+
+  protected nativeId(sessionId: string): string | null {
+    return sessionId;
+  }
 
   get settings(): HarnessSettings {
     const p = this.parts;

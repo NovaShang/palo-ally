@@ -29,6 +29,13 @@ function idFile(transcripts: OwnTranscripts, sessionId: string): string {
   return transcripts.path({ sessionId, cwd: "" }).replace(/\.jsonl$/, ".acp.json");
 }
 
+/** Palo's session `sessionId` is ACP's `acp` (a new session's own id; a taken-over one's, the same). */
+export function setAcpSession(transcripts: OwnTranscripts, sessionId: string, acp: string): void {
+  const f = idFile(transcripts, sessionId);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, JSON.stringify({ acp }), { mode: 0o600 });
+}
+
 export function acpSessionOf(transcripts: OwnTranscripts, sessionId: string): string | null {
   try {
     return JSON.parse(readFileSync(idFile(transcripts, sessionId), "utf8")).acp ?? null;
@@ -148,9 +155,7 @@ export class AcpSession implements MainSession {
         ...(this.o.appendSystemPrompt && this.agent.promptMeta ? { _meta: this.agent.promptMeta(this.o.appendSystemPrompt) } : {}),
       });
       this.acpId = String(r?.sessionId ?? "");
-      const f = idFile(this.transcripts, ours);
-      mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(f, JSON.stringify({ acp: this.acpId }), { mode: 0o600 });
+      setAcpSession(this.transcripts, ours, this.acpId);
     }
     this.readOptions(r);
     // What it's asked to run on (resumed, it comes back on its defaults).

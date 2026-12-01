@@ -460,6 +460,7 @@ export interface EarlierItem {
   cwd: string;
   at: number;
   workspaceId?: string; // ended: the workspace it was in
+  harness?: string; // the harness it is on, when not Claude Code's
 }
 
 // One line of a session's conversation. "palo": it came through PaloAlly —
@@ -495,6 +496,7 @@ export interface RecentSession {
   title: string; // its custom title, else Claude Code's summary, else its first words
   lastModified: number; // ms: when its transcript last changed
   size: number; // its transcript's bytes
+  harness?: string; // the harness it was opened in, when not Claude Code's (Antigravity's app, DeepSeek Harness)
 }
 
 export type PalAdoptStatus = "pending" | "adopted" | "discarded" | "failed" | "expired";

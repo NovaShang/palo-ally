@@ -84,7 +84,7 @@ function tildePath(p: string): string {
 }
 
 function endedItem(e: EndedSession): EarlierItem {
-  return { kind: "ended", key: `ended:${e.sessionId}`, sessionId: e.sessionId, name: e.name, cwd: e.cwd, at: e.at, ...(e.workspaceId ? { workspaceId: e.workspaceId } : {}) };
+  return { kind: "ended", key: `ended:${e.sessionId}`, sessionId: e.sessionId, name: e.name, cwd: e.cwd, at: e.at, ...(e.workspaceId ? { workspaceId: e.workspaceId } : {}), ...(e.harness ? { harness: e.harness } : {}) };
 }
 
 // What a Pal is told about where it runs, on top of Claude Code's own prompt.
@@ -125,6 +125,7 @@ interface EndedSession {
   cwd: string;
   at: number;
   workspaceId?: string;
+  harness?: string; // the harness it ran on, when not Claude Code's
 }
 
 const ENDED_MAX = 200;
@@ -176,11 +177,12 @@ export interface SendResult {
   pal?: string;
 }
 
-/** A session to adopt: its id, the Pal's name and its folder. */
+/** A session to adopt: its id, the Pal's name and its folder (and its harness, when not Claude Code's). */
 interface Adoptee {
   id: string;
   name: string;
   cwd: string;
+  harness?: string;
 }
 
 export interface PalsDeps {
@@ -188,6 +190,8 @@ export interface PalsDeps {
   harness: import("./harness/types.ts").Harness;
   /** Another harness an agent may run on, by id (Antigravity, DeepSeek Harness); undefined: none such here. */
   otherHarness?: (id: string) => import("./harness/types.ts").Harness | undefined;
+  /** Those other harnesses that are here: their conversations opened elsewhere are listed to take over too. */
+  otherHarnesses?: () => import("./harness/types.ts").Harness[];
   /** A Pal's turn went through (true) or failed for want of Claude Code's login (false). */
   onAuth?: (pal: { id: string; name: string }, ok: boolean) => void;
   /** A limit of the plan (limitWatch.ts): as PalSession tells it; and `owner`: the owner did something about this one (nothing remembered of it is resumed). */
@@ -305,6 +309,7 @@ export class Pals {
   private readonly timing: PalsTiming;
   private readonly launcher: PalLauncher;
   private readonly recentList: RecentSessions;
+  private readonly otherLists = new Map<string, RecentSessions>(); // the other harnesses' conversations, by harness
   private readonly source: RecentSource;
   private naming = new Map<string, Promise<void>>(); // titles being read back, by Pal
   private adopts = new Map<string, Promise<{ pal: Pal } | { waiting: "exit-in-terminal" }>>(); // in flight, by session id
@@ -776,8 +781,36 @@ export class Pals {
     return (await this.recentEntries(o)).map(recentWire);
   }
 
-  private async recentEntries(o: { folder?: string; limit?: number } = {}): Promise<RecentEntry[]> {
-    const all = await this.recentList.all();
+  // The other harnesses here, each with its list of conversations opened elsewhere.
+  private otherRecent(): { harness: import("./harness/types.ts").Harness; list: RecentSessions }[] {
+    return (this.d.otherHarnesses?.() ?? []).map((h) => {
+      let list = this.otherLists.get(h.id);
+      if (!list) {
+        list = new RecentSessions({ harness: h.id, roots: () => ownRoots(this.d.paths.root), formerPals: () => [], source: h.sessions.recent, now: () => this.now(), log: (s) => this.log(`${h.id}: ${s}`) });
+        this.otherLists.set(h.id, list);
+      }
+      return { harness: h, list };
+    });
+  }
+
+  // Claude Code's conversations, and (unless `claudeOnly`) the other harnesses', newest first.
+  private async allRecent(read: (list: RecentSessions) => Promise<RecentEntry[]>, claudeOnly = false): Promise<RecentEntry[]> {
+    const others = claudeOnly ? [] : this.otherRecent();
+    const lists = await Promise.all([
+      read(this.recentList),
+      ...others.map(({ harness, list }) =>
+        read(list).catch((e) => {
+          this.log(`${harness.id}: couldn't list its conversations: ${e instanceof Error ? e.message : e}`);
+          return [] as RecentEntry[];
+        }),
+      ),
+    ]);
+    const all = lists.flat();
+    return others.length ? all.sort((a, b) => b.lastModified - a.lastModified) : all;
+  }
+
+  private async recentEntries(o: { folder?: string; limit?: number; claudeOnly?: boolean } = {}): Promise<RecentEntry[]> {
+    const all = await this.allRecent((l) => l.all(), o.claudeOnly);
     const taken = this.takenIds();
     const match = folderMatch(o.folder);
     const limit = Math.max(1, Math.min(Math.floor(Number(o.limit)) || RECENT_MAX, RECENT_MAX));
@@ -785,8 +818,16 @@ export class Pals {
   }
 
   private async searchEntries(query: string): Promise<RecentEntry[]> {
+    const all = await this.allRecent((l) => l.search(query));
     const taken = this.takenIds();
-    return (await this.recentList.search(query)).filter((e) => !taken.has(e.sessionId));
+    return all.filter((e) => !taken.has(e.sessionId));
+  }
+
+  /** The id an agent's harness knows its session by, when that isn't Palo's (an Antigravity one's). */
+  private nativeIdOf(rec: { sessionId: string; harness?: string }): string | null {
+    if (!rec.harness) return null;
+    const n = this.d.otherHarness?.(rec.harness)?.sessions.nativeId?.(rec.sessionId);
+    return n && n !== rec.sessionId ? n : null;
   }
 
   /** A conversation that ended (pals.history, §14): its folder, when it's one pals.recent would list. */
@@ -798,7 +839,7 @@ export class Pals {
   // Sessions that aren't ended ones: the Pals, those being adopted, and the
   // computer's running (or stopped background) sessions.
   private takenIds(): Set<string> {
-    const ids = new Set<string>([...this.pals.values()].flatMap((p) => [p.rec.sessionId, ...(p.rec.formerSessions ?? [])]));
+    const ids = new Set<string>([...this.pals.values()].flatMap((p) => [p.rec.sessionId, ...(p.rec.formerSessions ?? []), ...[this.nativeIdOf(p.rec) ?? []].flat()]));
     for (const id of [...this.waiting.keys(), ...this.adopts.keys()]) ids.add(id);
     for (const s of this.d.sessions.list()) ids.add(s.id);
     try {
@@ -1072,7 +1113,7 @@ export class Pals {
    * quits it there) and taken over once its process is gone, unless `wait`
    * is false (then it's an error). A conversation that ended is resumed at once.
    */
-  adopt(sessionId: string, by: string, o: { wait?: boolean } = {}): Promise<{ pal: Pal } | { waiting: "exit-in-terminal" }> {
+  adopt(sessionId: string, by: string, o: { wait?: boolean; harness?: string } = {}): Promise<{ pal: Pal } | { waiting: "exit-in-terminal" }> {
     const sid = String(sessionId ?? "").trim();
     if (!sid) return Promise.reject(new Error(t("pals.noSession")));
     const have = this.get(sid);
@@ -1081,9 +1122,31 @@ export class Pals {
     // Asked twice at once (two devices, a card and the list): one adoption.
     const inFlight = this.adopts.get(sid);
     if (inFlight) return inFlight;
-    const p = this.doAdopt(sid, by, o).finally(() => this.adopts.delete(sid));
+    // One opened in another harness' own app or CLI (no harness: Claude Code's).
+    const other = o.harness && o.harness !== this.d.harness.id ? o.harness : undefined;
+    const p = (other ? this.adoptOther(other, sid, by).then((pal) => ({ pal: pal.toWire() })) : this.doAdopt(sid, by, o)).finally(() => this.adopts.delete(sid));
     this.adopts.set(sid, p);
     return p;
+  }
+
+  /**
+   * A conversation opened in another harness' own app or CLI (Antigravity,
+   * DeepSeek Harness): the harness refuses one still in use there and copies
+   * its conversation so far; it becomes an agent on that harness, resumed
+   * under the same id.
+   */
+  private async adoptOther(harnessId: string, sid: string, by: string): Promise<PalSession> {
+    const h = this.d.otherHarness?.(harnessId);
+    if (!h?.sessions.adopting) throw new Error(t("pals.noHarness"));
+    // Already an agent's (one Palo started on it): that agent.
+    for (const p of this.pals.values()) if (p.rec.harness === h.id && this.nativeIdOf(p.rec) === sid) return p;
+    this.room();
+    const list = this.otherRecent().find((x) => x.harness.id === h.id)!.list;
+    const found = await list.find(sid);
+    if (typeof found === "string") throw new Error(found);
+    await h.sessions.adopting({ sessionId: sid, cwd: found.cwd });
+    list.invalidate();
+    return this.finishAdopt({ id: sid, name: palNameFor(found), cwd: found.cwd, harness: h.id }, by, true);
   }
 
   private async doAdopt(sid: string, by: string, o: { wait?: boolean }): Promise<{ pal: Pal } | { waiting: "exit-in-terminal" }> {
@@ -1128,9 +1191,15 @@ export class Pals {
 
   private async finishAdopt(s: Adoptee, by: string, ended = false): Promise<PalSession> {
     this.room();
+    // Another harness': on it for good, at its default mode, on the model its conversation last ran on.
+    const other = s.harness && s.harness !== this.d.harness.id ? this.d.otherHarness?.(s.harness) : undefined;
+    if (s.harness && s.harness !== this.d.harness.id && !other) throw new Error(t("pals.noHarness"));
     const live = this.d.sessions.list().filter((x) => x.id !== s.id && x.status !== "stopped").map((x) => x.name);
     const now = this.now();
-    const model = this.d.palModel?.();
+    const ref = { sessionId: s.id, cwd: s.cwd };
+    // (A model its list doesn't have, as its CLI may name one: its default instead.)
+    const last = other?.history.model(other.history.tail(ref));
+    const model = other ? (last && other.capabilities([]).models.some((m) => m.value === last) ? last : undefined) : this.d.palModel?.();
     const rec: PalRecord = {
       id: newId("pal_"),
       sessionId: s.id,
@@ -1139,7 +1208,8 @@ export class Pals {
       createdBy: "owner",
       createdAt: now,
       lastUsedAt: now,
-      permissionMode: this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode(),
+      permissionMode: other ? other.settings.defaultPermissionMode() : (this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode()),
+      ...(other ? { harness: other.id } : {}),
       ...(model ? { model } : {}),
     };
     const pal = this.add(rec);
@@ -1151,7 +1221,7 @@ export class Pals {
       this.emitSoon();
       throw e;
     }
-    this.d.audit.log("pal.adopted", { pal: rec.id, session: s.id, name: rec.name, cwd: rec.cwd, by, ...(ended ? { ended: true } : {}) });
+    this.d.audit.log("pal.adopted", { pal: rec.id, session: s.id, name: rec.name, cwd: rec.cwd, by, ...(ended ? { ended: true } : {}), ...(other ? { harness: other.id } : {}) });
     // A card still offering it (taken over from the list instead) says so.
     for (const card of this.data.adoptions)
       if (card.sessionId === s.id && (card.status === "pending" || card.status === "failed")) this.settleAdopt(card.id, { status: "adopted", palId: rec.id, note: undefined });
@@ -1628,7 +1698,7 @@ export class Pals {
     await pal.shutdown();
     // Gone back and not spoken to since: the old session is the one there is.
     const sessionId = pal.pendingRewind()?.from ?? pal.rec.sessionId;
-    const item: EndedSession = { sessionId, name: pal.rec.name, cwd: pal.rec.cwd, at: this.now(), ...(pal.rec.workspaceId ? { workspaceId: pal.rec.workspaceId } : {}) };
+    const item: EndedSession = { sessionId, name: pal.rec.name, cwd: pal.rec.cwd, at: this.now(), ...(pal.rec.workspaceId ? { workspaceId: pal.rec.workspaceId } : {}), ...(pal.rec.harness ? { harness: pal.rec.harness } : {}) };
     this.dropWaiting(pal);
     this.drop(pal);
     this.data.ended = [...this.data.ended.filter((e) => e.sessionId !== sessionId), item].slice(-ENDED_MAX);
@@ -1658,12 +1728,20 @@ export class Pals {
     };
     for (const p of this.pals.values()) {
       if (!p.folded()) continue;
-      push({ kind: "folded", key: `folded:${p.id}`, id: p.id, sessionId: p.rec.sessionId, name: p.rec.name, cwd: p.rec.cwd, at: p.rec.lastUsedAt });
+      push({ kind: "folded", key: `folded:${p.id}`, id: p.id, sessionId: p.rec.sessionId, name: p.rec.name, cwd: p.rec.cwd, at: p.rec.lastUsedAt, ...(p.rec.harness ? { harness: p.rec.harness } : {}) });
     }
-    for (const e of this.data.ended) if (!this.isPal(e.sessionId)) push(endedItem(e));
-    // With a query: every Claude Code conversation on the computer (已归档's search), else the last 30 days'.
+    for (const e of this.data.ended) {
+      if (this.isPal(e.sessionId)) continue;
+      push(endedItem(e));
+      // (Its harness lists it under its own id too: once is enough.)
+      const n = this.nativeIdOf(e);
+      if (n) seen.add(n);
+    }
+    // With a query: every conversation on the computer (已归档's search), else the last 30 days'.
+    // Another harness' carries its id in its key: an app that doesn't know harnesses resumes it all the same.
     const recent = query ? await this.searchEntries(query).catch(() => []) : await this.recentEntries({ limit: RECENT_MAX }).catch(() => []);
-    for (const e of recent) push({ kind: "recent", key: `recent:${e.sessionId}`, sessionId: e.sessionId, name: e.title, cwd: e.cwd, at: e.lastModified });
+    for (const e of recent)
+      push({ kind: "recent", key: e.harness ? `recent:${e.harness}:${e.sessionId}` : `recent:${e.sessionId}`, sessionId: e.sessionId, name: e.title, cwd: e.cwd, at: e.lastModified, ...(e.harness ? { harness: e.harness } : {}) });
     return { items: items.sort((a, b) => b.at - a.at).slice(0, limit) };
   }
 
@@ -1683,12 +1761,16 @@ export class Pals {
       if (!this.pals.has(ref)) throw new Error(t("pals.earlierGone"));
       return { pal: await this.wake(ref, by) };
     }
-    const have = this.get(ref);
-    if (have && have.rec.sessionId === ref) return { pal: have.toWire() };
+    // recent:<harness>:<sessionId>: one opened in another harness' own app or CLI.
+    const j = kind === "recent" ? ref.indexOf(":") : -1;
+    const harness = j > 0 ? ref.slice(0, j) : undefined;
+    const sid = j > 0 ? ref.slice(j + 1) : ref;
+    const have = this.get(sid);
+    if (have && have.rec.sessionId === sid) return { pal: have.toWire() };
     if (kind === "recent") {
-      const r = await this.adopt(ref, by, { wait: false });
+      const r = await this.adopt(sid, by, { wait: false, ...(harness ? { harness } : {}) });
       if (!("pal" in r)) throw new Error(t("pals.inTerminal"));
-      this.forgetEnded(ref);
+      this.forgetEnded(sid);
       return { pal: r.pal };
     }
     const e = this.data.ended.find((x) => x.sessionId === ref);
@@ -1703,7 +1785,7 @@ export class Pals {
       isDir = false;
     }
     if (!isDir) throw new Error(t("pals.folderGone", { cwd: e.cwd }));
-    const pal = await this.finishAdopt({ id: ref, name: e.name, cwd: e.cwd }, by, true);
+    const pal = await this.finishAdopt({ id: ref, name: e.name, cwd: e.cwd, ...(e.harness ? { harness: e.harness } : {}) }, by, true);
     // Back in the workspace it was ended from, if that is still there.
     if (e.workspaceId && this.d.workspaceExists?.(e.workspaceId)) {
       this.d.workspaceJoin?.(e.workspaceId, pal.id);
@@ -2248,7 +2330,8 @@ export class Pals {
 
   /** pals_recent: the ended conversations, for the assistant to pick from (or ask the owner). */
   async toolRecent(a: { folder?: string } = {}): Promise<string> {
-    const all = await this.recentEntries({ folder: a?.folder });
+    // (Claude Code's: its 接管 card takes over one of those.)
+    const all = await this.recentEntries({ folder: a?.folder, claudeOnly: true });
     const tz = this.d.settings().timezone;
     const when = (ms: number) => {
       const p = zonedParts(ms, tz);

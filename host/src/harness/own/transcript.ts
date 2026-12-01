@@ -2,7 +2,7 @@
 // Antigravity replays history without ids; DeepSeek Harness keeps it
 // compressed in its own format): Palo writes its own, a JSON line per entry,
 // as the words go in and come out, and the app's pages are read from it.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ChatMessage } from "../../types.ts";
 import { t as tr } from "../../i18n/index.ts";
@@ -31,6 +31,19 @@ export class OwnTranscripts {
     const p = this.path(ref);
     mkdirSync(dirname(p), { recursive: true });
     appendFileSync(p, JSON.stringify(e) + "\n", { mode: 0o600 });
+  }
+
+  /**
+   * A conversation taken over from the harness' own app or CLI: what it said
+   * so far, written as Palo's (the file is there even when it said nothing,
+   * so the agent resumes it rather than starting a new one).
+   */
+  replace(ref: SessionRef, entries: OwnEntry[]): void {
+    const p = this.path(ref);
+    mkdirSync(dirname(p), { recursive: true });
+    const tmp = `${p}.${process.pid}.tmp`;
+    writeFileSync(tmp, entries.map((e) => JSON.stringify(e) + "\n").join(""), { mode: 0o600 });
+    renameSync(tmp, p);
   }
 
   read(ref: SessionRef): OwnEntry[] {

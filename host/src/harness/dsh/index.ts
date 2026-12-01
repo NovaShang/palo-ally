@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import { OwnHarness } from "../own/base.ts";
 import { DshSession, type DshLaunch } from "./session.ts";
+import { DshSessions, lsofHolders, type LockHolders } from "./directory.ts";
 import { t } from "../../i18n/index.ts";
-import type { HarnessDriver, ModelOption } from "../types.ts";
+import type { HarnessDriver, ModelOption, SessionInfo, SessionRef } from "../types.ts";
 
 const EFFORTS = ["low", "medium", "high", "max"];
 const MODES = ["read-only", "workspace-write", "danger-full-access"];
@@ -40,11 +41,18 @@ function hasKey(): boolean {
   return existsSync(join(home, ".env")) || existsSync(join(home, ".credentials.yaml"));
 }
 
+// Where lsof can't say whether a process holds a session, one that changed
+// in the last minutes may still be open, and isn't taken over.
+export const DSH_QUIET_MS = 10 * 60_000;
+
 export class DshHarness extends OwnHarness {
   private bin: string | null | undefined;
   readonly driver: HarnessDriver;
+  private readonly kept: DshSessions;
+  private readonly holders: LockHolders;
+  private readonly now: () => number;
 
-  constructor(o: { state: string; run: string; bin?: string | null; launch?: Partial<DshLaunch> }) {
+  constructor(o: { state: string; run: string; bin?: string | null; launch?: Partial<DshLaunch>; holders?: LockHolders; now?: () => number }) {
     super(
       {
         id: "dsh",
@@ -70,6 +78,10 @@ export class DshHarness extends OwnHarness {
       o,
     );
     if (o.bin !== undefined) this.bin = o.bin;
+    // Its home as its processes here have it.
+    this.kept = new DshSessions(() => o.launch?.env?.DSH_HOME || process.env.DSH_HOME || join(homedir(), ".dsh"));
+    this.holders = o.holders ?? lsofHolders;
+    this.now = o.now ?? Date.now;
     this.driver = {
       name: "dsh",
       startMain: () => {
@@ -91,5 +103,30 @@ export class DshHarness extends OwnHarness {
 
   available(): boolean {
     return !!this.binary() && hasKey();
+  }
+
+  // ---------------- its conversations, to take over ----------------
+
+  protected override async listSessions(o: { limit: number }): Promise<SessionInfo[]> {
+    return this.kept.list(o.limit);
+  }
+
+  protected override async sessionInfo(sessionId: string): Promise<SessionInfo | undefined> {
+    return this.kept.infoOf(sessionId);
+  }
+
+  // No process may hold it (its TUI, web or a headless run); then its
+  // conversation is copied into Palo's transcript, and the agent resumes it
+  // under the same id.
+  protected override async adoptSession(ref: SessionRef): Promise<void> {
+    const d = this.kept.find(ref.sessionId);
+    if (!d) throw new Error(t("pals.noSession"));
+    const held = await this.holders(join(d.dir, "session.lock"));
+    if (held?.length) throw new Error(t("pals.dshInUse", { pids: held.join("、") }));
+    if (held === null) {
+      const quiet = this.now() - d.mtime;
+      if (quiet < DSH_QUIET_MS) throw new Error(t("pals.dshRecent", { min: Math.max(1, Math.ceil((DSH_QUIET_MS - quiet) / 60_000)) }));
+    }
+    this.transcripts.replace(ref, this.kept.entries(d.log));
   }
 }

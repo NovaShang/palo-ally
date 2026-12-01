@@ -475,6 +475,7 @@ export class Hub {
         const h = this.others.get(id);
         return h?.available() ? h : undefined;
       },
+      otherHarnesses: () => [...this.others.values()].filter((h) => h.available()),
       claudeDir: deps.sessions?.claudeDir ?? deps.claudeDir ?? claudeConfigDir(),
       bus: this.bus,
       chat: this.chat,

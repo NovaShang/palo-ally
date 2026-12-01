@@ -491,6 +491,16 @@ export interface SessionDirectory {
    * Throws on an id that isn't one of its own.
    */
   terminalRun(sessionId: string, written: boolean, as?: OpenAs): import("../terminal.ts").TerminalRun;
+  /**
+   * One of its conversations opened elsewhere (its own app, CLI) is about to
+   * become an agent under the same id: refuses one still in use, in words the
+   * owner reads; a harness whose conversation Palo keeps copies it now, so the
+   * agent resumes it with its earlier conversation shown. (Claude Code: none;
+   * its take-over checks its own processes.)
+   */
+  adopting?(ref: SessionRef): Promise<void>;
+  /** The id the harness itself knows an agent's session by, when it isn't Palo's (ACP picks its own); null: none yet. */
+  nativeId?(sessionId: string): string | null;
 }
 
 export interface HarnessSettings {

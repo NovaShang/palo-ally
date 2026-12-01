@@ -222,15 +222,18 @@
 ```
 EarlierItem {
   kind: "ended" | "folded" | "recent",
-  key: String,          // "ended:<sessionId>" | "folded:<palId>" | "recent:<sessionId>"，稳定，做列表 id
+  key: String,          // "ended:<sessionId>" | "folded:<palId>" | "recent:<sessionId>" | "recent:<harness>:<sessionId>"，稳定，做列表 id
   id?: String,          // folded 才有：会话 id
   sessionId: String,    // 三种都有
   name: String,         // recent 用 pals.recent 的 title
   cwd: String,
   at: Int64,            // ended: 结束时间；folded: lastUsedAt；recent: lastModified
-  workspaceId?: String  // 仅 ended，结束前所属的工作区
+  workspaceId?: String, // 仅 ended，结束前所属的工作区
+  harness?: String      // 不是 Claude Code 的：它所在的 harness（"antigravity" | "dsh"）
 }
 ```
+
+- 另外两个 harness（装了的才有）：在 Antigravity 自己的 app / CLI、DeepSeek Harness 的 TUI / web / headless 里开过的对话也列成 `recent`，带 `harness`，`key` 是 `recent:<harness>:<sessionId>`（不认识 harness 的旧 app 照样用 `key` 接着聊）。
 
 - 去重：一个 sessionId 只出现一次，优先级 `folded` > `ended` > `recent`。正在作为会话托管的不出现在 `ended`/`recent`。
 - 错误：无（读不到电脑上的对话时 `recent` 部分为空）。
@@ -248,7 +251,8 @@ EarlierItem {
 - 参数：`{key: string}`（`EarlierItem.key`），或 `{kind, sessionId}` 二选一也可（给了 `key` 就忽略后者）。
 - 返回：`{pal: Pal}`
 - 行为：`folded:` 对应 `pals.wake`（会话本来就在，只是被收起；唤醒后 `lastUsedAt` 更新，所以 `folded` 变回 `false`）。`ended:` 和 `recent:` 对应 `pals.adopt` 的已结束分支（新建 `Pal`，沿用名字和文件夹）；`ended:` 且原工作区还在时，恢复加入该工作区。
-- 错误：该项已不存在（已被别处接管、记录过期）；对话正在电脑上的终端里打开（沿用 `pals.heldJustNow`，让主人先退出终端）；会话数达上限；醒着的会话已满且无法让别的睡去时同 `pals.wake`。
+- 错误：该项已不存在（已被别处接管、记录过期）；对话正在电脑上的终端里打开（沿用 `pals.heldJustNow`，让主人先退出终端）；会话数达上限；醒着的会话已满且无法让别的睡去时同 `pals.wake`。另外两个 harness 的：DeepSeek Harness 里还有进程开着它（`pals.dshInUse`）；Antigravity 里 10 分钟内动过它（ACP 看不出 app 里是不是开着，`pals.agyRecent`）。
+- 另外两个 harness 的 `recent:<harness>:<sessionId>`：接手前把它之前的对话抄进 Palo 自己的记录（Antigravity 用 `session/load` 回放一次，DeepSeek Harness 读它的日志），新 agent 的 `harness` 是那个，用同一个会话 id 接着跑。`pals.adopt {sessionId, harness}` 同样。
 - 广播：`pals.updated`，必要时 `workspaces.updated`。
 
 ```json

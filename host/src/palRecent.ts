@@ -32,8 +32,10 @@ export interface RecentEntry extends RecentSession {
 }
 
 export interface RecentDeps {
-  /** How big a session's stored conversation is (null: none where the harness keeps that folder's). */
-  stored: (ref: SessionRef) => number | null;
+  /** How big a session's stored conversation is (null: none where the harness keeps that folder's); none: as its list says. */
+  stored?: (ref: SessionRef) => number | null;
+  /** The harness they're on, when it isn't Claude Code (its id goes with each). */
+  harness?: string;
   /** PaloAlly's own folders (its root, Palo's home, probes). */
   roots: () => string[];
   /** Pals the owner took out of the list (released or removed). */
@@ -207,7 +209,7 @@ export class RecentSessions {
     if (!dir) return t("pals.folderGone", { cwd });
     // Where a Pal resumes it from: elsewhere (a worktree's, a moved folder's)
     // it would start afresh instead.
-    const size = this.d.stored({ sessionId: i.sessionId, cwd });
+    const size = this.d.stored ? this.d.stored({ sessionId: i.sessionId, cwd }) : (i.fileSize ?? 0);
     if (size === null) return t("pals.noTranscript");
     const custom = oneLine(i.customTitle);
     const summary = oneLine(i.summary);
@@ -220,6 +222,7 @@ export class RecentSessions {
       size,
       ...(custom ? { customTitle: custom } : {}),
       ...(generated ? { generatedTitle: generated } : {}),
+      ...(this.d.harness ? { harness: this.d.harness } : {}),
     };
   }
 
@@ -263,5 +266,5 @@ export function folderMatch(folder?: string): (cwd: string) => boolean {
 
 /** What the app gets. */
 export function recentWire(e: RecentEntry): RecentSession {
-  return { sessionId: e.sessionId, cwd: e.cwd, title: e.title, lastModified: e.lastModified, size: e.size };
+  return { sessionId: e.sessionId, cwd: e.cwd, title: e.title, lastModified: e.lastModified, size: e.size, ...(e.harness ? { harness: e.harness } : {}) };
 }
