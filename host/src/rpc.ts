@@ -391,7 +391,7 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
       return { sessions: await hub.pals.recent({ folder: typeof p.folder === "string" ? p.folder : undefined, limit: p.limit }) };
     // The workbench (docs/workbench-rpc.md §2): the owner's own sessions, in any folder.
     case "pals.create":
-      return { pal: hub.pals.createSession({ cwd: String(p.cwd ?? ""), name: typeof p.name === "string" ? p.name : undefined, text: typeof p.text === "string" ? p.text : undefined, workspaceId: typeof p.workspaceId === "string" ? p.workspaceId : undefined }, ctx.channel) };
+      return { pal: hub.pals.createSession({ cwd: String(p.cwd ?? ""), name: typeof p.name === "string" ? p.name : undefined, text: typeof p.text === "string" ? p.text : undefined, workspaceId: typeof p.workspaceId === "string" ? p.workspaceId : undefined, harness: typeof p.harness === "string" ? p.harness : undefined, model: typeof p.model === "string" ? p.model : undefined }, ctx.channel) };
     case "pals.folders":
       return await hub.pals.folders({ limit: p.limit });
     case "pals.seen":

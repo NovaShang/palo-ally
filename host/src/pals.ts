@@ -186,6 +186,8 @@ interface Adoptee {
 export interface PalsDeps {
   /** The harness its sessions run on (Claude Code): its sessions, transcripts and settings. */
   harness: import("./harness/types.ts").Harness;
+  /** Another harness an agent may run on, by id (Antigravity, DeepSeek Harness); undefined: none such here. */
+  otherHarness?: (id: string) => import("./harness/types.ts").Harness | undefined;
   /** A Pal's turn went through (true) or failed for want of Claude Code's login (false). */
   onAuth?: (pal: { id: string; name: string }, ok: boolean) => void;
   /** A limit of the plan (limitWatch.ts): as PalSession tells it; and `owner`: the owner did something about this one (nothing remembered of it is resumed). */
@@ -372,12 +374,23 @@ export class Pals {
     return (this.d.pidAlive ?? pidAlive)(pid);
   }
 
+  /** The harness an agent runs on: its own, else Claude Code's. */
+  harnessOf(rec: Pick<PalRecord, "harness">): import("./harness/types.ts").Harness {
+    return (rec.harness && rec.harness !== this.d.harness.id && this.d.otherHarness?.(rec.harness)) || this.d.harness;
+  }
+
+  // Claude Code's own driver (tests give theirs); another harness' its own.
+  private driverOf(rec: Pick<PalRecord, "harness">): HarnessDriver {
+    const h = this.harnessOf(rec);
+    return h === this.d.harness ? this.d.driver : h.driver;
+  }
+
   private session(rec: PalRecord): PalSession {
     return new PalSession(rec, {
-      driver: this.d.driver,
+      driver: this.driverOf(rec),
       approvals: this.d.approvals,
       questions: this.d.questions,
-      harness: this.d.harness,
+      harness: this.harnessOf(rec),
       claudeDir: this.d.claudeDir,
       launch: () => (this.d.launch ?? (() => this.launcher.launch()))(),
       helperFailed: (why) => (this.d.helperFailed ?? ((w) => this.launcher.markBroken(w)))(why),
@@ -958,8 +971,8 @@ export class Pals {
         if (!auto) return;
         const unique = this.uniqueName(auto, [], pal);
         // Claude Code's own title follows, so a terminal and /resume say the same (and the next start doesn't read the placeholder back).
-        if (!(await pal.renameLive(unique)) && this.d.harness.history.exists(pal.ref)) {
-          await this.d.harness.sessions.rename(pal.rec.sessionId, unique, pal.rec.cwd).catch((e) => this.log(`couldn't retitle ${pal.rec.name}: ${e instanceof Error ? e.message : e}`));
+        if (!(await pal.renameLive(unique)) && this.harnessOf(pal.rec).history.exists(pal.ref)) {
+          await this.harnessOf(pal.rec).sessions.rename(pal.rec.sessionId, unique, pal.rec.cwd).catch((e) => this.log(`couldn't retitle ${pal.rec.name}: ${e instanceof Error ? e.message : e}`));
         }
         if (this.pals.has(pal.id)) this.setName(pal, unique, "auto");
         return;
@@ -1005,7 +1018,7 @@ export class Pals {
     const unique = this.uniqueName(want, [], pal);
     if (!(await pal.renameLive(unique))) {
       // No process: into its transcript, where Claude Code reads it (none yet: it starts under it).
-      if (this.d.harness.history.exists(pal.ref)) await this.d.harness.sessions.rename(pal.rec.sessionId, unique, pal.rec.cwd);
+      if (this.harnessOf(pal.rec).history.exists(pal.ref)) await this.harnessOf(pal.rec).sessions.rename(pal.rec.sessionId, unique, pal.rec.cwd);
     }
     this.setName(pal, unique, by);
     this.emitNow();
@@ -1255,7 +1268,7 @@ export class Pals {
     const pal = this.mustGet(id);
     // Gone back and not spoken to since: there is no session yet that has just what's kept.
     if (pal.pendingRewind()?.at) throw new Error(t("pals.terminalRewound"));
-    return { command: this.d.harness.sessions.resumeCommand(pal.rec.cwd, pal.rec.sessionId, this.d.harness.history.exists(pal.ref), pal.openAs()) };
+    return { command: this.harnessOf(pal.rec).sessions.resumeCommand(pal.rec.cwd, pal.rec.sessionId, this.harnessOf(pal.rec).history.exists(pal.ref), pal.openAs()) };
   }
 
   /**
@@ -1273,7 +1286,7 @@ export class Pals {
     if (this.handing.has(pal.id) || pal.rec.stoppedFor === "elsewhere") throw new Error(t("pals.terminalAlready", { name }));
     if (o.force !== true) this.requireFree(pal);
     this.requireFolder(pal.rec.cwd);
-    this.d.harness.sessions.terminalRun(pal.rec.sessionId, true); // (an id it wouldn't open: said before anything ends)
+    this.harnessOf(pal.rec).sessions.terminalRun(pal.rec.sessionId, true); // (an id it wouldn't open: said before anything ends)
     if (!this.d.openTerminal && process.platform !== "darwin") throw new Error(t("pals.revealNoDesktop"));
     this.handing.add(pal.id);
     try {
@@ -1295,7 +1308,7 @@ export class Pals {
     // the id the record has.
     const pending = pal.pendingRewind();
     const copy = pending?.at
-      ? await this.d.harness.rewind.copy({ sessionId: pending.from, cwd: rec.cwd }, pending.at, rec.name).catch((e) => {
+      ? await this.harnessOf(pal.rec).rewind.copy({ sessionId: pending.from, cwd: rec.cwd }, pending.at, rec.name).catch((e) => {
           throw new Error(t("pals.terminalFailed", { why: e instanceof Error ? e.message : String(e) }));
         })
       : undefined;
@@ -1320,7 +1333,7 @@ export class Pals {
     }
     const file = terminalFile(this.d.paths.run, pal.id);
     try {
-      const run = this.d.harness.sessions.terminalRun(rec.sessionId, this.d.harness.history.exists(pal.ref), pal.openAs());
+      const run = this.harnessOf(pal.rec).sessions.terminalRun(rec.sessionId, this.harnessOf(pal.rec).history.exists(pal.ref), pal.openAs());
       writeTerminalFile(file, terminalScript(rec.cwd, run, { shell: loginShell() }), this.d.paths.run);
       rec.terminalUntil = this.now() + this.timing.terminalMs;
       this.save();
@@ -1415,7 +1428,7 @@ export class Pals {
     let sid: string | null = pal.rec.sessionId;
     if (pending) {
       sid = pending.at
-        ? await this.d.harness.rewind.copy({ sessionId: pending.from, cwd: pal.rec.cwd }, pending.at, pal.rec.name).catch((e) => {
+        ? await this.harnessOf(pal.rec).rewind.copy({ sessionId: pending.from, cwd: pal.rec.cwd }, pending.at, pal.rec.name).catch((e) => {
             throw new Error(t("pals.handBackFailed", { why: e instanceof Error ? e.message : String(e) }));
           })
         : null;
@@ -1427,7 +1440,7 @@ export class Pals {
     this.drop(pal, true);
     this.d.audit.log("pal.released", { pal: pal.id, session: sid ?? "", name: pal.rec.name, by, ...(pending ? { rewound: pending.from } : {}) });
     this.emitNow();
-    return { resumeCommand: this.d.harness.sessions.resumeCommand(pal.rec.cwd, sid) };
+    return { resumeCommand: this.harnessOf(pal.rec).sessions.resumeCommand(pal.rec.cwd, sid) };
   }
 
   /** pals.remove: out of the Pals; its transcript stays where Claude Code keeps it. */
@@ -1449,7 +1462,7 @@ export class Pals {
    * from its first words after its first turn. `text` is its first message;
    * it comes back at once, the process still starting.
    */
-  createSession(o: { cwd: string; name?: string; text?: string; workspaceId?: string }, by: string): Pal {
+  createSession(o: { cwd: string; name?: string; text?: string; workspaceId?: string; harness?: string; model?: string }, by: string): Pal {
     const dir = String(o?.cwd ?? "").trim();
     if (!dir) throw new Error(t("pals.newFolderNeeded"));
     let cwd = resolve(expandHome(dir));
@@ -1473,7 +1486,11 @@ export class Pals {
     if (workspaceId && !this.d.workspaceExists?.(workspaceId)) throw new Error(t("pals.noWorkspace"));
     this.room();
     const now = this.now();
-    const model = this.d.palModel?.();
+    // Another harness than Claude Code's: chosen with its model, for good (an agent's harness never changes).
+    const other = o.harness && o.harness !== this.d.harness.id ? this.d.otherHarness?.(o.harness) : undefined;
+    if (o.harness && o.harness !== this.d.harness.id && !other) throw new Error(t("pals.noHarness"));
+    const chosen = typeof o.model === "string" && o.model.trim() ? o.model.trim() : undefined;
+    const model = other ? chosen : (chosen ?? this.d.palModel?.());
     const id = newId("pal_");
     const rec: PalRecord = {
       id,
@@ -1483,7 +1500,8 @@ export class Pals {
       createdBy: "owner",
       createdAt: now,
       lastUsedAt: now,
-      permissionMode: this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode(),
+      permissionMode: other ? other.settings.defaultPermissionMode() : (this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode()),
+      ...(other ? { harness: other.id } : {}),
       ...(given ? {} : { autoNamed: true }),
       ...(workspaceId ? { workspaceId } : {}),
       ...(model ? { model } : {}),
@@ -1913,7 +1931,7 @@ export class Pals {
     const lim = Math.max(1, Math.min(Number(limit) || 50, 200));
     const map = { pal: pal.id, ...this.mapOptions(pal.rec) };
     const pick = (all: ChatMessage[]) => pagePalMessages(all, before, lim);
-    const history = this.d.harness.history;
+    const history = this.harnessOf(pal.rec).history;
     const messages = pending ? pick(history.toMessages(pal.conversationEntries().chain, map)) : await history.page(pal.ref, { map, pick, before, limit: lim });
     const streaming = before === undefined ? pal.streaming() : null;
     return { messages, ...(streaming ? { streaming } : {}) };
@@ -1968,7 +1986,7 @@ export class Pals {
 
   spentToday(pal: PalSession): number {
     const tz = this.d.settings().timezone;
-    return this.d.harness.history.spentOn(pal.ref, this.today(), tz);
+    return this.harnessOf(pal.rec).history.spentOn(pal.ref, this.today(), tz);
   }
 
   // ---------------- the assistant opens a Pal (docs/pals-prd.md §6) ----------------

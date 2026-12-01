@@ -39,6 +39,7 @@ import { Updater, type UpdaterDeps } from "./update.ts";
 import { type Usage, UsageLedger } from "./usage.ts";
 import { randomUUID } from "node:crypto";
 import { ClaudeHarness } from "./harness/claude/index.ts";
+import type { OwnHarness } from "./harness/own/base.ts";
 import type { WentBack } from "./agent/session.ts";
 import type { ForkSession } from "./harness/claude/rewind.ts";
 import { appendJsonl, readJson, writeJson } from "./util.ts";
@@ -58,6 +59,8 @@ export interface HubDeps {
   paths: Paths;
   config: Config;
   driver: HarnessDriver;
+  /** The other harnesses an agent may run on (Antigravity, DeepSeek Harness); none in tests unless given. */
+  otherHarnesses?: OwnHarness[];
   pushers?: Pusher[];
   wechat?: WechatChannel | null;
   now?: () => number;
@@ -125,6 +128,8 @@ export class Hub {
   private readonly claudeDir: string;
   /** The harness the assistant and every agent run on (Claude Code). */
   readonly harness: ClaudeHarness;
+  /** The other harnesses agents may run on, by id (shown only where installed). */
+  readonly others: Map<string, OwnHarness>;
   private readonly forkSession: ForkSession;
   private clients = new Map<string, { conn: ClientConn; off: () => void }>();
   /** Which connections' apps are in front right now: no pushes while one is (presence.ts). */
@@ -172,6 +177,7 @@ export class Hub {
       renameSession: deps.pals?.renameSession,
       registry: deps.pals?.registry,
     });
+    this.others = new Map((deps.otherHarnesses ?? []).map((h) => [h.id, h]));
     this.memory = new MemoryView(this.paths.home, this.harness.memory.autoMemoryDir(this.paths.home));
     this.router = new Router(
       () => this.config.settings,
@@ -465,6 +471,10 @@ export class Hub {
     this.pals = new Pals({
       paths: this.paths,
       harness: this.harness,
+      otherHarness: (id) => {
+        const h = this.others.get(id);
+        return h?.available() ? h : undefined;
+      },
       claudeDir: deps.sessions?.claudeDir ?? deps.claudeDir ?? claudeConfigDir(),
       bus: this.bus,
       chat: this.chat,
@@ -1068,7 +1078,9 @@ export class Hub {
 
   /** What each harness can do, by id (hello's `harnesses`). */
   harnesses(): Record<string, HarnessCapabilities> {
-    return { [this.harness.id]: this.harness.capabilities(this.info.models()) };
+    const out: Record<string, HarnessCapabilities> = { [this.harness.id]: this.harness.capabilities(this.info.models()) };
+    for (const h of this.others.values()) if (h.available()) out[h.id] = h.capabilities();
+    return out;
   }
 
   async modelInfo(timeoutMs?: number): Promise<{ model: string; setting: string | null; effort: string | null; models: ModelOption[] }> {

@@ -445,6 +445,7 @@ export interface Pal {
   folded: boolean; // not stored: outside any workspace and unused for longer than settings.foldDays
   openInTerminal?: true; // stopped because its session is open in a terminal (or about to be, 在终端打开); it comes back once that quits
   queued?: CCSession["queued"]; // the owner's words sent to it meanwhile: they go in, in order, once it's back
+  harness?: string; // the harness it runs on (an id of hello's `harnesses`); absent: Claude Code
 }
 
 export type PalAttention = "working" | "waiting" | "done" | "idle";

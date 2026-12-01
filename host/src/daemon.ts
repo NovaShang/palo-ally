@@ -1,3 +1,5 @@
+import { AntigravityHarness } from "./harness/antigravity/index.ts";
+import { join } from "node:path";
 import { chmodSync } from "node:fs";
 import { t } from "./i18n/index.ts";
 import { ApnsPusher } from "./channels/apns.ts";
@@ -72,7 +74,10 @@ export async function startDaemon(
     : direct
       ? [direct]
       : [];
-  const hub = new Hub({ paths, config, driver, pushers, wechat });
+  // The other harnesses an agent may run on, where they're installed (docs/multi-harness-design.md).
+  const run = join(paths.root, "run");
+  const otherHarnesses = [new AntigravityHarness({ state: paths.state, run })];
+  const hub = new Hub({ paths, config, driver, pushers, wechat, otherHarnesses });
 
   if (wechat) {
     wechat.onMessage = (text, target) => {

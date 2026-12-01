@@ -66,6 +66,7 @@ export interface PalRecord {
   contextWindow?: number; // its model's context window, as Claude Code last reported it
   pastTasks?: PastPalTask[]; // its subagents and background tasks that ended, newest first (at most 30)
   lastCompactAt?: number; // when it last compacted
+  harness?: string; // the harness it runs on, fixed at birth (absent: Claude Code's)
 }
 
 
@@ -316,6 +317,7 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
       ...(this.rec.seenAt !== undefined ? { seenAt: Math.round(this.rec.seenAt) } : {}),
       ...(this.rec.workspaceId ? { workspaceId: this.rec.workspaceId } : {}),
       folded: this.folded(),
+      ...(this.rec.harness ? { harness: this.rec.harness } : {}),
       ...this.d.wireExtra?.(this),
     };
   }
