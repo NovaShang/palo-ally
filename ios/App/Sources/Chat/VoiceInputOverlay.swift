@@ -231,9 +231,6 @@ final class VoiceInputController {
                 copyOf = cid
                 awaitingEcho = true
             }
-            // A reply being written below doesn't move the list while the
-            // words fly (the place they land on stays put).
-            DisplayLinkRevealClock.hold(seconds: 0.6)
         case .edit:
             if flies { veilsField = true }
             debugLog("[voice] exit edit: the field was at y \(Int(fieldFrame.minY))…\(Int(fieldFrame.maxY))")

@@ -121,7 +121,7 @@ export function mainContextWindow(modelUsage: unknown): number | undefined {
   return best?.window;
 }
 
-export function mapMessage(msg: SDKMessage, state: { lastCost: number; contextTokens: number; lastError?: string; messageId?: string }): HarnessEvent[] {
+export function mapMessage(msg: SDKMessage, state: { lastCost: number; contextTokens: number; lastError?: string }): HarnessEvent[] {
   // total_cost_usd is cumulative for the session (including what a resume replays)
   const out: HarnessEvent[] = [];
   const m = msg as any;
@@ -169,10 +169,8 @@ export function mapMessage(msg: SDKMessage, state: { lastCost: number; contextTo
       const ev = m.event;
       // stamped on a turn's first stream event: which owner messages it answers
       if (m.parent_tool_use_id == null && m.user_message_uuid) out.push({ type: "answering", uuids: [m.user_message_uuid] });
-      if (m.parent_tool_use_id == null && ev?.type === "message_start" && typeof ev.message?.id === "string") state.messageId = ev.message.id;
-      if (m.parent_tool_use_id == null && ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") {
-        out.push({ type: "text_delta", text: ev.delta.text, ...(state.messageId ? { messageId: state.messageId } : {}) });
-      } else if (ev?.type === "content_block_start" && ev.content_block?.type === "tool_use") {
+      // (its text isn't streamed: a reply shows whole, as its assistant message)
+      if (ev?.type === "content_block_start" && ev.content_block?.type === "tool_use") {
         out.push({ type: "tool_start", name: ev.content_block.name, parentToolUseId: m.parent_tool_use_id ?? null });
       }
       break;
@@ -281,6 +279,10 @@ export function sessionOptions(opts: AnySessionOptions): Options {
     ...(main && (opts.compactWindowTokens ?? 0) > 0
       ? { settings: { autoCompactWindow: opts.compactWindowTokens, precomputeCompactionEnabled: true } }
       : {}),
+    // Partial messages: not for the reply's text (a reply shows whole) but for
+    // a tool call being written (tool_start), the owner messages a turn answers
+    // (answering), and a stream that keeps moving while a long block is written
+    // (the stall watchdog's liveness).
     includePartialMessages: true,
     forwardSubagentText: true,
     agentProgressSummaries: true, // live one-line progress for subagent tasks

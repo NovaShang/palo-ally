@@ -1925,12 +1925,8 @@ export class Pals {
     await pal.handleNow();
   }
 
-  /**
-   * pals.history: its conversation from its transcript, a page at a time; the
-   * newest page also has the reply being written right now (`streaming`,
-   * whose later chat.delta events append to it).
-   */
-  async history(id: string, before?: string | number, limit = 50): Promise<{ messages: ChatMessage[]; streaming?: { id: string; text: string } }> {
+  /** pals.history: its conversation from its transcript, a page at a time. */
+  async history(id: string, before?: string | number, limit = 50): Promise<{ messages: ChatMessage[] }> {
     const pal = this.get(id);
     // Not a Pal (yet): one of the computer's other sessions, the same way.
     if (!pal) return { messages: await this.sessionHistory(String(id ?? "").trim(), before, limit) };
@@ -1942,8 +1938,7 @@ export class Pals {
     const pick = (all: ChatMessage[]) => pagePalMessages(all, before, lim);
     const history = this.harnessOf(pal.rec).history;
     const messages = pending ? pick(history.toMessages(pal.conversationEntries().chain, map)) : await history.page(pal.ref, { map, pick, before, limit: lim });
-    const streaming = before === undefined ? pal.streaming() : null;
-    return { messages, ...(streaming ? { streaming } : {}) };
+    return { messages };
   }
 
   /**

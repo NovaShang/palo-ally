@@ -23,7 +23,6 @@ export const enCopy: Record<keyof typeof zhCopy, string> = {
   "activity.forYou": "Preparing something for you",
   "activity.noting": "Making a note",
   "activity.generic": "Working on it",
-  "activity.reply": "Writing a reply",
   "activity.ally": "Drafting a message to pass on",
   "activity.thinking": "Thinking",
 

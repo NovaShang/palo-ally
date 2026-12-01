@@ -278,15 +278,6 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
     this.wechat?.turnBegan(turn);
   }
 
-  /**
-   * The reply being streamed right now (its message id and all its text so
-   * far), for a client that reconnects mid-reply: the deltas it missed while
-   * offline are not replayed, so it takes this, then keeps appending deltas.
-   */
-  streamingReply(): { id: string; text: string } | null {
-    return this.streaming();
-  }
-
   /** Its process while it's up (never started for this). */
   get process(): MainSession | null {
     return this.host.running ? this.host.proc : null;

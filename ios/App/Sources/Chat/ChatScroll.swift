@@ -114,16 +114,12 @@ struct JumpToLatestButton: View {
     }
 }
 
-/// The chat's motion: following a reply as it's written, and a sent
-/// message rising to the top (design §3.5). One short ease each, given to
-/// the changes themselves (a reveal tick, a send) so the scroll view's own
-/// bottom anchor carries the list along with them; nothing animates under
+/// The chat's motion: a sent message rising to the top (design §3.5). A
+/// short ease, given to the change itself (a send) so the scroll view's own
+/// bottom anchor carries the list along with it; nothing animates under
 /// Reduce Motion.
 @MainActor
 enum ChatMotion {
-    /// A reveal tick's growth: about three tick-to-tick gaps, so
-    /// consecutive ones blend into one glide.
-    static var follow: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.2) }
     /// A sent message rising to the top of the view.
     static var send: Animation? { UIAccessibility.isReduceMotionEnabled ? nil : .smooth(duration: 0.45) }
 
@@ -136,11 +132,10 @@ enum ChatMotion {
 }
 
 #if DEBUG
-/// `-frameTrace YES`: from a send (or a reply starting) until the reply is
-/// written, every frame's scroll position as shown on screen (the UIKit
+/// `-frameTrace YES`: from a send until the reply comes, every frame's scroll position as shown on screen (the UIKit
 /// scroll view's presentation layer) and how late the frame came. Logs one
 /// `[frames]` line per reply, in two parts: the send (its message rising,
-/// the first 0.8 s) and the rest, the reply being written and followed. For
+/// the first 0.8 s) and the rest, until the reply comes and settles. For
 /// each: frames the main thread delivered late, as hitch time in ms per
 /// second (Apple's hitch ratio; budget < 5 ms/s), and, while following, the
 /// largest step between two frames (a line jumped shows as a step the height

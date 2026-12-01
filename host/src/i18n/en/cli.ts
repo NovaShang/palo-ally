@@ -8,7 +8,6 @@ export const enCli: Record<keyof typeof zhCli, string> = {
   "cli.who.assistant": "Assistant",
   "cli.proactive": " (proactive)",
   "cli.msgLine": "{who}{proactive}: {text}",
-  "cli.assistantPrefix": "Assistant: ",
   "cli.connected": "Connected to {host}. Just type to talk; /tasks /approvals /y <id> /n <id> /stop /quit",
   "cli.needApprovalId": "Give the number: paloally approve <number> (paloally approvals lists them)",
   "cli.noTasks": "No tasks yet.",

@@ -88,12 +88,6 @@ export class ChatLog {
     return undefined;
   }
 
-  // delta streams partial assistant text; the final add() with the same id
-  // closes it.
-  delta(id: string, text: string): void {
-    this.bus.emit("chat.delta", { id, text });
-  }
-
   // What clients see: everything but what was gone back before (回到这里重来).
   private get shown(): ChatMessage[] {
     return this.messages.filter((m) => !m.rewound);

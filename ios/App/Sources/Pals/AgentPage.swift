@@ -5,8 +5,8 @@ import SwiftUI
 /// host runs it (a Pal) or not yet (one of the computer's other sessions: in
 /// a terminal, in the background, or a conversation that ended). Its
 /// conversation is the assistant's conversation view on the agent's scoped
-/// store (`palStore`, by the Pal's id or the session's): streaming, the
-/// paced reveal, following the end, cards, the composer and voice, all the
+/// store (`palStore`, by the Pal's id or the session's): following the
+/// end, cards, the composer and voice, all the
 /// same; what the owner types goes in as typed. A Pal's title is the
 /// capsule that opens the details (rename, files, model, 归档…).
 /// Typing to one that isn't a Pal takes it over (the host's `pals.send`);
@@ -93,7 +93,7 @@ private struct AgentConversation: View {
             .onChange(of: external ? nil : store.singlePalAttention(id: id), initial: true) { _, a in
                 if a == .done { store.markSeen(id: id) }
             }
-            // Not a Pal, or open in a terminal: what it says while the page is open (the host doesn't run it, so nothing streams).
+            // Not a Pal, or open in a terminal: what it says while the page is open (the host doesn't run it).
             .task(id: outside && store.connection.isOnline) {
                 guard outside, store.connection.isOnline else { return }
                 while !Task.isCancelled {

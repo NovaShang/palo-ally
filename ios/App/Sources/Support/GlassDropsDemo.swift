@@ -158,7 +158,7 @@ struct GlassDropsDemo: View {
 }
 
 /// Drives one TwoDropsState through a loop: rest, a send, thinking (orbit),
-/// a streamed reply, done (merge), rest again.
+/// the reply done (merge), rest again.
 @MainActor
 final class GlassDemoEngine {
     private let state: TwoDropsState
@@ -187,8 +187,7 @@ final class GlassDemoEngine {
         switch t {
         case ..<3: phase = "空闲 · 贴在一起"
         case ..<3.6: phase = "你发出消息"; once(0, at: 3, .send)
-        case ..<7: phase = "思考中 · 分开绕圈"; i.thinking = true; i.busyness = 0.7
-        case ..<8.5: phase = "回复中"; i.streaming = true
+        case ..<8.5: phase = "思考中 · 分开绕圈"; i.thinking = true; i.busyness = 0.7
         case ..<9.5: phase = "回复完成 · 撞合"; once(1, at: 8.5, .done)
         default: phase = "空闲"
         }

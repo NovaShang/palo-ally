@@ -130,11 +130,8 @@ struct OrbPresenceTracking: ViewModifier {
                 if old == .background { act(.appOpen) }
             }
             .onAppear { event += 1; act(.appOpen) } // the app opens on the conversation
-            // The avatar's own: the owner sends, a reply streams in, an approval is answered.
+            // The avatar's own: the owner sends, an approval is answered.
             .onChange(of: store.awaitingReply) { was, now in if !was && now { act(.send) } }
-            // Each piece of a reply: in its own modifier, so the pieces don't
-            // re-evaluate all of this.
-            .modifier(StreamChunks { act(.chunk) })
             .onChange(of: lastAllowedAt) { _, at in if Self.justNow(at) { act(.approve) } }
             .onChange(of: lastDeniedAt) { _, at in if Self.justNow(at) { act(.reject) } }
             .onChange(of: model.activeHostID) { settledAt = Date() }
@@ -159,14 +156,12 @@ struct OrbPresenceTracking: ViewModifier {
     private var avatarInputs: TwoDropsState.Inputs {
         _ = minute
         var i = TwoDropsState.Inputs()
-        let streaming = store.messages.contains(where: \.isStreaming)
         let working = store.connection.isOnline && (store.awaitingReply || store.status?.busy == true)
         let running = store.tasks.filter { $0.status == .running }.count
         i.offline = lost
         i.approval = !store.pendingApprovals.isEmpty || !store.pendingQuestions.isEmpty
             || !store.pendingAllyDrafts.isEmpty || store.pendingProposalCount > 0
-        i.streaming = streaming
-        i.thinking = working && !streaming
+        i.thinking = working
         i.background = running > 0 && !store.isBusy
         i.busyness = min(1, 0.4 + 0.15 * Float(running))
         i.quiet = store.settings?.quietHours.map { Self.within($0, timezone: store.settings?.timezone) } ?? false
@@ -208,7 +203,6 @@ struct OrbPresenceTracking: ViewModifier {
             return forced
         }
         #endif
-        let streaming = store.messages.contains(where: \.isStreaming)
         let working = store.connection.isOnline && (store.awaitingReply || store.status?.busy == true)
         return OrbPresence.resolve(
             speaking: OrbInput.shared.recording,
@@ -216,8 +210,8 @@ struct OrbPresenceTracking: ViewModifier {
             || !store.pendingAllyDrafts.isEmpty || store.pendingProposalCount > 0,
             event: eventActive,
             scrolledUp: scrolledUp,
-            thinking: working && !streaming,
-            reading: scrolling || scrollSettling || streaming || freshLongReply
+            thinking: working,
+            reading: scrolling || scrollSettling || freshLongReply
         )
     }
 
@@ -225,27 +219,6 @@ struct OrbPresenceTracking: ViewModifier {
     private var deliverables: Int {
         store.messages.reduce(0) { n, m in
             n + (m.role == .assistant && (!(m.attachments ?? []).isEmpty || m.card != nil) ? 1 : 0)
-        }
-    }
-}
-
-/// Tells the avatar each time the reply being written grows: listens to the
-/// reply itself, so its pieces re-evaluate no view.
-private struct StreamChunks: ViewModifier {
-    let chunk: () -> Void
-    @Environment(AppStore.self) private var store
-    @State private var listening: Listening?
-
-    final class Listening {
-        let reply: StreamingReply
-        let token: Int
-        init(_ reply: StreamingReply, _ token: Int) { self.reply = reply; self.token = token }
-    }
-
-    func body(content: Content) -> some View {
-        content.onChange(of: store.latestStream?.id, initial: true) {
-            if let l = listening { l.reply.stopListening(l.token) }
-            listening = store.latestStream.map { r in Listening(r, r.listen { _ in chunk() }) }
         }
     }
 }

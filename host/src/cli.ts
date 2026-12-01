@@ -69,7 +69,6 @@ async function chat(): Promise<void> {
   const c = await client();
   const hello = await c.call("hello", { client: "cli", version: VERSION });
   const one = args.join(" ").trim();
-  let streaming: string | null = null;
   let waitingReply = false;
   let acked = false;
   let sawBusy = false;
@@ -77,21 +76,10 @@ async function chat(): Promise<void> {
   let done: (() => void) | null = null;
 
   c.onEvent = (event, data) => {
-    if (event === "chat.delta") {
-      if (streaming !== data.id) {
-        streaming = data.id;
-        process.stdout.write(t("cli.assistantPrefix"));
-      }
-      process.stdout.write(data.text);
-    } else if (event === "chat.message") {
+    if (event === "chat.message") {
       const m = data as ChatMessage;
       if (m.role === "user" && m.channel === "cli") return;
-      if (streaming && m.id === streaming) {
-        process.stdout.write("\n");
-        streaming = null;
-      } else {
-        printMessage(m);
-      }
+      printMessage(m);
     } else if (event === "status") {
       sawIdle = !data.busy && sawBusy;
       if (data.busy) sawBusy = true;

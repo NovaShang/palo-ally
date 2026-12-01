@@ -124,7 +124,7 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
         case held
     }
 
-    /// 0 means "no seq yet" (optimistic echo or an in-flight stream).
+    /// 0 means "no seq yet" (an optimistic echo).
     public var seq: Int64
     public var id: String
     public var role: ChatRole
@@ -181,7 +181,6 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
     public var updatedSeq: Int64?
 
     // Local-only state.
-    public var isStreaming: Bool = false
     public var delivery: Delivery = .sent
 
     enum CodingKeys: String, CodingKey {

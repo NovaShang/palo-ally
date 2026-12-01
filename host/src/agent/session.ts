@@ -1,7 +1,6 @@
 // One AgentSession for the assistant and every agent (docs/harness-adapter-design.md
 // §1.3, step 13): its harness process (ProcessHost), the owner's messages in
-// flight (TurnLedger), its turns, the reply being streamed (StreamAssembler),
-// where its words go (OutputSink), its tasks (TaskProjection), its open tool
+// flight (TurnLedger), its turns, where its words go (OutputSink), its tasks (TaskProjection), its open tool
 // calls, what it's doing, and what the stall watchdog reads, chosen by its
 // flags. The assistant (conversation.ts) and an agent (palSession.ts) are
 // this with their flags and what only each has: the assistant's
@@ -20,7 +19,7 @@
 // edges of a turn or of these (its record, its cards, its pushes, what goes
 // next) it says through the hooks below.
 import { randomUUID } from "node:crypto";
-import { ACTIVITY, activityBackground, describeActivity } from "../copy.ts";
+import { activityBackground, describeActivity } from "../copy.ts";
 import type { FilesRewound, Harness, HarnessEvent, ImageInput, LimitHit, MainSession, RewindChain, RewindPoint, Rewinder, SessionRef } from "../harness/types.ts";
 import { t as tr } from "../i18n/index.ts";
 import { type PendingRewind, rewindBusy, rewindNoFiles, rewindNotFound } from "../rewind.ts";
@@ -30,7 +29,6 @@ import { newId, sleep } from "../util.ts";
 import type { AgentFlags } from "./flags.ts";
 import type { OutputSink } from "./outputSink.ts";
 import { ProcessHost, type ProcessHostDeps, type ProcessRecord } from "./processHost.ts";
-import { StreamAssembler } from "./streamAssembler.ts";
 import type { TaskProjection } from "./taskProjection.ts";
 import { type Turn, type TurnEnd, timing } from "./turn.ts";
 import { TurnLedger } from "./turnLedger.ts";
@@ -92,8 +90,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   protected readonly host: ProcessHost;
   /** The owner's words sent to the harness and not yet answered, by uuid. */
   protected readonly pending = new TurnLedger<P>();
-  /** The reply being streamed. */
-  protected readonly stream = new StreamAssembler();
   protected readonly harness: Harness;
   private readonly kept: KeptSession;
   private readonly keep: () => void;
@@ -266,15 +262,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     this.setActivity(describeActivity(tool));
   }
 
-  /**
-   * The reply being streamed right now (its message id and all its text so
-   * far), for a client that reconnects mid-reply: the deltas it missed while
-   * offline are not replayed, so it takes this, then keeps appending deltas.
-   */
-  streaming(): { id: string; text: string } | null {
-    return this.stream.current();
-  }
-
   /** A turn is open, or (turns the harness opens) words of the owner wait for one. */
   get busy(): boolean {
     return this.current !== null || (this.flags.turns === "harness" && this.pending.size > 0);
@@ -335,8 +322,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     switch (e.type) {
       case "init":
         return this.flags.turns === "harness";
-      case "text_delta":
-        return true;
       case "assistant_text":
       case "tool_use":
       case "tool_start":
@@ -370,7 +355,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     this.activity = "";
     this.interrupted = false;
     if (this.implicitTimer) clearTimeout(this.implicitTimer);
-    this.closeStream(turn);
     if (this.flags.subagentTurns) {
       this.turnTools.clear();
       this.openTools.clear();
@@ -605,18 +589,8 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     return new Promise<void>((r) => this.turnEndWaiters.push(r));
   }
 
-  // A reply cut off mid-stream (an error, a kill, a stop) still gets its
-  // final message, so no half-written bubble keeps "typing".
-  protected closeStream(turn: Turn | null = this.current): void {
-    const s = this.stream.take();
-    if (s && s.text.trim() && !(this.flags.textBlocks === "joined" && this.replies.has(s.id))) {
-      this.out.message({ id: s.id, role: "assistant", kind: "text", text: s.text, ...this.channelOf(turn) });
-    }
-  }
-
   /** Its process ended (restart "backoff"): its turn and whatever was going on in it end too. */
   protected processDown(): void {
-    this.closeStream();
     this.current = null;
     this.pending.clear();
     this.openTools.clear();
@@ -739,32 +713,15 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     else if (this.current?.implicit && this.flags.implicitQuiet) this.armImplicitTimer();
     const turn = this.current;
     switch (e.type) {
-      case "text_delta": {
-        if (turn?.proactive) break; // a host-initiated turn's words are shown at its end, if at all
-        const id =
-          this.flags.replyIds === "api"
-            ? (e.messageId ?? this.stream.id ?? newId("m_"))
-            : (this.stream.id ?? `m_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
-        if (id !== this.stream.id) {
-          this.closeStream();
-          this.stream.open(id);
-          // a second text block of the same reply goes on after a blank line
-          if (this.flags.textBlocks === "joined" && this.replies.has(id)) this.out.delta(id, "\n\n");
-        }
-        this.stream.append(e.text);
-        this.out.delta(id, e.text);
-        // The words themselves now show the progress.
-        this.setActivity(ACTIVITY.reply);
-        break;
-      }
       case "assistant_text": {
         if (e.parentToolUseId) {
           this.taskView.onEvent(e);
           break;
         }
         this.texts.push(e.text);
+        // A reply shows whole, when its text block is written (it isn't streamed).
         if (!turn?.proactive) {
-          const id = this.flags.replyIds === "api" ? (e.messageId ?? this.stream.id ?? newId("m_")) : (this.stream.id ?? undefined);
+          const id = this.flags.replyIds === "api" ? (e.messageId ?? newId("m_")) : undefined;
           let text = e.text;
           if (this.flags.textBlocks === "joined" && id) {
             const before = this.replies.get(id);
@@ -774,7 +731,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
           }
           if (id && this.flags.followTranscript) this.emitted.add(id);
           this.out.message({ id, role: "assistant", kind: "text", text, ...this.channelOf(turn) });
-          if (id === this.stream.id) this.stream.take();
         }
         this.said(turn, e.text);
         break;
@@ -816,7 +772,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
         this.turnTools.clear();
         if (this.flags.turns === "harness" && this.pending.size) {
           // more of the owner's words to answer: the next turn goes on with them
-          this.closeStream(turn);
           this.current = null;
           this.touched();
         } else {

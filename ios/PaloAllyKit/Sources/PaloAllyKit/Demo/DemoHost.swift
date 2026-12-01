@@ -41,8 +41,6 @@ public actor DemoHost {
     private var idCounter = 0
     /// When the demo's simulated link is free again (`fileLink`).
     private var linkFreeAt = Date.distantPast
-    /// The reply being streamed right now (sync's `streaming`).
-    private var writing: SyncResult.Streaming?
     /// Allies (allies-prd §7.5): two made-up people with a few exchanges each.
     public private(set) var allies: [AllyInfo] = []
     public private(set) var allyLogs: [String: [AllyEntry]] = [:]
@@ -75,8 +73,6 @@ public actor DemoHost {
     var heldTurns: [String: Bool] = [:]
     /// Sessions asked to be adopted that wait to be quit in their terminal.
     var waitingAdoptions: Set<String> = []
-    /// Each Pal's reply being written (`pals.history`'s `streaming`).
-    var palWriting: [String: SyncResult.Streaming] = [:]
     /// 回到这里重来: what each rewind took out, under the seq it took (sync tells a client that missed it).
     var rewoundLog: [(seq: Int64, ids: [String])] = []
     /// A Pal's highest message number ever (its ids aren't used again after a rewind).
@@ -474,58 +470,25 @@ public actor DemoHost {
             // with a line, as a Markdown link, with spaces, and in a table.
             post("刚才改了哪些文件？", role: .user)
             post(DemoHost.fileLinksAnswer)
-        case "streamfinal":
-            // Two real replies streamed in small pieces and then finalized, one
-            // after the other: the rows must end up as tall as the final text
-            // (they once kept the streaming height and cut the end off).
-            Task {
-                await pause(2)
-                post("他 13 个月就会自己拿遥控器找 Ms Rachel 了", role: .user)
-                await streamReply(DemoHost.truncationSampleA)
-                await pause(0.5)
-                post("他还会玩马里奥赛车", role: .user)
-                await streamReply(DemoHost.truncationSampleB)
-            }
-        case "streamshapes":
-            // The three shapes that once kept a stale height until reopening:
-            // a tool call first and then a short reply with an emoji and a
-            // paragraph break; a plain short streamed reply; a long one.
-            Task {
-                await pause(2)
-                post("这一条也验一下", role: .user)
-                var s = status
-                s.busy = true
-                s.activity = "在给维护那边发消息"
-                setStatus(s)
-                await pause(1.2)
-                await streamReply("哈哈，那这一条也算验收过了 👍\n\nTestFlight 那三件事不急，你有空再弄。")
-                await pause(0.5)
-                post("再来一条普通的", role: .user)
-                await streamReply("好的。这条没有调用任何工具，只是一段普通的流式回复，中间有一个空行。\n\n第二段在这里，结尾也有个表情 🙂")
-                await pause(0.5)
-                post("长一点的呢", role: .user)
-                await streamReply(DemoHost.truncationSampleA)
-            }
         case "long":
             // A long conversation full of tables and long answers (like a real
-            // owner's after a few weeks), then a long table answer streaming in:
-            // the shape that once froze the Mac for 34 s.
+            // owner's after a few weeks), then a long table answer coming in.
             for i in 0..<90 {
                 post("第 \(i + 1) 个问题：帮我比较一下这几个方案，顺便把要点列成表。", role: .user)
                 post(i % 3 == 0 ? DemoHost.longTableAnswer(i) : DemoHost.longProseAnswer(i))
             }
-            // `-demoStreamDelay <s>`: start streaming later (after a scroll tour).
+            // `-demoStreamDelay <s>`: the long answer comes later (after a scroll tour).
             let delay = UserDefaults.standard.double(forKey: "demoStreamDelay")
             Task {
                 await pause(delay > 0 ? delay : 4)
-                await streamLongReply()
+                await longReply()
             }
         case "stress":
-            // The iPhone freeze (2026-10-07): a long conversation; replies
-            // streaming for half a minute; and every few seconds the link
-            // drops and the catch-up inserts what came in meanwhile (WeChat
-            // messages), above the reply still streaming. For a minute; the
-            // UI test ScrollStressUITests flings the list all through it.
+            // The iPhone freeze (2026-10-07): a long conversation; long replies
+            // coming one after another; and every few seconds the link drops
+            // and the catch-up inserts what came in meanwhile (WeChat
+            // messages). For a minute; the UI test ScrollStressUITests flings
+            // the list all through it.
             for i in 0..<90 {
                 post("第 \(i + 1) 个问题：帮我比较一下这几个方案，顺便把要点列成表。", role: .user)
                 post(i % 3 == 0 ? DemoHost.longTableAnswer(i) : DemoHost.longProseAnswer(i))
@@ -533,7 +496,7 @@ public actor DemoHost {
             Task {
                 await pause(3)
                 for _ in 0..<6 {
-                    await streamLongReply()
+                    await longReply()
                     await pause(0.3)
                 }
             }
@@ -546,10 +509,10 @@ public actor DemoHost {
                 }
             }
         case "burst":
-            // a tester's 3.2 s freeze (17:49): while she held to talk, a reply's
-            // 110 deltas, its final message (~1 KB) and the host going idle
-            // all arrived at once. The long conversation, then that burst at
-            // `-demoBurstAt <s>` (default 9; pair with `-voiceDrill`).
+            // a tester's 3.2 s freeze (17:49): while she held to talk, a reply
+            // (~1 KB) and the host going idle arrived at once. The long
+            // conversation, then that burst at `-demoBurstAt <s>` (default 9;
+            // pair with `-voiceDrill`).
             for i in 0..<90 {
                 post("第 \(i + 1) 个问题：帮我比较一下这几个方案，顺便把要点列成表。", role: .user)
                 post(i % 3 == 0 ? DemoHost.longTableAnswer(i) : DemoHost.longProseAnswer(i))
@@ -561,8 +524,8 @@ public actor DemoHost {
             }
         case "bigtable":
             // The long conversation, plus an answer with a 500-row table;
-            // then the link drops and comes back (sync, full reload) while
-            // another long answer streams in.
+            // then the link drops and comes back (sync, full reload) and
+            // another long answer comes in.
             for i in 0..<60 {
                 post("第 \(i + 1) 个问题：帮我比较一下这几个方案，顺便把要点列成表。", role: .user)
                 post(i % 3 == 0 ? DemoHost.longTableAnswer(i) : DemoHost.longProseAnswer(i))
@@ -573,7 +536,7 @@ public actor DemoHost {
                 await pause(5)
                 await transport.forceReconnect()
                 await pause(2)
-                await streamLongReply()
+                await longReply()
             }
         default:
             break
@@ -625,46 +588,20 @@ public actor DemoHost {
         """
     }
 
-    /// Streams a long answer with two tables in small pieces, like a real
-    /// turn, then finalizes it (DEBUG stress scenario `-demoState long`).
-    public func streamLongReply() async {
-        var s = status
-        s.busy = true
-        s.activity = "在写回复"
-        setStatus(s)
-        let rid = nextID("r")
-        let reply = DemoHost.longTableAnswer(999) + "\n\n" + DemoHost.longProseAnswer(999)
-        var acc = ""
-        for piece in DemoHost.chunks(reply) {
-            acc += piece
-            writing = SyncResult.Streaming(id: rid, text: acc)
-            emit(RPCEventName.chatDelta, ChatDelta(id: rid, text: piece))
-            await pause(0.02)
-        }
-        writing = nil
-        seq += 1
-        let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: .text, text: acc,
-                                channel: .app, ts: Date().epochMillis)
-        messages.append(final)
-        emit(RPCEventName.chatMessage, final)
-        s.busy = false
-        s.activity = nil
-        setStatus(s)
+    /// A long answer with two tables, whole, after a while of working on it
+    /// (DEBUG stress scenario `-demoState long`).
+    public func longReply() async {
+        await reply(DemoHost.longTableAnswer(999) + "\n\n" + DemoHost.longProseAnswer(999), after: 1.5)
     }
 
-    /// A whole reply at once: busy, 110 deltas back to back, the final
-    /// message and idle, with no pause anywhere (`-demoState burst`).
+    /// Busy, the reply and idle, with no pause anywhere (`-demoState burst`).
     public func burstReply() async {
         var s = status
         s.busy = true
-        s.activity = "在写回复"
         setStatus(s)
         let rid = nextID("r")
         let line = "好的，这件事我已经办好了，结果和下一步都写在下面，你看一下有没有要改的地方。"
         let reply = String(repeating: line, count: 9)
-        var pieces = DemoHost.chunks(reply)
-        while pieces.count > 110 { pieces[pieces.count - 2] += pieces.removeLast() }
-        for piece in pieces { emit(RPCEventName.chatDelta, ChatDelta(id: rid, text: piece)) }
         seq += 1
         let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: .text, text: reply,
                                 channel: .app, ts: Date().epochMillis)
@@ -673,26 +610,18 @@ public actor DemoHost {
         s.busy = false
         s.activity = nil
         setStatus(s)
-        debugLog("[demo] burst: \(pieces.count) deltas, \(reply.utf8.count) bytes, final and idle")
+        debugLog("[demo] burst: \(reply.utf8.count) bytes, reply and idle")
     }
 
-    /// Streams `reply` in small pieces, then finalizes it.
-    public func streamReply(_ reply: String) async {
+    /// Busy for `after` seconds (working on it), then `reply`, whole, and idle.
+    public func reply(_ reply: String, after seconds: Double) async {
         var s = status
         s.busy = true
-        s.activity = "在写回复"
         setStatus(s)
+        await pause(seconds)
         let rid = nextID("r")
-        var acc = ""
-        for piece in DemoHost.chunks(reply) {
-            acc += piece
-            writing = SyncResult.Streaming(id: rid, text: acc)
-            emit(RPCEventName.chatDelta, ChatDelta(id: rid, text: piece))
-            await pause(0.02)
-        }
-        writing = nil
         seq += 1
-        let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: .text, text: acc,
+        let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: .text, text: reply,
                                 channel: .app, ts: Date().epochMillis)
         messages.append(final)
         emit(RPCEventName.chatMessage, final)
@@ -700,31 +629,6 @@ public actor DemoHost {
         s.activity = nil
         setStatus(s)
     }
-
-    static let truncationSampleA = """
-    哈哈，13 个月就会自己拿遥控器找节目，挺厉害的。他能找到也不奇怪：Ms Rachel 是 YouTube 上最火的幼儿频道之一，推荐里很容易刷到，而且整个节目就是按照能抓住这么大宝宝的注意力来设计的。
-
-    **她是谁**
-    - 本名 Rachel Griffin Accurso，美国人，以前在纽约当幼儿园音乐老师，有 NYU 音乐教育硕士学位，后来又读了幼儿教育。
-    - 2019 年开始做 YouTube 频道 Songs for Littles，起因是她儿子有语言发育迟缓，她找不到能帮孩子学说话的好视频，就自己做。
-    - 她丈夫 Aron Accurso 是百老汇的作曲和音乐总监，节目里的歌大多是他写的，他也会出镜，就是 Mr. Aron。
-    - 内容会请语言治疗师参与设计。频道订阅过千万，后来 Netflix 也上了她的节目。
-
-    **为什么宝宝一眼就会被吸引**
-    - 永远穿亮粉色上衣、背带裤，戴发带，在一堆画面里特别显眼。
-    - 脸离镜头很近，直视镜头说话，宝宝会觉得「她在跟我说话」。
-    - 说得慢、重复多，还会停下来等孩子回应。
-
-    他既然会自己找了，可以顺手把电视上的自动播放关掉。不然看完一集会一直接着放下去。
-    """
-
-    static let truncationSampleB = """
-    哈哈，有智能转向和自动加速，他拿着手柄随便按，车也不会掉下赛道，看起来就像真在开。对他来说最好玩的大概是「我一动，屏幕里就有反应」。这么大的孩子正是对因果关系最着迷的时候，跟扔东西、按开关是一个乐趣。
-
-    马里奥赛车画面快、刺激强，跟 Ms Rachel 那种慢节奏是两回事。当成和爸爸一起玩的小游戏挺好，时间短一点就行。
-
-    将来他发现关掉辅助会撞墙，估计就要哭着来找你了 😄
-    """
 
     static func longTableAnswer(_ i: Int) -> String {
         var rows = ""
@@ -830,7 +734,7 @@ public actor DemoHost {
             var sync = SyncResult(seq: seq, messages: msgs, tasks: tasks, approvals: approvals, questions: questions,
                                   watches: watches,
                                   artifacts: artifacts, settings: settings, status: status,
-                                  streaming: writing, rewound: rewound.isEmpty ? nil : rewound)
+                                  rewound: rewound.isEmpty ? nil : rewound)
             sync.pending = pendingItems
             return try .from(sync)
         case RPCMethod.chatSend:
@@ -1250,7 +1154,7 @@ public actor DemoHost {
                 result = ["session": try .from(CCSession(id: sid, name: pal.name, cwd: pal.cwd, kind: .helper, status: .busy,
                                                          lastLine: pal.lastLine, updatedAt: Date().epochMillis)),
                           "pal": try .from(pal)]
-                palTurns[pal.id] = Task { await self.streamPal(pal.id, "收到。我先看一下报销文件夹，把这周的发票列出来。") }
+                palTurns[pal.id] = Task { await self.palReply(pal.id, "收到。我先看一下报销文件夹，把这周的发票列出来。") }
             case "create":
                 await pause(1.2) // a background session starts
                 let s = CCSession(id: nextID("cc"), name: proposal.name, cwd: proposal.cwd, kind: .helper, status: .busy,
@@ -1590,19 +1494,11 @@ public actor DemoHost {
             reply = "好的，我记下了 🙂\n\n还有什么想让我做的，随时说。"
         }
 
-        // Stream the reply in small pieces, then finalize with chat.message
-        // (a long one faster, about as fast as a real one comes).
+        // The reply comes whole, once it's written (a long one takes longer).
+        await pause(reply.count > 400 ? 1.5 : 0.8)
         let rid = nextID("r")
-        var acc = ""
-        for piece in DemoHost.chunks(reply) {
-            acc += piece
-            writing = SyncResult.Streaming(id: rid, text: acc)
-            emit(RPCEventName.chatDelta, ChatDelta(id: rid, text: piece))
-            await pause(reply.count > 400 ? 0.02 : 0.05)
-        }
-        writing = nil
         seq += 1
-        let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: taskToRun == nil ? .text : .task, text: acc,
+        let final = ChatMessage(seq: seq, id: rid, role: .assistant, kind: taskToRun == nil ? .text : .task, text: reply,
                                 channel: .app, ts: Date().epochMillis, taskId: taskToRun?.id)
         messages.append(final)
         emit(RPCEventName.chatMessage, final)
@@ -1621,17 +1517,6 @@ public actor DemoHost {
             upsertTask(t)
             post("「\(t.title)」办好了 ✅ 结果整理在资料库里，有问题随时问我。", kind: .task, taskId: t.id)
         }
-    }
-
-    static func chunks(_ s: String) -> [String] {
-        var out: [String] = []
-        var cur = ""
-        for ch in s {
-            cur.append(ch)
-            if cur.count >= 3 || "，。！？\n".contains(ch) { out.append(cur); cur = "" }
-        }
-        if !cur.isEmpty { out.append(cur) }
-        return out
     }
 
     static func mime(for path: String) -> String {

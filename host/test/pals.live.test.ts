@@ -232,11 +232,12 @@ d("live: Pals run by the host", () => {
   );
 
   test(
-    "the owner's words go in as the owner's (origin human in the transcript) and the answer streams to the app",
+    "the owner's words go in as the owner's (origin human in the transcript) and the answer reaches the app whole",
     async () => {
       const sent = await hub.pals.send(bgPal.id, "What is the codeword I asked you to remember? Reply with just the word.");
       const reply = await waitFor("its answer", () => palMessages(bgPal.id).find((m) => m.role === "assistant" && /apricot/i.test(m.text)), 120_000);
-      expect(events.some((e) => e.event === "chat.delta" && e.data.pal === bgPal.id && e.data.id === reply.id)).toBe(true);
+      expect(events.some((e) => e.event === "chat.message" && e.data.pal === bgPal.id && e.data.id === reply.id)).toBe(true);
+      expect(events.some((e) => e.event === "chat.delta")).toBe(false);
       const mine = await waitFor("its line in the transcript", () => transcriptEntries(claudeDir, projects.bg, bgSid).find((e) => e.uuid === sent.id), 20_000);
       expect(mine.origin).toEqual({ kind: "human" });
       expect(mine.message.content).toBe("What is the codeword I asked you to remember? Reply with just the word.");

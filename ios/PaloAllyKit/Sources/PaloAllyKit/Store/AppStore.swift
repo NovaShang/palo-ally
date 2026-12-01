@@ -1,7 +1,5 @@
 import Foundation
 import Observation
-import QuartzCore
-import os
 
 /// The app's single source of truth: mirrors host state, applies events,
 /// re-syncs on (re)connect, and does optimistic chat sends.
@@ -105,15 +103,10 @@ public final class AppStore {
     /// Long messages from another agent the owner unfolded (`MessageFold`),
     /// by id: they stay open while the app runs.
     public internal(set) var unfolded: Set<String> = []
-    /// Replies being written, by message id: their text lives here while it
-    /// grows (the message's own `text` is filled in when the reply ends).
-    public private(set) var streams: [String: StreamingReply] = [:]
-    /// The reply being written now, if any.
-    public private(set) var latestStream: StreamingReply?
-    /// A reply was just finished (its final message came) and the host's
-    /// status hasn't changed since: the status still says it's writing, but
-    /// the words are all there. (The idle status comes as its own event,
-    /// a moment after; a tool starting next brings a new status.)
+    /// A reply just came (it comes whole) and the host's status hasn't
+    /// changed since: the status still says it's working, but the words are
+    /// all there. (The idle status comes as its own event, a moment after; a
+    /// tool starting next brings a new status.)
     public private(set) var replyEndedSinceStatus = false
     public private(set) var tasks: [AllyTask] {
         get { shared.tasks }
@@ -198,7 +191,7 @@ public final class AppStore {
     /// the assistant's color from them).
     @ObservationIgnored public var onSettings: (@MainActor (HostSettings) -> Void)?
     /// Set by the app on the assistant's store: readies each Pal's scoped
-    /// store as it's made (its reveal clock and the like).
+    /// store as it's made (how it animates and the like).
     @ObservationIgnored public var preparePalStore: (@MainActor (AppStore) -> Void)?
     /// Set by the app on the assistant's store: a session the owner was
     /// asked to quit in its terminal has become a Pal (its page can open).
@@ -342,26 +335,8 @@ public final class AppStore {
     public let clientVersion: String
     public var initialHistoryLimit = 100
 
-    /// Ticks the replies being written (`RevealPacer`, ~70 ms) while text
-    /// waits to be revealed. The app sets a display link; without one, a
-    /// timer.
-    @ObservationIgnored public var revealClock: any RevealClock = TimerRevealClock()
-    @ObservationIgnored private var revealing = false
-    /// Deltas applied while a sync is out, with their event index. A sync's
-    /// `streaming` text holds every delta the host sent before answering and
-    /// none after; one sent after can still reach us before the answer does
-    /// (the two travel by different paths), and goes back on after the text
-    /// is replaced.
-    @ObservationIgnored private var syncJournal: [(index: Int, id: String, text: String)] = []
-    /// Replies whose text a sync replaced: the last event index the host had
-    /// sent by then. Deltas up to it are already in that text.
-    @ObservationIgnored private var streamMarks: [String: Int] = [:]
-    /// Deltas received (breadcrumbs note every 20th).
-    @ObservationIgnored private var deltaCount = 0
-    /// How long streamed text waited to be shown, per reply (`[reveal]`).
-    @ObservationIgnored private var replyStats = ReplyStats()
     private var started = false
-    /// A `sync` is out (internal for tests: see `syncJournal`).
+    /// A `sync` is out.
     var syncing = false
     private var resyncRequested = false
     private var pushRegistration: PushRegisterParams?
@@ -444,9 +419,6 @@ public final class AppStore {
     }
 
     public func didEnterBackground(at date: Date = Date()) {
-        // What's waiting to be revealed lands now, unanimated: the screen's
-        // snapshot shows it, and nothing ticks while we're away.
-        revealEverything()
         backgroundedAt = date
         // Time away doesn't count toward showing a drop (iOS closes the
         // socket while the app is suspended); the grace starts over on return.
@@ -543,8 +515,8 @@ public final class AppStore {
             case .network(let m): connection = .offline(m)
             case .rejected(let m): connection = .rejected(m)
             }
-        case .event(let name, let data, let index, let received):
-            apply(event: name, data: data, index: index, received: received)
+        case .event(let name, let data):
+            apply(event: name, data: data)
         }
     }
 
@@ -611,7 +583,6 @@ public final class AppStore {
         defer {
             ChatSignposts.chat.endInterval("sync", signpost)
             syncing = false
-            syncJournal.removeAll()
             breadcrumb("sync end (\(messages.count) msgs)")
         }
         repeat {
@@ -619,19 +590,16 @@ public final class AppStore {
             var more = true
             while more {
                 let since: Int64? = hasSynced ? lastSeq : nil
-                let (result, mark) = try await rpc.callMarked(RPCMethod.sync, params: SyncParams(sinceSeq: since),
-                                                              as: SyncResult.self)
-                atTheEnd { more = applySync(result, since: since, eventsBefore: mark) }
+                let result = try await rpc.call(RPCMethod.sync, params: SyncParams(sinceSeq: since), as: SyncResult.self)
+                atTheEnd { more = applySync(result, since: since) }
                 syncRounds += 1
             }
         } while resyncRequested
     }
 
     /// Applies one sync page. Returns true if another page is needed.
-    /// `eventsBefore`: how many events had arrived when the answer did (see
-    /// `syncJournal`); nil takes the reply text as it is.
     @discardableResult
-    public func applySync(_ sync: SyncResult, since: Int64?, eventsBefore: Int? = nil) -> Bool {
+    public func applySync(_ sync: SyncResult, since: Int64?) -> Bool {
         var r = sync
         // The assistant's conversation holds only its own messages; a Pal's
         // come to that Pal's store.
@@ -648,20 +616,15 @@ public final class AppStore {
         breadcrumb("sync page: \(r.messages.count) msgs, \(r.messages.reduce(0) { $0 + $1.text.utf8.count }) bytes, \(since == nil ? "snapshot" : "since")")
         if since == nil {
             // Fresh snapshot: server messages replace ours; keep unsent echoes.
-            let serverIDs = Set(r.messages.map(\.id))
             let serverCIDs = Set(r.messages.compactMap(\.clientMsgId))
             // Unsent echoes the host already has (matched by clientMsgId) are
             // replaced by the server copy.
             let local = messages.filter {
                 $0.seq == 0 && $0.delivery != .sent && !($0.clientMsgId.map(serverCIDs.contains) ?? false)
             }
-            let streaming = messages.filter { $0.isStreaming && !serverIDs.contains($0.id) }
-            // Replies that finished while we were away: the host's copy wins.
-            for id in Array(streams.keys) where serverIDs.contains(id) { endStream(id) }
             messages = r.messages
-            for m in streaming + local { messages.append(m) }
+            for m in local { messages.append(m) }
             sortMessages()
-            if let s = r.streaming { applyStreaming(s, eventsBefore: eventsBefore) }
             lastSeq = max(r.seq, maxSeq)
             hasOlderMessages = (r.messages.map(\.seq).min() ?? 1) > 1
             hasSynced = true
@@ -674,7 +637,6 @@ public final class AppStore {
         for m in r.messages where !isChangeToUnheld(m) { upsert(m) }
         // Gone back before while we weren't listening (回到这里重来).
         if let gone = r.rewound, !gone.isEmpty { dropRewound(ids: Set(gone)) }
-        if let s = r.streaming { applyStreaming(s, eventsBefore: eventsBefore) }
         hasSynced = true
         afterSync(r)
         defer { onSynced?(lastSeq) }
@@ -684,41 +646,6 @@ public final class AppStore {
         }
         lastSeq = max(lastSeq, r.seq, maxSeq)
         return false
-    }
-
-    /// The reply the host is still writing (sync's `streaming`; the deltas
-    /// sent while we were offline are not replayed): its whole text so far
-    /// replaces ours, or starts the message if we don't have it. Deltas we
-    /// already applied that the host sent after reading that text go back
-    /// on; the ones after this keep appending.
-    private func applyStreaming(_ s: SyncResult.Streaming, eventsBefore mark: Int?) {
-        guard !s.id.isEmpty else { return }
-        let later = mark.map { m in syncJournal.filter { $0.id == s.id && $0.index > m }.map(\.text).joined() } ?? ""
-        let text = s.text + later
-        if let i = messages.firstIndex(where: { $0.id == s.id }) {
-            // Finished meanwhile: the final text wins.
-            guard messages[i].isStreaming else { return }
-            if let mark { streamMarks[s.id] = mark }
-            if let r = streams[s.id] {
-                r.replace(with: text, at: ProcessInfo.processInfo.systemUptime)
-                startRevealing()
-            } else {
-                startStream(id: s.id, text: text)
-            }
-            breadcrumb("sync: reply so far \(text.utf8.count) bytes (replaced)")
-        } else {
-            // Live text waits while an older stretch is on screen.
-            guard !viewingPast else { return }
-            if let mark { streamMarks[s.id] = mark }
-            var m = ChatMessage(seq: 0, id: s.id, role: .assistant, kind: .text, text: "", channel: .app,
-                                ts: Date().epochMillis)
-            m.isStreaming = true
-            startStream(id: s.id, text: text)
-            messages.append(m)
-            sortMessages()
-            breadcrumb("sync: reply so far \(text.utf8.count) bytes (new)")
-        }
-        awaitingReply = false
     }
 
     /// A reply that landed while we weren't listening still ends the wait.
@@ -732,28 +659,14 @@ public final class AppStore {
         }
     }
 
-    /// Applies a status snapshot. `busy == false` means the turn is over:
-    /// anything still streaming is finished (a turn can end without a final
-    /// `chat.message`, e.g. after an error or a stop) and the wait ends.
+    /// Applies a status snapshot. `busy == false` means the turn is over
+    /// and the wait ends (a turn can end without a reply, e.g. after an
+    /// error or a stop).
     func applyStatus(_ s: HostStatus) {
         if s.busy != status?.busy { breadcrumb("host \(s.busy ? "busy" : "idle")") }
         status = s
         if replyEndedSinceStatus { replyEndedSinceStatus = false }
         guard !s.busy else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        var waited: TimeInterval?
-        for i in messages.indices where messages[i].isStreaming {
-            // The turn ended without a final message: what was written
-            // stays, all of it (what was still waiting shows now).
-            if let r = streams[messages[i].id] {
-                waited = max(waited ?? 0, r.finish(at: now))
-                messages[i].text = r.received
-            }
-            messages[i].isStreaming = false
-        }
-        endStreams()
-        streamMarks.removeAll()
-        replyStats.finished(id: nil, longestWait: waited)
         awaitingReply = false
     }
 
@@ -769,28 +682,26 @@ public final class AppStore {
 
     // MARK: events
 
-    /// `index`: the event's place in the stream (`RPCInbound.event`), when
-    /// known; `received`: when it came off the wire (system uptime).
-    public func apply(event name: String, data: JSONValue, index: Int? = nil, received: TimeInterval? = nil) {
+    /// An event from the host. Unknown ones are ignored (an older host's
+    /// `chat.delta`, a reply's pieces, among them: its reply comes whole too).
+    public func apply(event name: String, data: JSONValue) {
         // A Pal's words go to that Pal's store (made only once its page is
         // opened: until then its page loads them when it opens).
-        if scope == .palo, name == RPCEventName.chatMessage || name == RPCEventName.chatDelta || name == RPCEventName.chatRewound,
+        if scope == .palo, name == RPCEventName.chatMessage || name == RPCEventName.chatRewound,
            let pal = data["pal"]?.stringValue, !pal.isEmpty {
-            palStores[pal]?.apply(event: name, data: data, index: index, received: received)
+            palStores[pal]?.apply(event: name, data: data)
             return
         }
         switch name {
         case RPCEventName.chatMessage:
             if let m = try? data.decode(ChatMessage.self) {
                 let isNew = !messages.contains { $0.id == m.id }
-                if streams[m.id] != nil, let finishingReply { finishingReply { receive(m) } } else { atTheEnd { receive(m) } }
+                atTheEnd { receive(m) }
                 // Live only: history and sync never touch the clipboard.
                 if isNew, m.kind == .clipboard, m.role == .assistant, clipboardWriter?(m.text) == true {
                     copiedClipboardIDs.insert(m.id)
                 }
             }
-        case RPCEventName.chatDelta:
-            if let d = try? data.decode(ChatDelta.self), !d.id.isEmpty { applyDelta(d, index: index, received: received) }
         case RPCEventName.chatRewound:
             // 回到这里重来, here or on another device: that message and what came after go.
             if let r = try? data.decode(ChatRewound.self), !r.id.isEmpty { dropRewound(from: r.id, ids: r.ids) }
@@ -837,9 +748,7 @@ public final class AppStore {
         case RPCEventName.status:
             // The assistant's own state; a Pal's comes with the Pals list.
             guard scope == .palo else { return }
-            if let s = try? (data["status"] ?? data).decode(HostStatus.self) {
-                if !s.busy, !streams.isEmpty, let finishingReply { finishingReply { applyStatus(s) } } else { atTheEnd { applyStatus(s) } }
-            }
+            if let s = try? (data["status"] ?? data).decode(HostStatus.self) { atTheEnd { applyStatus(s) } }
         default:
             break // unknown events are ignored
         }
@@ -863,6 +772,8 @@ public final class AppStore {
             return
         }
         if m.role != .user { awaitingReply = false }
+        // A reply of this turn, whole: the words are all there.
+        if m.role == .assistant, m.kind == .text, !messages.contains(where: { $0.id == m.id }) { replyEndedSinceStatus = true }
         // Looking at an older stretch: don't splice the live end onto it (it
         // would hide the gap in between); it's loaded on the way back.
         if viewingPast, m.seq > 0, !messages.contains(where: { $0.id == m.id || ($0.seq == 0 && $0.clientMsgId != nil && $0.clientMsgId == m.clientMsgId) }) {
@@ -883,107 +794,8 @@ public final class AppStore {
         }
     }
 
-    func applyDelta(_ d: ChatDelta, index: Int? = nil, received: TimeInterval? = nil) {
-        awaitingReply = false
-        deltaCount += 1
-        let arrived = received ?? ProcessInfo.processInfo.systemUptime
-        replyStats.delta(id: d.id, bytes: d.text.utf8.count, received: arrived)
-        if deltaCount % 20 == 1 { breadcrumb("delta #\(deltaCount) (+\(d.text.utf8.count) bytes)") }
-        // Already in the text a sync gave us (it overtook nothing, it was late).
-        if let index, let mark = streamMarks[d.id], index <= mark { return }
-        if let i = messages.firstIndex(where: { $0.id == d.id }) {
-            // A late delta after the final message (or after the turn
-            // ended) is ignored.
-            guard messages[i].isStreaming else { return }
-            if syncing, let index { syncJournal.append((index, d.id, d.text)) }
-            // Into the reply's buffer; the next tick reveals it.
-            streams[d.id]?.receive(d.text, at: arrived)
-            startRevealing()
-        } else {
-            // Live text waits while an older stretch is on screen.
-            guard !viewingPast else { return }
-            if syncing, let index { syncJournal.append((index, d.id, d.text)) }
-            var m = ChatMessage(seq: 0, id: d.id, role: .assistant, kind: .text, text: "", channel: .app,
-                                ts: Date().epochMillis)
-            m.isStreaming = true
-            atTheEnd {
-                startStream(id: d.id, text: d.text, at: arrived)
-                messages.append(m)
-                sortMessages()
-            }
-        }
-    }
-
-    // MARK: revealing
-
-    /// Ticks until every reply being written has revealed what it has.
-    private func startRevealing() {
-        guard !revealing, streams.values.contains(where: { !$0.isCaughtUp }) else { return }
-        revealing = true
-        revealClock.start { [weak self] now in
-            guard let self else { return false }
-            revealTick(at: now)
-            let more = streams.values.contains { !$0.isCaughtUp }
-            if !more { revealing = false }
-            return more
-        }
-    }
-
-    /// One tick: each reply being written reveals what's due (only the row
-    /// showing it updates: `messages` doesn't change).
-    func revealTick(at now: TimeInterval) {
-        guard !streams.isEmpty else { return }
-        // What the tick costs the main thread: the tick itself (the reply's
-        // text into its view, measured), then the commit of the frame
-        // carrying it (SwiftUI's update, layout, drawing). CPU time; other
-        // display-link callbacks in that frame (the glass, the orb, the
-        // fade's own) aren't counted: they'd run without the tick.
-        let cpu = ReplyStats.threadCPU()
-        let pacing = StreamingReply.pacingCPU
-        let tick = ChatSignposts.chat.beginInterval("tick")
-        RevealTickNote.kind = .ordinary
-        var changed = false
-        for r in streams.values where r.tick(at: now) { changed = true }
-        guard changed else {
-            // Nothing could be revealed yet (a word still coming).
-            ChatSignposts.chat.emitEvent("idle")
-            ChatSignposts.chat.endInterval("tick", tick)
-            return
-        }
-        // Set by the view while it took the new text in.
-        let kind = RevealTickNote.kind
-        let own = ReplyStats.threadCPU() - cpu
-        let paced = StreamingReply.pacingCPU - pacing
-        let done: @MainActor (Double) -> Void = { [weak self] commit in
-            ChatSignposts.chat.endInterval("tick", tick)
-            self?.replyStats.tick(ms: (own + commit) * 1000, commitMs: commit * 1000, pacingMs: paced * 1000, kind: kind)
-        }
-        if let whenCommitted {
-            whenCommitted(done)
-        } else {
-            // Without the app's watch: up to Core Animation's completion,
-            // which also waits for animations in the transaction (an upper
-            // bound).
-            let began = ReplyStats.threadCPU()
-            CATransaction.setCompletionBlock { MainActor.assumeIsolated { done(ReplyStats.threadCPU() - began) } }
-        }
-    }
-
-    /// Everything received shows at once, without pacing (the app is
-    /// leaving the screen).
-    func revealEverything() {
-        let now = ProcessInfo.processInfo.systemUptime
-        for r in streams.values { r.flush(at: now) }
-    }
-
-    /// Set by the app: runs an event that finishes a reply being written
-    /// (its final message, the turn ending) inside the same short animation
-    /// as a reveal tick's, so the reply's last lines, its buttons and the
-    /// working line going all glide in instead of jumping.
-    @ObservationIgnored public var finishingReply: (@MainActor (_ apply: () -> Void) -> Void)?
     /// Set by the app: called just before any other change at the live end
-    /// (a message, a catch-up's messages, the host's status, a reply's first
-    /// words). A change like that landing while the list glides along the
+    /// (a message, a catch-up's messages, the host's status). A change like that landing while the list glides along the
     /// end isn't made up for by the scroll view's bottom anchor (a catch-up
     /// threw the view 1400 pt off the end); the app first puts the view
     /// exactly on the end, where the anchor holds it through the change.
@@ -994,42 +806,9 @@ public final class AppStore {
         apply()
     }
 
-    /// Set by the app: calls back once the Core Animation transaction
-    /// carrying the views' latest changes is committed, with the main-thread
-    /// CPU seconds the commit took (after the frame's display-link callbacks:
-    /// SwiftUI's update, layout, drawing).
-    @ObservationIgnored public var whenCommitted: (@MainActor (_ done: @escaping @MainActor (_ commitCPU: Double) -> Void) -> Void)?
-
-    private func startStream(id: String, text: String, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let r = StreamingReply(id: id, text: text, at: time)
-        streams[id] = r
-        latestStream = r
-        // The first words show at once (as of their arrival).
-        r.tick(at: time)
-        startRevealing()
-    }
-
-    private func endStream(_ id: String) {
-        guard streams[id] != nil else { return }
-        streams[id] = nil
-        if latestStream?.id == id { latestStream = nil }
-    }
-
-    private func endStreams() {
-        if !streams.isEmpty { streams.removeAll() }
-        if latestStream != nil { latestStream = nil }
-    }
-
     func upsert(_ incoming: ChatMessage) {
         breadcrumb("message \(incoming.role.rawValue) \(incoming.text.utf8.count) bytes (\(messages.count) msgs)")
-        // The final text shows whatever was still waiting to be revealed.
-        let waited = streams[incoming.id]?.finish(at: ProcessInfo.processInfo.systemUptime)
-        if waited != nil { replyEndedSinceStatus = true }
-        replyStats.finished(id: incoming.id, longestWait: waited)
-        streamMarks[incoming.id] = nil
-        endStream(incoming.id)
         var m = incoming
-        m.isStreaming = false
         m.delivery = .sent
         if let i = messages.firstIndex(where: { $0.id == m.id }) {
             messages[i] = m
@@ -1050,7 +829,6 @@ public final class AppStore {
         for (i, m) in messages.enumerated() where ids.contains(m.id) || (start.map { i >= $0 } ?? false) { leaving.insert(m.id) }
         guard !leaving.isEmpty else { return }
         let apply = {
-            for sid in leaving { self.endStream(sid) }
             self.messages.removeAll { leaving.contains($0.id) }
             if let t = self.rewindTarget, leaving.contains(t.id) { self.rewindTarget = nil }
             self.awaitingReply = false
@@ -1072,20 +850,14 @@ public final class AppStore {
 
     /// Server messages in seq order; local ones (seq 0: echoes, failed or
     /// queued sends) slotted in by timestamp, so an unsent message doesn't
-    /// stay pinned below newer replies. A reply being written goes last: the
-    /// host gives it its seq when it ends, after anything that arrived
-    /// meanwhile (a WeChat message, the owner's next message), so that's
-    /// where it will be; slotted by when it began, it jumped below them the
-    /// moment it was finished.
+    /// stay pinned below newer replies.
     private func sortMessages() {
         let indexed = messages.enumerated()
         let real = indexed.filter { $0.element.seq > 0 }
             .sorted { ($0.element.seq, $0.offset) < ($1.element.seq, $1.offset) }.map(\.element)
-        let local = indexed.filter { $0.element.seq == 0 && !$0.element.isStreaming }
+        let local = indexed.filter { $0.element.seq == 0 }
             .sorted { ($0.element.ts, $0.offset) < ($1.element.ts, $1.offset) }.map(\.element)
-        let writing = indexed.filter { $0.element.seq == 0 && $0.element.isStreaming }
-            .sorted { ($0.element.ts, $0.offset) < ($1.element.ts, $1.offset) }.map(\.element)
-        guard !local.isEmpty || !writing.isEmpty else { messages = real; return }
+        guard !local.isEmpty else { messages = real; return }
         var out: [ChatMessage] = []
         out.reserveCapacity(messages.count)
         var li = 0
@@ -1094,7 +866,6 @@ public final class AppStore {
             out.append(m)
         }
         out.append(contentsOf: local[li...])
-        out.append(contentsOf: writing)
         messages = out
     }
 
@@ -1173,13 +944,7 @@ public final class AppStore {
         return pendingApprovals.filter { !anchored.contains($0.id) }
     }
 
-    /// The reply being written for `id`, if it still is.
-    public func stream(for id: String) -> StreamingReply? { streams[id] }
-
-    /// A message's text as shown: while a reply is being written, its text so far.
-    public func liveText(_ m: ChatMessage) -> String { streams[m.id]?.received ?? m.text }
-
-    public var isBusy: Bool { awaitingReply || (status?.busy ?? false) || messages.contains(where: \.isStreaming) }
+    public var isBusy: Bool { awaitingReply || (status?.busy ?? false) }
 
     // MARK: chat
 
@@ -1510,23 +1275,17 @@ public final class AppStore {
     /// of the conversation may have new ids).
     public func reloadPalHistory(fresh: Bool = false) async {
         guard let palID, !syncing else { return }
-        // The reply being written comes with the page (as `sync` gives it);
-        // deltas that overtake the answer go back on after it (`syncJournal`).
         syncing = true
-        defer {
-            syncing = false
-            syncJournal.removeAll()
-        }
+        defer { syncing = false }
         do {
             let limit = initialHistoryLimit
-            let (r, mark) = try await rpc.callMarked(RPCMethod.palsHistory, params: PalHistoryParams(id: palID, limit: limit),
-                                                     as: PalHistoryResult.self)
+            let r = try await rpc.call(RPCMethod.palsHistory, params: PalHistoryParams(id: palID, limit: limit),
+                                       as: PalHistoryResult.self)
             let page = r.messages.filter { $0.pal == nil || $0.pal == palID }
             let top = page.map(\.seq).max() ?? 0
             let first = !hasSynced || fresh
             atTheEnd {
-                applySync(SyncResult(seq: top, messages: page, streaming: r.streaming), since: first ? nil : lastSeq,
-                          eventsBefore: mark)
+                applySync(SyncResult(seq: top, messages: page), since: first ? nil : lastSeq)
             }
             if first { hasOlderMessages = page.count >= limit }
         } catch {
@@ -1595,7 +1354,7 @@ public final class AppStore {
         s.activity = waking ? Self.wakingActivity
             : p.status == .waiting ? loc("在等你") : (p.status == .starting ? loc("正在启动") : p.activity)
         if let m = p.model, !m.isEmpty { s.model = m }
-        if !s.busy, !streams.isEmpty, let finishingReply { finishingReply { applyStatus(s) } } else { atTheEnd { applyStatus(s) } }
+        atTheEnd { applyStatus(s) }
     }
 
     /// What a Pal's page says while it's being woken (§12).
@@ -1977,101 +1736,4 @@ public final class AppStore {
         let rpc = rpc
         Task { _ = try? await rpc.call(RPCMethod.presence, params: params, as: OKResult.self, timeout: 10) }
     }
-}
-
-/// One reply's streaming, measured: how long the pieces of text waited
-/// between coming off the wire and being revealed (the pacer holds them up to
-/// ~0.4 s on purpose; a stall on the main thread shows up as a longer wait),
-/// and what each tick cost the main thread, by what it changed on screen.
-/// Logged once per reply, as `[reveal]`: counts and times only, never text.
-struct ReplyStats {
-    private var id: String?
-    private var start: TimeInterval = 0
-    private var deltas = 0
-    private var bytes = 0
-    private var signpost: OSSignpostIntervalState?
-    /// Main-thread CPU time of each tick: the tick itself plus the commit
-    /// of its frame (the row, layout, drawing); by kind.
-    private var tickMs: [RevealTickKind: [Double]] = [:]
-    /// The commits alone, and the pacer's part, for the record.
-    private var commitMs: [Double] = []
-    private var pacingMs: [Double] = []
-
-    mutating func delta(id: String, bytes: Int, received: TimeInterval) {
-        if self.id != id {
-            if self.id != nil { finished(id: nil, longestWait: nil) }
-            self.id = id
-            start = received
-            signpost = ChatSignposts.chat.beginInterval("reply")
-        }
-        deltas += 1
-        self.bytes += bytes
-    }
-
-    /// One tick's cost, measured by the store (see `revealTick`).
-    mutating func tick(ms: Double, commitMs: Double, pacingMs: Double, kind: RevealTickKind) {
-        guard id != nil else { return }
-        tickMs[kind, default: []].append(ms)
-        self.commitMs.append(commitMs)
-        self.pacingMs.append(pacingMs)
-    }
-
-    /// CPU time of the calling thread (the main thread, where ticks run).
-    static func threadCPU() -> Double {
-        var t = timespec()
-        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t)
-        return Double(t.tv_sec) + Double(t.tv_nsec) / 1_000_000_000
-    }
-
-    /// p50 / p95 / max of `values`, as text.
-    static func spread(_ values: [Double]) -> String {
-        let sorted = values.sorted()
-        guard !sorted.isEmpty else { return "none" }
-        func at(_ q: Double) -> Double { sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * q))] }
-        return String(format: "p50 %.2f, p95 %.2f, max %.1f ms", at(0.5), at(0.95), sorted.last ?? 0)
-    }
-
-    /// The reply ended (its final message, or the turn ended): `id` nil for
-    /// any. `longestWait`: the pacer's, everything still waiting counted as
-    /// shown now.
-    mutating func finished(id: String?, longestWait: TimeInterval?) {
-        guard let current = self.id, id == nil || id == current else { return }
-        let took = ProcessInfo.processInfo.systemUptime - start
-        let all = tickMs.values.flatMap { $0 }
-        var ticks = ""
-        if all.count >= 5 {
-            let kinds: [(RevealTickKind, String)] = [(.ordinary, "ordinary"), (.newLine, "new line"), (.tableRow, "table row")]
-            let split = kinds.compactMap { k, name in
-                tickMs[k].map { "\(name) ×\($0.count) \(Self.spread($0))" }
-            }.joined(separator: "; ")
-            ticks = "; main thread per tick \(Self.spread(all)) over \(all.count) ticks (\(split)); of which the commit \(Self.spread(commitMs)), the pacer \(Self.spread(pacingMs))"
-        }
-        let wait = longestWait.map { "\(Int($0 * 1000)) ms" } ?? "n/a"
-        debugLog(String(format: "[reveal] reply done: %d deltas, %.1f KB in %.1f s, longest wait to show ", deltas, Double(bytes) / 1024, took)
-                 + wait + ticks)
-        let n = deltas
-        if let signpost { ChatSignposts.chat.endInterval("reply", signpost, "\(n) deltas, longest wait \(wait)") }
-        self = ReplyStats()
-    }
-}
-
-/// What a reveal tick changed on screen, as told by the view showing the
-/// reply while it takes the new text in (for `[reveal]`'s split).
-public enum RevealTickKind: Int, Sendable, Comparable {
-    /// More text on lines already there.
-    case ordinary
-    /// The text got taller: SwiftUI lays the conversation out again.
-    case newLine
-    /// The reply's shape changed (a table row, a table starting).
-    case tableRow
-
-    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
-}
-
-@MainActor
-public enum RevealTickNote {
-    /// The current tick's kind; the store resets it at the start of each.
-    public static var kind = RevealTickKind.ordinary
-
-    public static func note(_ k: RevealTickKind) { kind = max(kind, k) }
 }

@@ -32,12 +32,10 @@ const app = { clientId: "app_1", deviceId: "dev-test", channel: "app" as const, 
 const at = (s: number) => new Date(Date.parse("2026-11-01T08:00:00Z") + s * 1000).toISOString();
 
 let msgN = 0;
-/** One reply in two deltas of one API message, as Claude Code streams it. */
+/** One reply, one API message's text block. */
 const echo: FakeScript = async (text, ctx) => {
   const id = `msg_c${++msgN}`;
   const reply = `收到：${text}`;
-  ctx.emit({ type: "text_delta", text: reply.slice(0, 3), messageId: id });
-  ctx.emit({ type: "text_delta", text: reply.slice(3), messageId: id });
   ctx.emit({ type: "assistant_text", text: reply, parentToolUseId: null, messageId: id });
 };
 
@@ -69,18 +67,16 @@ function both(o: { script?: FakeScript; palScript?: FakeScript } = {}) {
 }
 
 describe("owner words in, a reply out", () => {
-  test("both: the words go in as typed; the reply streams and ends under one id; the assistant's lands in its own log, an agent's carries its id and stays out of the assistant's", async () => {
+  test("both: the words go in as typed; the reply comes whole, once, under one id; the assistant's lands in its own log, an agent's carries its id and stays out of the assistant's", async () => {
     const t = both();
     // the assistant
     const mine = t.hub.userMessage("你好", "app")!;
     await t.hub.idle();
     expect(t.driver.last!.sent).toEqual(["你好"]);
     expect(t.driver.last!.sentUuids).toEqual([mine.uuid!]);
-    const deltas = t.mainEvents("chat.delta");
     const final = t.hub.chat.recent(5).filter((m) => m.role === "assistant");
     expect(final.map((m) => m.text)).toEqual(["收到：你好"]);
-    expect(new Set(deltas.map((d) => d.id))).toEqual(new Set([final[0]!.id]));
-    expect(deltas.map((d) => d.text).join("")).toBe("收到：你好");
+    expect(t.mainEvents("chat.message").filter((m) => m.role === "assistant").map((m) => m.text)).toEqual(["收到：你好"]);
     // an agent
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "你好" });
@@ -88,10 +84,9 @@ describe("owner words in, a reply out", () => {
     const proc = t.driver.pals.at(-1)!;
     expect(proc.sent).toEqual(["你好"]);
     expect(proc.opts.ownerOrigin).toBe(true);
-    const pd = t.palEvents("chat.delta", pal.id);
     const pm = t.palEvents("chat.message", pal.id);
     expect(pm.map((m) => `${m.role}:${m.text}`)).toEqual(["user:你好", "assistant:收到：你好"]);
-    expect(new Set(pd.map((d) => d.id))).toEqual(new Set([pm[1]!.id]));
+    expect(t.events.some((e) => e.event === "chat.delta")).toBe(false);
     expect(pm[1]!.id).toMatch(/^msg_c/); // an agent's reply id is the API message's (its transcript's)
     expect(t.hub.chat.recent(10).some((m) => m.text === "收到：你好" && m.pal)).toBe(false);
     await t.hub.pals.stopAndWait();

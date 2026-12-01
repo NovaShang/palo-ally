@@ -212,7 +212,6 @@ public enum RPCMethod {
 
 public enum RPCEventName {
     public static let chatMessage = "chat.message"
-    public static let chatDelta = "chat.delta"
     /// A message and everything after it left the conversation (回到这里重来).
     public static let chatRewound = "chat.rewound"
     public static let taskUpdated = "task.updated"
@@ -254,7 +253,7 @@ public enum RPCEventName {
     public static let backlogUpdated = "backlog.updated"
 
     public static let all: [String] = [
-        chatMessage, chatDelta, chatRewound, taskUpdated, approvalUpdated, questionUpdated, watchUpdated, artifactUpdated, settingsUpdated,
+        chatMessage, chatRewound, taskUpdated, approvalUpdated, questionUpdated, watchUpdated, artifactUpdated, settingsUpdated,
         status, commandsUpdated,
     ] + allies + sessions + pals + workbench + [filesChanged, pendingUpdated, backlogUpdated, harnessUpdated, usageUpdated]
 }
@@ -326,34 +325,17 @@ public struct SyncResult: Codable, Sendable {
     public var artifacts: [Artifact]?
     public var settings: HostSettings?
     public var status: HostStatus?
-    /// The reply the host is writing right now, if any (hosts since
-    /// 7d64847): its whole text so far. It replaces what the client holds
-    /// for that id; the `chat.delta` events after it append to it.
-    public var streaming: Streaming?
     /// Messages gone back before (回到这里重来) since `sinceSeq`: the client
     /// drops them (it may have missed `chat.rewound`).
     public var rewound: [String]?
 
-    /// `{id, text}` of a reply still being written.
-    public struct Streaming: Codable, Sendable, Equatable {
-        public var id: String
-        public var text: String
-        public init(id: String, text: String) { self.id = id; self.text = text }
-        public init(from decoder: Decoder) throws {
-            let l = try Lenient(decoder)
-            id = l.string("id", or: "")
-            text = l.string("text", or: "")
-        }
-    }
-
     public init(seq: Int64, messages: [ChatMessage], tasks: [AllyTask]? = nil, approvals: [Approval]? = nil,
                 questions: [Question]? = nil,
                 watches: [Watch]? = nil, artifacts: [Artifact]? = nil, settings: HostSettings? = nil,
-                status: HostStatus? = nil, streaming: Streaming? = nil, rewound: [String]? = nil) {
+                status: HostStatus? = nil, rewound: [String]? = nil) {
         self.seq = seq; self.messages = messages; self.tasks = tasks; self.approvals = approvals
         self.questions = questions
         self.watches = watches; self.artifacts = artifacts; self.settings = settings; self.status = status
-        self.streaming = streaming
         self.rewound = rewound
     }
 
@@ -369,8 +351,6 @@ public struct SyncResult: Codable, Sendable {
         artifacts = l.expect("artifacts", l.array(Artifact.self, "artifacts"))
         settings = l.expect("settings", l.decode(HostSettings.self, "settings"))
         status = l.expect("status", l.decode(HostStatus.self, "status"))
-        // Absent on older hosts and whenever nothing is being written.
-        streaming = l.decode(Streaming.self, "streaming").flatMap { $0.id.isEmpty ? nil : $0 }
         rewound = l.array(String.self, "rewound")
     }
 
@@ -771,20 +751,6 @@ public struct AuditTailParams: Codable, Sendable {
 public struct AuditResult: Decodable, Sendable {
     public var entries: [JSONValue]
     public init(from decoder: Decoder) throws { entries = try Lenient(decoder).decode([JSONValue].self, "entries", or: []) }
-}
-
-/// `chat.delta` payload. `pal`: the Pal whose reply it is (nil: the assistant's).
-public struct ChatDelta: Codable, Sendable {
-    public var id: String
-    public var text: String
-    public var pal: String?
-    public init(id: String, text: String, pal: String? = nil) { self.id = id; self.text = text; self.pal = pal }
-    public init(from decoder: Decoder) throws {
-        let l = try Lenient(decoder)
-        id = l.string("id", or: "")
-        text = l.string("text", or: "")
-        pal = l.string("pal")
-    }
 }
 
 /// `watch.updated` payload: `{watch}` or `{removed:id}`.

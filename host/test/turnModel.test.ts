@@ -61,7 +61,6 @@ describe("the assistant's turns", () => {
     const t = setup({
       script: async (text, ctx) => {
         if (text === "慢慢来") await gate;
-        ctx.emit({ type: "text_delta", text: `回：${text}` });
         ctx.emit({ type: "assistant_text", text: `回：${text}`, parentToolUseId: null });
       },
     });
@@ -122,14 +121,11 @@ describe("the assistant's turns", () => {
     expect(t.hub.conversation.quiet).toBe(true);
   });
 
-  test("a reply in several text blocks: each block is its own message under its own host-made id, each streamed under that id", async () => {
+  test("a reply in several text blocks: each block is its own message under its own host-made id", async () => {
     const t = setup({
       script: async (_text, ctx) => {
-        ctx.emit({ type: "text_delta", text: "第一", messageId: "msg_api_1" });
-        ctx.emit({ type: "text_delta", text: "块", messageId: "msg_api_1" });
         ctx.emit({ type: "assistant_text", text: "第一块", parentToolUseId: null, messageId: "msg_api_1" });
         await ctx.useTool("Read", { file_path: "/x" });
-        ctx.emit({ type: "text_delta", text: "第二块", messageId: "msg_api_2" });
         ctx.emit({ type: "assistant_text", text: "第二块", parentToolUseId: null, messageId: "msg_api_2" });
         ctx.emit({ type: "assistant_text", text: "第三块", parentToolUseId: null, messageId: "msg_api_2" });
       },
@@ -140,13 +136,6 @@ describe("the assistant's turns", () => {
     expect(r.map((m) => m.text)).toEqual(["第一块", "第二块", "第三块"]);
     for (const m of r) expect(m.id).toMatch(/^m_/);
     expect(new Set(r.map((m) => m.id)).size).toBe(3);
-    const deltas = t.mainEvents("chat.delta");
-    expect(deltas.map((d) => [d.text, d.id === r[0]!.id ? 0 : d.id === r[1]!.id ? 1 : -1])).toEqual([
-      ["第一", 0],
-      ["块", 0],
-      ["第二块", 1],
-    ]);
-    expect(t.hub.conversation.streamingReply()).toBeNull();
   });
 
   test("a turn the harness starts on its own: a subagent's output opens it too; shown as background work; it's proactive and closes at its result", async () => {
@@ -159,8 +148,6 @@ describe("the assistant's turns", () => {
     expect(t.hub.status().activity).toBe(t.hub.conversation.activity);
     const bg = t.hub.conversation.activity;
     expect(bg).toBeTruthy();
-    s.opts.onEvent({ type: "text_delta", text: "不流" });
-    expect(t.mainEvents("chat.delta").some((d) => d.text === "不流")).toBe(false); // a proactive turn isn't streamed
     s.opts.onEvent({ type: "assistant_text", text: "后台办完了", parentToolUseId: null });
     s.opts.onEvent(result(s.sessionId));
     const m = t.hub.chat.recent(1)[0]!;
@@ -168,21 +155,18 @@ describe("the assistant's turns", () => {
     expect(t.hub.status().busy).toBe(false);
   });
 
-  test("stop mid-reply: what was streamed is kept under its id, the turn ends at once, owner words still in flight are dropped", async () => {
+  test("stop mid-reply: nothing half-written is shown, the turn ends at once, owner words still in flight are dropped", async () => {
     const t = setup({
       script: async (text, ctx) => {
         if (text !== "长篇") return void ctx.emit({ type: "assistant_text", text: `回：${text}`, parentToolUseId: null });
-        ctx.emit({ type: "text_delta", text: "写到一半" });
         await ctx.interrupted;
       },
     });
     t.hub.userMessage("长篇", "app");
     await tick(5);
-    const id = t.mainEvents("chat.delta")[0]!.id;
     t.hub.userMessage("/stop", "app");
     expect(t.hub.status().busy).toBe(false);
-    const cut = t.hub.chat.since(0).find((m) => m.id === id)!;
-    expect(cut).toMatchObject({ role: "assistant", text: "写到一半", channel: "app" });
+    expect(t.hub.chat.since(0).some((m) => m.role === "assistant")).toBe(false);
     expect(t.hub.conversation.quiet).toBe(true);
     t.hub.userMessage("在吗", "app");
     await t.hub.idle();
@@ -267,7 +251,6 @@ describe("an agent's turns", () => {
       palScript: async (text, ctx) => {
         if (text === "慢慢来") await gate;
         const id = `msg_t${++n}`;
-        ctx.emit({ type: "text_delta", text: `回：${text}`, messageId: id });
         ctx.emit({ type: "assistant_text", text: `回：${text}`, parentToolUseId: null, messageId: id });
       },
     });
@@ -302,14 +285,11 @@ describe("an agent's turns", () => {
     await t.hub.pals.stopAndWait();
   });
 
-  test("a reply in several text blocks of one API message is one message: the blocks joined by a blank line, streamed so too; another API message is another", async () => {
+  test("a reply in several text blocks of one API message is one message: the blocks joined by a blank line; another API message is another", async () => {
     const t = setup({
       palScript: async (_text, ctx) => {
-        ctx.emit({ type: "text_delta", text: "第一块", messageId: "msg_j1" });
         ctx.emit({ type: "assistant_text", text: "第一块", parentToolUseId: null, messageId: "msg_j1" });
-        ctx.emit({ type: "text_delta", text: "第二块", messageId: "msg_j1" });
         ctx.emit({ type: "assistant_text", text: "第二块", parentToolUseId: null, messageId: "msg_j1" });
-        ctx.emit({ type: "text_delta", text: "另一条", messageId: "msg_j2" });
         ctx.emit({ type: "assistant_text", text: "另一条", parentToolUseId: null, messageId: "msg_j2" });
       },
     });
@@ -322,19 +302,12 @@ describe("an agent's turns", () => {
       ["msg_j1", "第一块\n\n第二块"],
       ["msg_j2", "另一条"],
     ]);
-    expect(t.palEvents("chat.delta", pal.id).map((d) => [d.id, d.text])).toEqual([
-      ["msg_j1", "第一块"],
-      ["msg_j1", "\n\n"],
-      ["msg_j1", "第二块"],
-      ["msg_j2", "另一条"],
-    ]);
     await t.hub.pals.stopAndWait();
   });
 
-  test("a reply without an API id gets one made by the host, streamed and final under it", async () => {
+  test("a reply without an API id gets one made by the host", async () => {
     const t = setup({
       palScript: async (_text, ctx) => {
-        ctx.emit({ type: "text_delta", text: "无号" });
         ctx.emit({ type: "assistant_text", text: "无号", parentToolUseId: null });
       },
     });
@@ -342,10 +315,8 @@ describe("an agent's turns", () => {
     await t.call("pals.send", { id: pal.id, text: "说" });
     await waitFor(() => t.statusOf(pal.id) === "idle");
     const out = t.palEvents("chat.message", pal.id).filter((m) => m.role === "assistant");
-    const d = t.palEvents("chat.delta", pal.id);
     expect(out).toHaveLength(1);
     expect(out[0]!.id).toMatch(/^m_/);
-    expect(d.map((x) => x.id)).toEqual([out[0]!.id]);
     await t.hub.pals.stopAndWait();
   });
 
@@ -367,7 +338,7 @@ describe("an agent's turns", () => {
     await t.hub.pals.stopAndWait();
   });
 
-  test("stop mid-reply: what was streamed is kept under its id; the late result of the stopped turn says nothing and doesn't make it busy; the next words work", async () => {
+  test("stop mid-reply: nothing half-written is shown; the late result of the stopped turn says nothing and doesn't make it busy; the next words work", async () => {
     let lateResult!: () => void;
     const t = setup({
       palScript: async (text, ctx) => {
@@ -375,17 +346,17 @@ describe("an agent's turns", () => {
           ctx.emit({ type: "assistant_text", text: `回：${text}`, parentToolUseId: null, messageId: `msg_${text}` });
           return;
         }
-        ctx.emit({ type: "text_delta", text: "写到一半", messageId: "msg_cut" });
         await new Promise<void>((r) => (lateResult = r));
         ctx.emit({ type: "tool_use", id: "late_tool", name: "Bash", input: {}, parentToolUseId: null });
       },
     });
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "长篇" });
-    await waitFor(() => t.palEvents("chat.delta", pal.id).length === 1);
+    await waitFor(() => t.statusOf(pal.id) === "busy");
+    await tick(5);
     expect(await t.call("pals.stop", { id: pal.id })).toEqual({ ok: true });
     expect(t.statusOf(pal.id)).toBe("idle");
-    expect(t.palEvents("chat.message", pal.id).find((m) => m.id === "msg_cut")).toMatchObject({ role: "assistant", text: "写到一半" });
+    expect(t.palEvents("chat.message", pal.id).some((m) => m.role === "assistant")).toBe(false);
     const notices = () => t.palEvents("chat.message", pal.id).filter((m) => m.kind === "notice").length;
     const n = notices();
     lateResult();

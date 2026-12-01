@@ -74,7 +74,6 @@ export const ACTIVITY = {
   get forYou() { return t("activity.forYou"); },
   get noting() { return t("activity.noting"); },
   get generic() { return t("activity.generic"); },
-  get reply() { return t("activity.reply"); },
   get ally() { return t("activity.ally"); },
   get thinking() { return t("activity.thinking"); },
 };

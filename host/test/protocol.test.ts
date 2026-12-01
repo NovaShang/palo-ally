@@ -38,7 +38,6 @@ const script: FakeScript = async (t, ctx) => {
     }, { ask: true });
     return;
   }
-  ctx.emit({ type: "text_delta", text: "你好" });
   ctx.emit({ type: "assistant_text", text: "你好，我在。", parentToolUseId: null });
 };
 
@@ -262,7 +261,7 @@ describe("host ↔ app protocol", () => {
     await run("sessions.hooks", { enabled: true });
     await hub.sessions.setHooks(false, "test");
     // Pals: the terminal session waits to be quit there; a background one is
-    // adopted (its words, its streamed reply, its card, its history); the
+    // adopted (its words, its reply, its card, its history); the
     // assistant opens one; one goes back to the terminal, one out of the list.
     driver.palScript = async (text, c) => {
       if (text === "起任务") c.emit({ type: "task_started", taskId: "t_9c1", description: "跑全部测试", background: true, taskType: "local_bash" });
@@ -271,7 +270,6 @@ describe("host ↔ app protocol", () => {
         return;
       }
       const id = `msg_0${text.length}`;
-      c.emit({ type: "text_delta", text: "好，", messageId: id });
       c.emit({ type: "assistant_text", text: "好，列表页这就做。", parentToolUseId: null, messageId: id });
     };
     expect((await call("pals.adopt", { sessionId: term.id })).waiting).toBe("exit-in-terminal");
@@ -541,7 +539,6 @@ describe("host ↔ app protocol", () => {
     );
     // the assistant's conversation gone back, and a Pal's
     sampleEvents["chat.rewound"] = [events.find((e) => e.event === "chat.rewound" && !e.data.pal)!.data, events.find((e) => e.event === "chat.rewound" && e.data.pal)!.data];
-    sampleEvents["chat.delta"] = [events.find((e) => e.event === "chat.delta" && !e.data.pal)!.data, events.find((e) => e.event === "chat.delta" && e.data.pal)!.data];
     // Cards: the assistant's own, a session's (with its source), a
     // session's that went back to the computer (with a note), and a Pal's.
     const approvals = events.filter((e) => e.event === "approval.updated").map((e) => e.data);

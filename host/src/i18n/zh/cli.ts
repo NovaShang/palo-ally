@@ -8,7 +8,6 @@ export const zhCli = {
   "cli.who.assistant": "助理",
   "cli.proactive": "（主动）",
   "cli.msgLine": "{who}{proactive}：{text}",
-  "cli.assistantPrefix": "助理：",
   "cli.connected": "已连上 {host}。直接打字说话；/tasks /approvals /y <id> /n <id> /stop /quit",
   "cli.needApprovalId": "请带上编号：paloally approve <编号>（paloally approvals 可以看到编号）",
   "cli.noTasks": "还没有任务。",

@@ -74,7 +74,7 @@ describe("the assistant, stalled", () => {
     const a = t.hub.userMessage("卡住的活", "cli")!;
     await tick(5);
     const frozen = t.driver.last!;
-    frozen.opts.onEvent({ type: "text_delta", text: "写了一半" });
+    frozen.opts.onEvent({ type: "assistant_text", text: "写了一半", parentToolUseId: null });
     took(t, t.paths.home, t.sid, [a.uuid!]);
     expect(await t.stall("main").recover()).toEqual({ resent: 0, continued: true });
     expect(frozen.closed).toBe(true);
@@ -312,13 +312,13 @@ describe("an agent, stalled", () => {
     await t.hub.pals.stopAndWait();
   });
 
-  test("words it took, mid-reply: what was streamed is kept; it's told to go on, as the assistant's words", async () => {
+  test("words it took, mid-reply: what it wrote is kept; it's told to go on, as the assistant's words", async () => {
     const t = both({ palScript: script, spawn: true });
     const pal = await t.agent();
     await t.call("pals.send", { id: pal.id, text: "卡住的活" });
     const frozen = t.driver.pals.at(-1)!;
     await waitFor(() => t.statusOf(pal.id) === "busy");
-    frozen.opts.onEvent({ type: "text_delta", text: "写了一半", messageId: "msg_half" });
+    frozen.opts.onEvent({ type: "assistant_text", text: "写了一半", parentToolUseId: null, messageId: "msg_half" });
     took(t, t.project, pal.sessionId, frozen.sentUuids);
     expect(await t.stall(pal.id).recover()).toEqual({ resent: 0, continued: true });
     const now = t.driver.pals.at(-1)!;

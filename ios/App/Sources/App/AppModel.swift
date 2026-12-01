@@ -103,7 +103,7 @@ final class AppModel {
     private(set) var stores: [String: AppStore] = [:]
     private var demoHosts: [String: DemoHost] = [:]
     #if DEBUG
-    /// The demo's computer behind a store (`-demoActions` `tick:` / `stream:`).
+    /// The demo's computer behind a store (`-demoActions` `tick:` / `reply:`).
     func demoHost(_ id: String) -> DemoHost? { demoHosts[id] }
     #endif
     /// The computer used last (the one in the window in front): a new
@@ -506,16 +506,10 @@ final class AppModel {
         #endif
         s.onSynced = { [weak self] seq in self?.didSync(id, seq: seq) }
         s.onSettings = { [weak self] settings in self?.syncTheme(id, settings) }
-        s.whenCommitted = { CommitWatch.shared.afterCommit($0) }
-        s.revealClock = DisplayLinkRevealClock()
-        s.finishingReply = { apply in ChatMotion.with(ChatMotion.follow, apply) }
         // 回到这里重来: the messages that leave fade out.
         s.animateRewind = { apply in withAnimation(RewindPanel.leaving, apply) }
-        // Each Pal's conversation streams and reveals the same way.
+        // Each Pal's conversation the same way.
         s.preparePalStore = { pal in
-            pal.whenCommitted = { CommitWatch.shared.afterCommit($0) }
-            pal.revealClock = DisplayLinkRevealClock()
-            pal.finishingReply = { apply in ChatMotion.with(ChatMotion.follow, apply) }
             pal.animateRewind = { apply in withAnimation(RewindPanel.leaving, apply) }
         }
         // A terminal session quit there is a Pal now: its page opens in a

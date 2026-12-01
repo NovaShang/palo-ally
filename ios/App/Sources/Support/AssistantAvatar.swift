@@ -230,13 +230,13 @@ final class AvatarEngine {
 /// What every live avatar follows: the assistant's state (kept by
 /// OrbPresenceTracking, which already watches the conversation) and a short
 /// log of recent events, read by each avatar once per frame. Only `beat` is
-/// observed, so avatars speed up for an event without re-rendering per chunk.
+/// observed, so avatars speed up for an event without re-rendering on each.
 @MainActor
 @Observable
 final class AvatarSignals {
     static let shared = AvatarSignals()
 
-    /// Offline / approval / thinking / streaming / background / quiet;
+    /// Offline / approval / thinking / background / quiet;
     /// typing and speaking come from OrbInput.
     @ObservationIgnored var inputs = TwoDropsState.Inputs() {
         didSet { updateTempo() }
@@ -257,7 +257,7 @@ final class AvatarSignals {
         if let forced = Self.forcedMode { i = forced }
         #endif
         let t: AvatarTempo = i.speaking ? .fast
-            : (i.thinking || i.streaming || i.approval || i.typing) ? .lively
+            : (i.thinking || i.approval || i.typing) ? .lively
             : .calm   // idle, background, quiet, offline: slow drift or still
         if t != tempo { tempo = t }
     }
@@ -265,8 +265,7 @@ final class AvatarSignals {
     /// The last few events, oldest first.
     @ObservationIgnored private(set) var events: [(seq: Int, event: TwoDropsState.Event)] = []
     @ObservationIgnored private(set) var lastEventAt = -Double.infinity
-    /// The one observed value: bumps on each event worth the full frame rate
-    /// (not on every streamed chunk).
+    /// The one observed value: bumps on each event.
     private(set) var beat = 0
 
     func emit(_ event: TwoDropsState.Event) {
@@ -277,14 +276,13 @@ final class AvatarSignals {
         seq += 1
         events.append((seq, event))
         if events.count > 16 { events.removeFirst(events.count - 16) }
-        if case .chunk = event { return }
         lastEventAt = Date.timeIntervalSinceReferenceDate
         beat &+= 1
     }
 
     #if DEBUG
-    /// `-avatarMode thinking` (idle, typing, speaking, thinking, streaming,
-    /// background, approval, quiet, offline) holds one state for screenshots.
+    /// `-avatarMode thinking` (idle, typing, speaking, thinking, background,
+    /// approval, quiet, offline) holds one state for screenshots.
     static let forcedMode: TwoDropsState.Inputs? = {
         guard let name = UserDefaults.standard.string(forKey: "avatarMode") else { return nil }
         var i = TwoDropsState.Inputs()
@@ -292,7 +290,6 @@ final class AvatarSignals {
         case "typing": i.typing = true
         case "speaking": i.speaking = true; i.voiceLevel = 0.5
         case "thinking": i.thinking = true; i.busyness = 0.6
-        case "streaming": i.streaming = true
         case "background": i.background = true
         case "approval": i.approval = true
         case "quiet": i.quiet = true

@@ -1,6 +1,5 @@
 // The parts the assistant's runtime and an agent's share (batch 7, step 11).
 import { describe, expect, test } from "bun:test";
-import { StreamAssembler } from "../src/agent/streamAssembler.ts";
 import { TurnLedger } from "../src/agent/turnLedger.ts";
 import { RecordTasks } from "../src/agent/taskProjection.ts";
 import { TranscriptSink } from "../src/agent/outputSink.ts";
@@ -24,22 +23,6 @@ describe("TurnLedger", () => {
     expect(s.untaken.map(([u]) => u)).toEqual(["e"]);
     l.clear();
     expect(l.size).toBe(0);
-  });
-});
-
-describe("StreamAssembler", () => {
-  test("the reply so far for a reconnect; taking it closes it with what it had", () => {
-    const s = new StreamAssembler();
-    expect(s.current()).toBeNull();
-    expect(s.take()).toBeNull();
-    s.open("m1");
-    expect(s.current()).toBeNull(); // nothing written yet
-    s.append("你");
-    s.append("好");
-    expect(s.current()).toEqual({ id: "m1", text: "你好" });
-    expect(s.take()).toEqual({ id: "m1", text: "你好" });
-    expect(s.id).toBeNull();
-    expect(s.current()).toBeNull();
   });
 });
 
@@ -68,10 +51,8 @@ describe("OutputSink", () => {
   test("the assistant's goes into its chat log; an agent's goes out as events with its id", () => {
     const events: { event: string; data: any }[] = [];
     const sink = new TranscriptSink("pal_1", { emit: (event, data) => events.push({ event, data }), now: () => 5 });
-    sink.delta("m1", "你");
     const m = sink.message({ id: "m1", role: "assistant", kind: "text", text: "你好" });
     expect(m).toEqual({ seq: 5, ts: 5, channel: "app", id: "m1", role: "assistant", kind: "text", text: "你好", pal: "pal_1" });
-    expect(events.map((e) => e.event)).toEqual(["chat.delta", "chat.message"]);
-    expect(events[0]!.data).toEqual({ id: "m1", text: "你", pal: "pal_1" });
+    expect(events.map((e) => e.event)).toEqual(["chat.message"]);
   });
 });

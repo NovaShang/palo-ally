@@ -203,7 +203,7 @@ private struct AnchorLab: View {
                 ForEach(0..<24, id: \.self) { LabRow(i: $0) }
                 Marker(color: Color(red: 0, green: 0, blue: 1))
                 if markdown {
-                    ReplyMarkdown(source: growing, streaming: true)
+                    ReplyMarkdown(source: growing)
                 } else {
                     Text(growing).frame(maxWidth: .infinity, alignment: .leading)
                 }

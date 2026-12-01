@@ -7,7 +7,6 @@ import SwiftUI
 /// Sized for chat bubbles; tables and code scroll sideways instead of wrapping.
 struct MarkdownText: View {
     let source: String
-    var streaming: Bool = false
     var compact: Bool = true
 
     var body: some View {
@@ -16,7 +15,7 @@ struct MarkdownText: View {
         #endif
         // Bare addresses end where address characters end (not at the next space).
         let marked = BareLinks.marking(in: source)
-        Markdown(streaming ? marked + " ▍" : marked)
+        Markdown(marked)
             .markdownTheme(compact ? .paloAlly : .paloAllyDocument)
             .markdownCodeSyntaxHighlighter(.plainText)
             .textSelection(.enabled)
@@ -220,7 +219,7 @@ enum MarkdownBlock: Equatable {
         ```
         let x = 1
         ```
-        """, streaming: true)
+        """)
         .padding()
     }
 }

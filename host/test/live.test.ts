@@ -30,7 +30,7 @@ d(`live harness (${MODEL})`, () => {
   if (process.env.PALOALLY_LIVE_TRACE === "1") {
     const orig = hub.onHarnessEvent.bind(hub);
     hub.onHarnessEvent = (e) => {
-      if (e.type !== "text_delta") console.log(`[trace] ${JSON.stringify(e).slice(0, 300)}`);
+      console.log(`[trace] ${JSON.stringify(e).slice(0, 300)}`);
       orig(e);
     };
   }
@@ -62,12 +62,12 @@ d(`live harness (${MODEL})`, () => {
   });
 
   test(
-    "chat: streams and answers, session id persisted",
+    "chat: answers, session id persisted",
     async () => {
       const msgs = await ask("你好！用一句话介绍你自己。");
       const text = assistantText(msgs);
       expect(text.length).toBeGreaterThan(2);
-      expect(events.some((e) => e.event === "chat.delta")).toBe(true);
+      expect(events.some((e) => e.event === "chat.delta")).toBe(false);
       expect(hub.status().sessionId).toBeTruthy();
       expect(hub.status().model).toContain("sonnet");
     },

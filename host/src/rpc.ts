@@ -45,7 +45,7 @@ export const RPC_METHODS = [
 ] as const;
 
 export const RPC_EVENTS = [
-  "chat.message", "chat.delta", "chat.rewound", "task.updated", "approval.updated", "question.updated", "watch.updated",
+  "chat.message", "chat.rewound", "task.updated", "approval.updated", "question.updated", "watch.updated",
   "artifact.updated", "settings.updated", "status", "commands.updated",
   "ally.updated", "ally.entry", "sessions.updated", "pals.updated",
   "workspaces.updated", "workbench.updated", "files.changed", "pending.updated", "backlog.updated", "harness.updated", "usage.updated",
@@ -87,9 +87,6 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
         workspaces: hub.workbench.list(),
         sessionOrder: hub.workbench.sessionOrder(),
         workbenchTabs: hub.workbench.allTabs(),
-        // Mid-reply: the whole text so far, which replaces what the client
-        // has for that id; later chat.delta events append to it.
-        streaming: hub.conversation.streamingReply() ?? undefined,
         // Gone back before (回到这里重来) since then: the client drops these.
         ...(since !== undefined && hub.chat.rewoundSince(since).length ? { rewound: hub.chat.rewoundSince(since) } : {}),
       };

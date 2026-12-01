@@ -22,7 +22,6 @@ struct ModelDecodingTests {
         #expect(m.proactive == true)
         #expect(m.taskId == "t1")
         #expect(m.approvalId == "a1")
-        #expect(m.isStreaming == false)
         #expect(m.delivery == .sent)
     }
 

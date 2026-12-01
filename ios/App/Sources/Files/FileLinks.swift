@@ -220,8 +220,7 @@ extension MarkdownTextView {
     /// (`FileLinks.apply`). Runs after every render, and again once the
     /// computer has answered about paths it hadn't seen.
     func applyFileLinks() {
-        // Nothing while a reply is being written: links work once it's finished.
-        guard let ctx = fileLinks, !isWriting else { return }
+        guard let ctx = fileLinks else { return }
         FileLinks.apply(ctx, to: textStorage) { [weak self] in self?.applyFileLinks() }
     }
 }

@@ -72,7 +72,7 @@ struct RewindTests {
         #expect(await until { store.messages.map(\.id) == kept })
         // The next message goes on from there (the gap the rewind's seq left is caught up).
         store.send("改过的话")
-        #expect(await until { store.messages.last?.role == .assistant && store.messages.last?.isStreaming == false })
+        #expect(await until { store.messages.last?.role == .assistant })
         #expect(store.messages.filter { $0.text == "改过的话" }.count == 1)
     }
 

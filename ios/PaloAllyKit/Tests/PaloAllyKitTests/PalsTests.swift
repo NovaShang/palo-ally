@@ -66,15 +66,11 @@ struct PalsDecodingTests {
         if case .refetch = PalsUpdate(json: ["what": 1]) {} else { Issue.record("refetch") }
     }
 
-    @Test func messagesDeltasAndCardsCarryTheirPal() throws {
+    @Test func messagesAndCardsCarryTheirPal() throws {
         let (m, issues) = try decode(ChatMessage.self, """
         {"seq":3,"id":"m3","role":"user","kind":"text","text":"设计稿在这","channel":"system","ts":1,"pal":"p1","from":"Palo"}
         """)
         #expect(issues.isEmpty && m.pal == "p1" && m.from == "Palo")
-        let (d, dIssues) = try decode(ChatDelta.self, #"{"id":"r1","text":"好","pal":"p1"}"#)
-        #expect(dIssues.isEmpty && d.pal == "p1")
-        let (own, _) = try decode(ChatDelta.self, #"{"id":"r1","text":"好"}"#)
-        #expect(own.pal == nil)
         let (src, sIssues) = try decode(CardSource.self, #"{"kind":"pal","id":"p1","name":"网站帮手"}"#)
         #expect(sIssues.isEmpty && src.isPal && !src.isSession)
     }
@@ -205,7 +201,7 @@ struct PalsStoreTests {
         notes.send("  把上周的也归一下  ")
         #expect(notes.messages.last?.role == .user && notes.messages.last?.delivery == .sending)
         #expect(notes.awaitingReply)
-        #expect(await until { notes.messages.last?.role == .assistant && notes.messages.last?.isStreaming == false })
+        #expect(await until { notes.messages.last?.role == .assistant })
         let params = try #require(await host.lastParams["pals.send"])
         #expect(params["id"] == "pal-notes" && params["text"] == "把上周的也归一下" && params["clientMsgId"]?.stringValue != nil)
         // One copy of the owner's words, then the answer.
@@ -358,12 +354,9 @@ struct PalsStoreTests {
         busy.status = .busy
         store.apply(event: RPCEventName.palsUpdated, data: ["pal": try JSONValue.from(busy)])
         #expect(notes.status?.busy == true && notes.isBusy)
-        // A reply being written ends with its turn.
-        store.apply(event: RPCEventName.chatDelta, data: ["id": "r9", "text": "写到一半", "pal": "pal-notes"])
-        #expect(notes.messages.last?.isStreaming == true)
+        // Its turn ends with the list saying so.
         busy.status = .idle
         store.apply(event: RPCEventName.palsUpdated, data: ["pals": try JSONValue.from(store.pals.map { $0.id == "pal-notes" ? busy : $0 })])
-        #expect(notes.messages.last?.isStreaming == false && notes.messages.last?.text == "写到一半")
         #expect(!notes.isBusy)
         // Removed from the list.
         store.apply(event: RPCEventName.palsUpdated, data: ["removed": "pal-notes"])

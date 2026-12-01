@@ -558,11 +558,11 @@ private struct LayoutStressTest: ViewModifier {
                         if parts.count > 1, let id = w.activeHostID, let host = model.app.demoHost(id) {
                             await host.perfTick(parts[1], state: parts.count > 2 ? parts[2] : nil)
                         }
-                    // `stream:pal-blog`: a reply streams into that session.
-                    case _ where a.hasPrefix("stream:"):
+                    // `reply:pal-blog`: a reply comes into that session.
+                    case _ where a.hasPrefix("reply:"):
                         if let id = w.activeHostID, let host = model.app.demoHost(id) {
-                            let pal = String(a.dropFirst(7))
-                            Task { await host.perfStream(pal) }
+                            let pal = String(a.dropFirst(6))
+                            Task { await host.perfReply(pal) }
                         }
                     // `tab:2`: the right pane's tab at that index shown (its chip clicked).
                     case _ where a.hasPrefix("tab:"):
