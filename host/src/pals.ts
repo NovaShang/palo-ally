@@ -11,7 +11,7 @@ import type { RawSessionMessage } from "./harness/claude/transcript.ts";
 import type { RegistryEntry } from "./harness/claude/registry.ts";
 import type { ChatLog } from "./chat.ts";
 import type { Paths, Settings } from "./config.ts";
-import type { DeliveryToolHandlers, HarnessDriver, LimitHit, ModelOption } from "./harness/types.ts";
+import { PAL_ENGINES, type DeliveryToolHandlers, type HarnessDriver, type LimitHit, type ModelOption, type PalEngine } from "./harness/types.ts";
 import type { MediaStore } from "./media.ts";
 import type { ArtifactLibrary } from "./artifacts.ts";
 import { makeDeliveryTools } from "./shellTools.ts";
@@ -132,6 +132,12 @@ const ENDED_MAX = 200;
 const FOLD_CHECK_MS = 60 * 60_000;
 // A proposal card nobody answered is no longer on offer after a day (the
 // orange 「等你点头」 must not stay forever); looked at this often.
+// The engine pal_propose names for an agent's harness; Claude Code's (or none): none.
+function engineOf(harness: string | undefined): string | undefined {
+  if (!harness || harness === PAL_ENGINES.claude) return undefined;
+  return (Object.keys(PAL_ENGINES) as PalEngine[]).find((e) => PAL_ENGINES[e] === harness) ?? harness;
+}
+
 export const PROPOSAL_TTL_MS = 24 * 60 * 60_000;
 const PROPOSAL_CHECK_MS = 10 * 60_000;
 // The proposal records kept (the newest); a card dropped from them expires.
@@ -2094,8 +2100,18 @@ export class Pals {
     if (p.name.trim().toLowerCase() === this.paloName().toLowerCase()) throw new Error(t("pals.nameIsAssistant", { name: p.name }));
   }
 
+  /** The engines pal_propose can name here: claude, then those whose harness is installed. */
+  engines(): PalEngine[] {
+    return (Object.keys(PAL_ENGINES) as PalEngine[]).filter((e) => e === "claude" || !!this.d.otherHarness?.(PAL_ENGINES[e]));
+  }
+
+  // A harness id as the app and the agent record name it: Claude Code's is none.
+  private otherHarnessId(id: string | undefined): string | undefined {
+    return id && id !== this.d.harness.id && id !== PAL_ENGINES.claude ? id : undefined;
+  }
+
   /** pal_propose: a card in the conversation; the Pal starts on the owner's 开吧. */
-  propose(a: { name: string; dir: string; duty: string }): string {
+  propose(a: { name: string; dir: string; duty: string; engine?: string }): string {
     const dir = String(a.dir ?? "").trim();
     if (!dir) return t("pals.noDir");
     let cwd = resolve(expandHome(dir));
@@ -2105,6 +2121,11 @@ export class Pals {
       /* checked below */
     }
     const p = { name: String(a.name ?? "").trim(), cwd, duty: String(a.duty ?? "").trim() };
+    // Its engine: one not installed here (or not known) falls back to Claude, and the result says so.
+    const engine = String(a.engine ?? "").trim().toLowerCase();
+    const wanted = engine && engine !== "claude" ? (PAL_ENGINES as Record<string, string>)[engine] : undefined;
+    const harness = wanted && this.d.otherHarness?.(wanted) ? wanted : undefined;
+    const fellBack = !!engine && engine !== "claude" && !harness;
     try {
       this.checkProposal(p);
     } catch (e) {
@@ -2115,13 +2136,14 @@ export class Pals {
     // A new card for the same name replaces one still waiting.
     const key = p.name.toLowerCase();
     for (const old of this.data.proposals) if (old.status === "pending" && old.name.trim().toLowerCase() === key) this.settleProposal(old.id, { status: "expired" });
-    const proposal: HelperProposal = { id: newId("hp_"), ...p, status: "pending" };
+    const proposal: HelperProposal = { id: newId("hp_"), ...p, ...(harness ? { harness } : {}), status: "pending" };
     const where = tildePath(p.cwd);
     const msg = this.d.chat.add({ role: "assistant", kind: "helper", text: t("pals.proposalText", { name: p.name, where }), channel: "system", proposal });
     this.data.proposals = this.keep(this.data.proposals, { ...proposal, createdAt: this.now(), messageId: msg.id }, (id) => this.settleProposal(id, { status: "expired" }));
     this.save();
-    this.d.audit.log("pal.proposed", { id: proposal.id, name: p.name, cwd: p.cwd });
-    return t("pals.proposalShown", { id: proposal.id });
+    this.d.audit.log("pal.proposed", { id: proposal.id, name: p.name, cwd: p.cwd, ...(harness ? { harness } : {}) });
+    const shown = t("pals.proposalShown", { id: proposal.id });
+    return fellBack ? `${t("pals.engineMissing", { engine })} ${shown}` : shown;
   }
 
   private settleProposal(id: string, patch: Partial<HelperProposal>): void {
@@ -2194,7 +2216,7 @@ export class Pals {
   }
 
   /** helper.decide: 开吧 opens the Pal (and returns it), 不用 drops the proposal. A pal_adopt card: 接管 / 不用. */
-  async decide(proposalId: string, action: string, by: string): Promise<{ pal?: Pal }> {
+  async decide(proposalId: string, action: string, by: string, harness?: string): Promise<{ pal?: Pal }> {
     const card = this.data.adoptions.find((x) => x.id === proposalId);
     if (card) return this.decideAdopt(card, action, by);
     const p = this.data.proposals.find((x) => x.id === proposalId);
@@ -2213,10 +2235,13 @@ export class Pals {
     }
     if (action !== "create") throw new Error(t("pals.unknownAction"));
     let pal: PalSession;
+    let chosen: string | undefined;
     try {
       this.room();
       this.checkProposal(p);
-      pal = await this.create({ name: p.name, cwd: p.cwd, duty: p.duty });
+      // The owner's pick on the card, else what was proposed.
+      chosen = harness === undefined ? p.harness : this.otherHarnessId(harness);
+      pal = await this.create({ name: p.name, cwd: p.cwd, duty: p.duty, ...(chosen ? { harness: chosen } : {}) });
     } catch (e) {
       // Still on offer; the card says why it didn't start.
       const why = e instanceof Error ? e.message : String(e);
@@ -2224,15 +2249,18 @@ export class Pals {
       this.d.audit.log("pal.create_failed", { id: p.id, why, by });
       throw e;
     }
-    this.settleProposal(p.id, { status: "created", sessionId: pal.rec.sessionId, palId: pal.id, note: undefined });
-    this.d.audit.log("pal.created", { id: p.id, pal: pal.id, session: pal.rec.sessionId, name: pal.rec.name, by });
+    this.settleProposal(p.id, { status: "created", sessionId: pal.rec.sessionId, palId: pal.id, note: undefined, harness: chosen });
+    this.d.audit.log("pal.created", { id: p.id, pal: pal.id, session: pal.rec.sessionId, name: pal.rec.name, by, ...(chosen ? { harness: chosen } : {}) });
     return { pal: pal.toWire() };
   }
 
   // A new session in its folder, the assistant's handover as its first message.
-  private async create(o: { name: string; cwd: string; duty: string }): Promise<PalSession> {
+  private async create(o: { name: string; cwd: string; duty: string; harness?: string }): Promise<PalSession> {
     const now = this.now();
-    const model = this.d.palModel?.();
+    // Another harness': for good, at its default mode and model.
+    const other = o.harness ? this.d.otherHarness?.(o.harness) : undefined;
+    if (o.harness && !other) throw new Error(t("pals.noHarness"));
+    const model = other ? undefined : this.d.palModel?.();
     const rec: PalRecord = {
       id: newId("pal_"),
       sessionId: crypto.randomUUID(),
@@ -2241,7 +2269,8 @@ export class Pals {
       createdBy: "palo",
       createdAt: now,
       lastUsedAt: now,
-      permissionMode: this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode(),
+      permissionMode: other ? other.settings.defaultPermissionMode() : (this.d.palMode?.() ?? this.d.harness.settings.defaultPermissionMode()),
+      ...(other ? { harness: other.id } : {}),
       duty: o.duty,
       ...(model ? { model } : {}),
     };
@@ -2446,6 +2475,7 @@ export class Pals {
         ...(p.lastLine ? { lastLine: p.lastLine } : {}),
         ...(p.note ? { note: p.note } : {}),
         openedBy: p.createdBy === "palo" ? t("pals.openedByPalo") : t("pals.openedByOwner"),
+        ...(engineOf(p.harness) ? { engine: engineOf(p.harness) } : {}), // (Claude's say nothing)
       })),
       otherSessions: others.map((s) => ({ name: s.name, kind: s.kind === "terminal" ? t("pals.kindTerminal") : t("pals.kindBackground"), status: s.status, dir: s.cwd, ...(s.lastLine ? { lastLine: s.lastLine } : {}) })),
     });

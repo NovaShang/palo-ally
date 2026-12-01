@@ -100,6 +100,7 @@ export const enPals: Record<keyof typeof zhPals, string> = {
   "pals.noDir": "Not proposed: give it a project folder.",
   "pals.notProposed": "Not proposed: {why}",
   "pals.proposalText": "Start an agent \"{name}\" to look after {where}?",
+  "pals.engineMissing": "This computer doesn't have {engine}; this Pal would run on claude.",
   "pals.proposalShown": "The owner has been shown the card to start a session ({id}). It only starts when they tap Start, and it hasn't yet, so don't say it has.",
   "pals.proposalGone": "That proposal is gone.",
   "pals.unknownAction": "That action isn't recognized.",

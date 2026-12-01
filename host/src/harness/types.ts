@@ -132,6 +132,10 @@ export const BACKLOG_TOOLS = ["backlog_add", "backlog_list", "backlog_start", "b
 export const DELIVERY_TOOLS = ["SendUserFile", "Artifact", "copy_to_clipboard", "notify_user", "pals_list", "add_pending", "resolve_pending", ...BACKLOG_TOOLS] as const;
 export type DeliveryToolHandlers = Pick<ToolHandlers, (typeof DELIVERY_TOOLS)[number]>;
 
+// pal_propose's engines: the model families an agent can run on, by the harness that runs them.
+export const PAL_ENGINES = { claude: "claude-code", gemini: "antigravity", deepseek: "dsh" } as const;
+export type PalEngine = keyof typeof PAL_ENGINES;
+
 export interface ToolHandlers {
   report_task(args: { id: string; summary: string; status: string; title?: string; peer?: string }): Promise<string>;
   register_watch(args: {
@@ -163,7 +167,9 @@ export interface ToolHandlers {
   ally_send(args: { to: string; text: string; urgent?: boolean; slots?: { start: string; end: string }[]; replyTo?: string }): Promise<string>;
   // Pals and the computer's other Claude Code sessions (docs/pals-prd.md §6).
   pals_list(): Promise<string>;
-  pal_propose(args: { name: string; dir: string; duty: string }): Promise<string>;
+  pal_propose(args: { name: string; dir: string; duty: string; engine?: string }): Promise<string>;
+  // (Not a tool: the engines pal_propose may name here, claude first; computed when the assistant's tools are built.)
+  palEngines?: string[];
   // Words to a Pal, asleep or awake (§12): it's woken first if need be.
   pal_send(args: { name: string; text: string }): Promise<string>;
   // Conversations that ended on the computer, and taking one over (§10).

@@ -341,7 +341,8 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
     // The assistant's proposal cards: 开吧 opens a Pal (docs/pals-prd.md §6),
     // 接管 takes over a conversation that ended (§10).
     case "helper.decide":
-      return await hub.pals.decide(String(p.proposalId ?? ""), String(p.action ?? ""), ctx.channel);
+      // harness: the one the owner picked on the card (none: what was proposed).
+      return await hub.pals.decide(String(p.proposalId ?? ""), String(p.action ?? ""), ctx.channel, typeof p.harness === "string" && p.harness ? p.harness : undefined);
     // Pals: Claude Code sessions the host runs itself (docs/pals-prd.md §8).
     case "pals.list":
       return await hub.pals.listFresh();

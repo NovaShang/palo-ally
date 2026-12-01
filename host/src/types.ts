@@ -481,6 +481,7 @@ export interface HelperProposal {
   name: string;
   cwd: string;
   duty: string; // what it's for; becomes the Pal's first message
+  harness?: string; // the harness it runs on (proposed, then what the owner chose); absent: Claude Code
   status: HelperProposalStatus;
   sessionId?: string; // once created
   palId?: string; // once created: the Pal it became

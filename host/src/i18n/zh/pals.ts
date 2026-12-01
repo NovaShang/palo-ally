@@ -98,6 +98,7 @@ export const zhPals = {
   "pals.noDir": "没提：要给它一个项目目录",
   "pals.notProposed": "没提：{why}",
   "pals.proposalText": "开一个 agent「{name}」专门管 {where}？",
+  "pals.engineMissing": "这台电脑上没有 {engine}，这个 Pal 会用 claude。",
   "pals.proposalShown": "已经给主人看了开会话的卡片（{id}）。主人点「开吧」才会开，现在还没开，别说已经开了。",
   "pals.proposalGone": "这个提议已经没有了",
   "pals.unknownAction": "看不懂这个操作",

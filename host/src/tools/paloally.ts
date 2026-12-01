@@ -27,6 +27,16 @@ export function sessionToolSpecs(send: (text: string) => Promise<string>, delive
   ];
 }
 
+// pal_propose's engine: only the ones installed here (claude always); none to pick, no parameter.
+function engineParam(engines: unknown): { engine?: ReturnType<typeof engineSchema> } {
+  const list = Array.isArray(engines) ? engines.filter((e): e is string => typeof e === "string") : [];
+  return list.length < 2 ? {} : { engine: engineSchema(list) };
+}
+
+function engineSchema(list: string[]) {
+  return z.enum(list as [string, ...string[]]).optional().describe(`跑这个 Pal 的模型：${list.join(" / ")}，不填就是 claude`);
+}
+
 export function assistantToolSpecs(h: ToolHandlers): ToolSpec[] {
   const shared = deliveryTools(h);
   return [
@@ -118,8 +128,9 @@ export function assistantToolSpecs(h: ToolHandlers): ToolSpec[] {
           name: z.string().describe("Pal 的名字，主人一看就懂，如「网站」；也是你以后 pal_send 给它用的名字"),
           dir: z.string().describe("项目目录（绝对路径或 ~/ 开头）"),
           duty: z.string().describe("交接说明：Pal 的第一条消息。写完整——它看不到主对话：项目是什么、要做什么、做到什么程度、注意什么；需要你时用 palo_send 工具发给你"),
+          ...engineParam(h.palEngines),
         },
-        async (a) => h.pal_propose(a),
+        async (a) => h.pal_propose(a as Parameters<ToolHandlers["pal_propose"]>[0]),
       ),
       spec(
         "pals_recent",

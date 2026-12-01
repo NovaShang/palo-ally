@@ -122,6 +122,7 @@ export function makeShellTools(d: ShellToolDeps): ToolHandlers {
     // lists them here, and proposes a new one or taking over a conversation
     // that ended (either happens on the owner's tap).
     pal_propose: async (a) => d.pals?.propose(a) ?? t("tool.noPals"),
+    palEngines: d.pals?.engines() ?? ["claude"],
     pal_send: async (a) => (d.pals ? await d.pals.toolSend(a) : t("tool.noPals")),
     pals_recent: async (a) => (d.pals ? await d.pals.toolRecent(a) : "{}"),
     pal_adopt: async (a) => (d.pals ? await d.pals.proposeAdopt(a) : t("tool.noPals")),

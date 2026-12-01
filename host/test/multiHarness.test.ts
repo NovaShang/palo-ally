@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OwnHarness } from "../src/harness/own/base.ts";
@@ -7,6 +7,9 @@ import { OwnTranscripts } from "../src/harness/own/transcript.ts";
 import type { HarnessDriver } from "../src/harness/types.ts";
 import { FakeDriver } from "./fakeDriver.ts";
 import { makeHub, tick } from "./helpers.ts";
+import { handleRpc } from "../src/rpc.ts";
+import type { HelperProposal } from "../src/types.ts";
+import { assistantToolSpecs } from "../src/tools/paloally.ts";
 
 // A harness of the "own" kind (Antigravity, DeepSeek Harness) on the fake driver.
 class OtherHarness extends OwnHarness {
@@ -14,10 +17,11 @@ class OtherHarness extends OwnHarness {
     readonly driver: HarnessDriver,
     dir: string,
     private here = true,
+    id = "other",
   ) {
     super(
       {
-        id: "other",
+        id,
         name: "Other",
         models: [{ value: "m1", displayName: "M1", description: "", efforts: ["low", "high"] }],
         efforts: ["low", "high"],
@@ -67,6 +71,68 @@ describe("agents on another harness", () => {
     const pal = hub.pals.createSession({ cwd: dir }, "app");
     await tick(50);
     expect(pal.harness).toBeUndefined();
+    expect(driver.pals.length).toBe(1);
+    await hub.pals.stopAndWait();
+  });
+});
+
+describe("the assistant proposes an agent on an engine", () => {
+  const app = { clientId: "app_1", deviceId: "dev-test", channel: "app" as const, local: false };
+  const propose = (hub: ReturnType<typeof makeHub>["hub"]) => assistantToolSpecs(hub.toolHandlers()).find((s) => s.name === "pal_propose")!;
+
+  test("with Antigravity here: engine offers claude and gemini; the card says gemini, the owner's pick on 开吧 wins, and pals_list says which", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "palo-other-"));
+    const project = realpathSync(mkdtempSync(join(tmpdir(), "palo-proj-")));
+    const otherDriver = new FakeDriver();
+    const gemini = new OtherHarness(otherDriver, dir, true, "antigravity");
+    const { hub, driver } = makeHub({ pals: { otherHarness: (id) => (id === "antigravity" ? gemini : undefined) } });
+    const spec = propose(hub);
+    const engine = (spec.schema as any).engine;
+    expect(engine.safeParse("gemini").success).toBe(true);
+    expect(engine.safeParse("claude").success).toBe(true);
+    expect(engine.safeParse("deepseek").success).toBe(false);
+    expect(engine.description).toContain("claude / gemini");
+
+    // Proposed on Gemini, opened as proposed (an app that sends no harness).
+    expect(await spec.run({ name: "报销", dir: project, duty: "管报销", engine: "gemini" })).toContain("主人点「开吧」才会开");
+    const card = hub.chat.recent(1)[0]!;
+    expect(card.proposal).toMatchObject({ name: "报销", harness: "antigravity", status: "pending" });
+    const out = (await handleRpc(hub, { method: "helper.decide", params: { proposalId: card.proposal!.id, action: "create" } }, app)) as any;
+    expect(out.pal.harness).toBe("antigravity");
+    expect(otherDriver.pals.length).toBe(1);
+    expect(otherDriver.pals[0]!.opts.permissionMode).toBe("ask");
+    expect(driver.pals.length).toBe(0);
+    expect(hub.chat.get(card.id)!.proposal).toMatchObject({ status: "created", harness: "antigravity" });
+
+    // Proposed on Gemini, the owner picks Claude on the card.
+    await spec.run({ name: "网站", dir: project, duty: "做网站", engine: "gemini" });
+    const card2 = hub.chat.recent(1)[0]!;
+    const out2 = (await handleRpc(hub, { method: "helper.decide", params: { proposalId: card2.proposal!.id, action: "create", harness: "claude-code" } }, app)) as any;
+    expect(out2.pal.harness).toBeUndefined();
+    expect(driver.pals.length).toBe(1);
+    expect((hub.chat.get(card2.id)!.proposal as HelperProposal).harness).toBeUndefined();
+
+    const list = JSON.parse(await hub.toolHandlers().pals_list()).pals;
+    expect(list.find((p: any) => p.name === "报销").engine).toBe("gemini");
+    expect(list.find((p: any) => p.name === "网站").engine).toBeUndefined();
+    await hub.pals.stopAndWait();
+  });
+
+  test("with Claude Code alone: no engine to pick; one asked for anyway is said to be missing, and the agent is Claude", async () => {
+    const project = realpathSync(mkdtempSync(join(tmpdir(), "palo-proj-")));
+    const { hub, driver } = makeHub({ pals: { otherHarness: () => undefined } });
+    const spec = propose(hub);
+    expect(Object.keys(spec.schema)).not.toContain("engine");
+    const r = await spec.run({ name: "报销", dir: project, duty: "管报销", engine: "deepseek" });
+    expect(r).toContain("这台电脑上没有 deepseek");
+    expect(r).toContain("主人点「开吧」才会开");
+    const card = hub.chat.recent(1)[0]!;
+    expect((card.proposal as HelperProposal).harness).toBeUndefined();
+    // An app's pick of a harness that isn't here: refused, the card says why and stays on offer.
+    await expect(handleRpc(hub, { method: "helper.decide", params: { proposalId: card.proposal!.id, action: "create", harness: "dsh" } }, app)).rejects.toThrow();
+    expect(hub.chat.get(card.id)!.proposal).toMatchObject({ status: "pending", note: expect.any(String) });
+    const out = (await handleRpc(hub, { method: "helper.decide", params: { proposalId: card.proposal!.id, action: "create" } }, app)) as any;
+    expect(out.pal.harness).toBeUndefined();
     expect(driver.pals.length).toBe(1);
     await hub.pals.stopAndWait();
   });
