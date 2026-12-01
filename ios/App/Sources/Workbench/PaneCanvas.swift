@@ -5,7 +5,7 @@ import UIKit
 /// A split workspace's panes, laid out by UIKit (docs/workbench-design/split-final.html).
 ///
 /// Each pane is a `UIHostingController` of its own (`PaneRoot`), so a frame
-/// of one pane (its drop working, a keystroke, a reply streaming) updates
+/// of one pane (its drop working, a keystroke, a reply arriving) updates
 /// that pane's graph only, never the window's or the other panes'. This
 /// controller places them from the `LayoutTree`, with gutters between
 /// them, and does all the pointer work (a divider hovered or

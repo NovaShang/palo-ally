@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A conversation: the assistant's, or one Pal's (pals-prd §4), whichever
 /// the store in the environment holds (`AppStore.scope`). The same rows,
-/// streaming, paced reveal, following and composer for both; only the
+/// following and composer for both; only the
 /// assistant's has the orb in its title and 成果, and a Pal's page puts its
 /// own panels in place of the composer (`bottomPanel`).
 struct ChatView: View {
@@ -78,9 +78,6 @@ struct ChatView: View {
     var body: some View {
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("PageTop")
-        #endif
-        #if DEBUG
-        let _ = RenderTrace.note("ChatView")
         #endif
         ScrollView {
             ConversationRows(scroll: scroll, highlightedID: highlightedID)
@@ -436,9 +433,6 @@ private struct ConversationRows: View {
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("ConversationRows")
         #endif
-        #if DEBUG
-        let _ = RenderTrace.note("list")
-        #endif
         let messages = store.messages
         // What's laid out: a window of messages, every one measured exactly
         // (no lazy estimates), chosen by the scroll coordinator (design §3.4).
@@ -585,8 +579,8 @@ private struct ConversationRows: View {
     }
 
     /// Shown whenever the host is working (not just right after a send);
-    /// not under a reply that has just been finished while the status
-    /// still says it's being written (it lingered there a few frames).
+    /// not under a reply that has just come while the status still says
+    /// it's working (it lingered there a few frames).
     private var showsBusyIndicator: Bool {
         // A Pal stopped on a card: the card is the news, not a spinner.
         if let id = store.palID, store.singlePalStatus(id: id) == .waiting, !store.awaitingReply { return false }
@@ -631,25 +625,17 @@ private struct ConversationChanges: ViewModifier {
                 // sends is below).
                 if let last = store.messages.last, last.role == .user, last.seq == 0 { return }
                 scroll.grewBelow()
+                #if DEBUG
+                if store.messages.last?.role == .assistant { scroll.replyCame() }
+                #endif
             }
             // What this device just sent (its echo) always returns to the
-            // live end and starts a turn: also while a reply is still being
-            // written (which stays below it, so it isn't the last message).
+            // live end and starts a turn.
             .onChange(of: store.messages.last(where: { $0.role == .user && $0.seq == 0 })?.clientMsgId) { _, cid in
                 if let cid { scroll.sent(turnStart: cid) }
             }
-            // A reply growing: the coordinator listens to the reply itself
-            // (`messages` doesn't change while it's written, and nothing here
-            // re-evaluates per piece).
-            .onChange(of: store.latestStream?.id, initial: true) { scroll.follow(store.latestStream) }
+            // The last message changed (an agent's reply joined with its next block).
             .onChange(of: store.messages.last?.text.utf8.count) { scroll.grewBelow() }
-            #if DEBUG
-            // `-renderTrace YES`: what re-rendered while each reply was written.
-            .onChange(of: store.latestStream?.id) { old, new in
-                if let old { RenderTrace.report(while: old) }
-                if new != nil { RenderTrace.reset() }
-            }
-            #endif
             // What's laid out follows the messages (the window, design §3.4).
             .onChange(of: store.messages.count) { scroll.messagesChanged() }
     }

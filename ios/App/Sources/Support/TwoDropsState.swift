@@ -12,11 +12,11 @@ import simd
 /// (TwoDrops.metal). Plain Foundation + simd, no UI dependencies.
 public final class TwoDropsState {
     public enum Mode: Int, CaseIterable, Sendable {
-        case idle, quiet, background, thinking, streaming, typing, approval, speaking, offline
+        case idle, quiet, background, thinking, typing, approval, speaking, offline
     }
 
     /// What the app knows right now. Several can hold at once; `mode` picks by
-    /// priority: offline > speaking > approval > typing > streaming > thinking
+    /// priority: offline > speaking > approval > typing > thinking
     /// > background > quiet > idle (an error is an event and wins while it
     /// plays, unless offline).
     public struct Inputs: Sendable, Equatable {
@@ -24,7 +24,6 @@ public final class TwoDropsState {
         public var speaking = false
         public var approval = false
         public var typing = false
-        public var streaming = false
         public var thinking = false
         public var background = false
         public var quiet = false
@@ -36,7 +35,7 @@ public final class TwoDropsState {
     }
 
     public enum Event: Sendable {
-        case send, done, deliverable, approve, reject, error, reconnect, appOpen, keystroke, chunk
+        case send, done, deliverable, approve, reject, error, reconnect, appOpen, keystroke
         /// Colors are sRGB 0…1.
         case hostSwitch(primary: SIMD3<Float>, partner: SIMD3<Float>)
         case colorChange(primary: SIMD3<Float>, partner: SIMD3<Float>)
@@ -61,7 +60,6 @@ public final class TwoDropsState {
         if i.speaking { return .speaking }
         if i.approval { return .approval }
         if i.typing { return .typing }
-        if i.streaming { return .streaming }
         if i.thinking { return .thinking }
         if i.background { return .background }
         if i.quiet { return .quiet }
@@ -148,9 +146,6 @@ public final class TwoDropsState {
             set(.sep, 1.12 + 0.16 * b); set(.orbitMix, 1); set(.azVel, 1.2 + 1.8 * b); set(.k, 0.30)
             set(.wobA, 0.55 + 0.3 * b); set(.wobB, 0.5); set(.wobSpeed, 1.1 + 0.6 * b)
             set(.flow, 0.45); set(.flowSpeed, 1.2 + b); set(.zoom, 1.16); set(.el, 0)
-        case .streaming:
-            set(.sep, 0.92); set(.orbitMix, 1); set(.azVel, 0.6); set(.k, 0.34)
-            set(.wobA, 0.45); set(.wobB, 0.45); set(.flow, 0.3); set(.flowSpeed, 0.9); set(.zoom, 1.05)
         case .typing:
             set(.anchor, 1); anchorAz = .pi / 2
             set(.el, -0.6); set(.sep, 0.68); set(.azVel, 0); set(.comY, -0.08); set(.k, 0.24)
@@ -179,7 +174,7 @@ public final class TwoDropsState {
             // past its edge, the surface churning. Never the camera's zoom.
             set(.zoom, Self.idle[P.zoom.rawValue])
             switch m {
-            case .thinking, .streaming, .background:
+            case .thinking, .background:
                 set(.sep, 0.55 + 0.1 * b); set(.ratio, 0.38); set(.k, 0.3)
                 set(.wobA, 0.45); set(.wobSpeed, 1.2); set(.flow, 0.6); set(.flowSpeed, 1.6)
             case .approval:
@@ -217,7 +212,7 @@ public final class TwoDropsState {
     private var noiseT: Float = 0
     private let noise: SlowNoise
     private var knockClock: Float = 0
-    private var lastKeystroke: Float = -1, lastChunk: Float = -1
+    private var lastKeystroke: Float = -1
 
     // the latest geometry, kept for events that aim at it
     private var cA = SIMD3<Float>(0, 0, 0), cB = SIMD3<Float>(0.5, 0, 0), dir = SIMD3<Float>(1, 0, 0)
@@ -258,12 +253,6 @@ public final class TwoDropsState {
             let room = max(0, 1 - abs(x(.sqB)) / 0.3)
             kick(.sqB, -1.1 * room)
             kick(.el, 1.4 * room)
-            return
-        case .chunk:
-            guard time - lastChunk >= 0.12 else { return }
-            lastChunk = time
-            kick(.swellA, 0.45)
-            kick(.wobA, 0.5)
             return
         default:
             running.removeAll { same($0.event, event) }
@@ -374,7 +363,7 @@ public final class TwoDropsState {
             fill.r = 1.8 * easeInOut(min(a / 1.1, 1))
             if a >= 1.25 { primary = p; partner = q; fill.on = false }
             return a < 1.25
-        case .keystroke, .chunk:
+        case .keystroke:
             return false
         }
     }

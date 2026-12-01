@@ -10,9 +10,6 @@ struct MessageRow: View {
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("MessageRow")
         #endif
-        #if DEBUG
-        let _ = RenderTrace.note("row \(message.id)")
-        #endif
         if message.kind == .ally {
             // An Ally's words, or a message to one (its draft card).
             AllyMessageRow(message: message)
@@ -270,7 +267,7 @@ private struct AssistantMessage: View {
                 if let atts = message.attachments, !atts.isEmpty {
                     AttachmentStrip(attachments: atts)
                 }
-                if (!message.text.isEmpty || message.isStreaming) && !questionCardOnly && !adoptCardOnly && message.kind != .pending {
+                if !message.text.isEmpty && !questionCardOnly && !adoptCardOnly && message.kind != .pending {
                     // One system text view per answer: free selection across
                     // paragraphs, like Notes / Safari. Its menu (long press,
                     // right click on a Mac) has 「引用回复」 for a selection and,
@@ -310,9 +307,9 @@ private struct AssistantMessage: View {
 
     static let trailingRoom = AssistantMessageLayout.trailingRoom
 
-    /// 拷贝 / 回复 for the whole answer, in its text's menu; not while it's written.
+    /// 拷贝 / 回复 for the whole answer, in its text's menu.
     private var wholeReply: WholeReplyActions? {
-        guard !message.isStreaming, !message.text.isEmpty, message.kind == .text else { return nil }
+        guard !message.text.isEmpty, message.kind == .text else { return nil }
         let text = message.text
         let id = message.id
         return WholeReplyActions(copy: { Clipboard.copy(text) }, reply: { [store] in store.quote(message) },

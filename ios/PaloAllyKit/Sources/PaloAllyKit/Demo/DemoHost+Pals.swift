@@ -2,7 +2,7 @@ import Foundation
 
 /// Pals in the demo (pals-prd §8): two Pals with their conversations, one
 /// waiting on a card; a terminal session and a background one to adopt.
-/// A Pal answers what the owner types by streaming a reply, the way the
+/// A Pal answers what the owner types with a whole reply, the way the
 /// assistant does; 接管 on the background session takes a moment, on the
 /// terminal one it waits to be quit there (`-demoAdoptAfter <s>`, default 6;
 /// 0 never). Seven conversations that ended lately, in three folders, adopt
@@ -28,13 +28,7 @@ extension DemoHost {
             let limit = Int(p["limit"]?.doubleValue ?? 50)
             var upTo = log.endIndex
             if let before = p["before"]?.stringValue, let i = log.firstIndex(where: { $0.id == before }) { upTo = i }
-            var out: JSONValue = ["messages": try .from(Array(log[..<upTo].suffix(limit)))]
-            // The newest page has the reply being written (as the host's does).
-            if p["before"] == nil, let w = palWriting[id], case .object(var o) = out {
-                o["streaming"] = try .from(w)
-                out = .object(o)
-            }
-            return out
+            return ["messages": try .from(Array(log[..<upTo].suffix(limit)))]
         case RPCMethod.palsSend:
             let ref = p["id"]?.stringValue ?? ""
             let text = (p["text"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -88,7 +82,7 @@ extension DemoHost {
             await pause(0.6)
             heldTurns[id] = nil
             setPal(id) { $0.waiting = nil; $0.tasksRunning = 1; $0.activity = nil }
-            palTurns[id] = Task { await self.streamPal(id, "先看你这句：好，首页改回去。测试在后台接着跑，跑完告诉你。") }
+            palTurns[id] = Task { await self.palReply(id, "先看你这句：好，首页改回去。测试在后台接着跑，跑完告诉你。") }
             return ["ok": true]
         case RPCMethod.palsWake:
             let id = p["id"]?.stringValue ?? ""
@@ -126,7 +120,6 @@ extension DemoHost {
             await pause(files ? 1.2 : 0.6) // its process ends (the files go back), then it's forked
             palTurns[id]?.cancel()
             palTurns[id] = nil
-            palWriting[id] = nil
             // Its process ended: its open cards go (answered no), as the host's do.
             for j in approvals.indices where approvals[j].source?.id == id && approvals[j].status == .pending {
                 approvals[j].status = .denied
@@ -219,7 +212,6 @@ extension DemoHost {
             await pause(0.4)
             palTurns[id]?.cancel()
             palTurns[id] = nil
-            palWriting[id] = nil
             for j in approvals.indices where approvals[j].source?.id == id && approvals[j].status == .pending {
                 approvals[j].status = .denied
                 approvals[j].decidedAt = Date().epochMillis
@@ -606,12 +598,12 @@ extension DemoHost {
 
     // MARK: turns
 
-    /// The owner said something: it works on it, streams its answer, and is idle again.
+    /// The owner said something: it works on it, answers, and is idle again.
     func palAnswers(_ id: String, to text: String) async {
         setPal(id) { $0.status = .busy; $0.lastLine = text }
         await pause(0.8)
         guard !Task.isCancelled else { return }
-        await streamPal(id, "好的，按你说的办。我先把要改的地方列出来，再一处一处改，改完跑一遍测试告诉你结果。")
+        await palReply(id, "好的，按你说的办。我先把要改的地方列出来，再一处一处改，改完跑一遍测试告诉你结果。")
     }
 
     /// Its card was answered: it carries on, then says what came of it.
@@ -621,29 +613,20 @@ extension DemoHost {
         palTurns[id] = Task {
             await self.pause(1.2)
             guard !Task.isCancelled else { return }
-            await self.streamPal(id, allowed ? "构建通过了，没有报错。列表页可以看了，接下来做详情页。" : "好的，不跑了。你想先看哪一部分？")
+            await self.palReply(id, allowed ? "构建通过了，没有报错。列表页可以看了，接下来做详情页。" : "好的，不跑了。你想先看哪一部分？")
         }
     }
 
-    /// A reply in small pieces (`chat.delta {pal}`), then the whole of it.
-    func streamPal(_ id: String, _ reply: String) async {
+    /// Busy a moment (writing it), then the reply, whole (`chat.message {pal}`).
+    func palReply(_ id: String, _ reply: String) async {
         setPal(id) { $0.status = .busy }
-        var n = (palLogs[id]?.last?.seq ?? 0) + 1
-        let rid = "\(id)-r\(n)"
-        var acc = ""
-        for piece in DemoHost.chunks(reply) {
-            guard !Task.isCancelled else { break }
-            acc += piece
-            palWriting[id] = SyncResult.Streaming(id: rid, text: acc)
-            emit(RPCEventName.chatDelta, ChatDelta(id: rid, text: piece, pal: id))
-            await pause(0.05)
-        }
-        palWriting[id] = nil
-        n = (palLogs[id]?.last?.seq ?? 0) + 1
-        var m = ChatMessage(seq: n, id: rid, role: .assistant, kind: .text, text: acc, channel: .app, ts: Date().epochMillis)
+        await pause(1)
+        guard !Task.isCancelled else { return }
+        let n = (palLogs[id]?.last?.seq ?? 0) + 1
+        var m = ChatMessage(seq: n, id: "\(id)-r\(n)", role: .assistant, kind: .text, text: reply, channel: .app, ts: Date().epochMillis)
         m.pal = id
         appendPal(m)
-        setPal(id) { $0.status = .idle; $0.lastLine = acc; $0.finishedAt = Date().epochMillis; $0.updatedAt = Date().epochMillis }
+        setPal(id) { $0.status = .idle; $0.lastLine = reply; $0.finishedAt = Date().epochMillis; $0.updatedAt = Date().epochMillis }
         palTurns[id] = nil
     }
 

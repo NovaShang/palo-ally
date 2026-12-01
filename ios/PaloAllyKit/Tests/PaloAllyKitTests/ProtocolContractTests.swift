@@ -209,7 +209,6 @@ private let eventTypes: [String: Check] = [
         }
         return issues
     },
-    RPCEventName.chatDelta: strict(ChatDelta.self),
     RPCEventName.chatRewound: strict(ChatRewound.self),
     RPCEventName.taskUpdated: strict(AllyTask.self),
     RPCEventName.approvalUpdated: strict(Approval.self),

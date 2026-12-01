@@ -337,32 +337,18 @@ final class ChatScrollCoordinator {
     }
     func grewBelow() { send(.grewBelow) }
 
-    @ObservationIgnored private var followed: (reply: StreamingReply, token: Int)?
-    /// The reply being written: each piece of it counts as growth below.
-    func follow(_ reply: StreamingReply?) {
-        #if DEBUG
-        if reply == nil, followed != nil {
-            FrameWatch.shared.replyEnded()
-            // Written: the last of it settles, then the line.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(500))
-                if self.followed == nil { FrameWatch.shared.stop() }
-            }
-        }
-        if reply != nil, followed == nil, !FrameWatch.shared.running {
-            FrameWatch.shared.following = { [weak self] in self?.machine.mode == .following }
-            FrameWatch.shared.start("a reply", rising: false)
-        }
-        #endif
-        if let f = followed { f.reply.stopListening(f.token) }
-        followed = reply.map { r in
-            (r, r.listen { [weak self] _ in
-                // Each tick's growth glides in (`ChatMotion.follow`).
-                self?.glide(for: 0.3)
-                self?.grewBelow()
-            })
+    #if DEBUG
+    /// A reply came (whole): the frames measured since the send end with it.
+    func replyCame() {
+        guard FrameWatch.shared.running else { return }
+        FrameWatch.shared.replyEnded()
+        // The last of it settles, then the line.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            FrameWatch.shared.stop()
         }
     }
+    #endif
 
     /// Since when the view, following a glide, has been more than 30 pt off
     /// the end (nil: it isn't).

@@ -2,8 +2,7 @@ import Foundation
 
 // Pals (docs/pals-prd.md §8): Claude Code sessions PaloAlly hosts itself,
 // by resuming their records. A Pal's page is a remote Claude Code: its
-// conversation streams in like the assistant's (`chat.delta` / `chat.message`
-// carrying `pal`), the owner's words go in as typed (`pals.send`), and its
+// conversation comes in like the assistant's (`chat.message` carrying `pal`), the owner's words go in as typed (`pals.send`), and its
 // approvals and questions are ordinary cards with `source.kind == "pal"`.
 // The computer's other live sessions come with the list, to adopt.
 
@@ -312,18 +311,14 @@ public struct PalHistoryParams: Codable, Sendable {
     public init(id: String, before: String? = nil, limit: Int? = nil) { self.id = id; self.before = before; self.limit = limit }
 }
 
-/// `pals.history → {messages, streaming?}`: oldest first, as `chat.history`
-/// gives them (their `seq` is the host's, and may skip); the newest page
-/// also has the reply being written right now, whose later `chat.delta`
-/// events append to it (as `sync` gives it).
+/// `pals.history → {messages}`: oldest first, as `chat.history` gives them
+/// (their `seq` is the host's, and may skip).
 public struct PalHistoryResult: Decodable, Sendable {
     public var messages: [ChatMessage]
-    public var streaming: SyncResult.Streaming?
-    public init(messages: [ChatMessage], streaming: SyncResult.Streaming? = nil) { self.messages = messages; self.streaming = streaming }
+    public init(messages: [ChatMessage]) { self.messages = messages }
     public init(from decoder: Decoder) throws {
         let l = try Lenient(decoder)
         messages = l.array(ChatMessage.self, "messages", or: [])
-        streaming = l.decode(SyncResult.Streaming.self, "streaming").flatMap { $0.id.isEmpty ? nil : $0 }
     }
 }
 

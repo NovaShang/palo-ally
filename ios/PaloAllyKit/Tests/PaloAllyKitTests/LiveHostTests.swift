@@ -36,7 +36,7 @@ struct LiveHostTests {
         #expect(user.seq > 0 && user.delivery == .sent)
         #expect(store.messages.filter { $0.text == "你好，live" }.count == 1)
         let reply = try #require(store.messages.last)
-        #expect(reply.role == .assistant && reply.seq > user.seq && !reply.isStreaming)
+        #expect(reply.role == .assistant && reply.seq > user.seq)
         #expect(store.lastSeq == reply.seq)
 
         let files = try await store.memoryFiles()

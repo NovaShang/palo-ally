@@ -10,7 +10,7 @@ import Foundation
 ///   -demoTick <s>      every s seconds a tiled session's status line, context
 ///                      and state change, as a working session's do (pals.updated);
 ///                      `-demoTickBusy NO` leaves the state as it is
-///   -demoStreamEvery <s>  every s seconds the second tile streams a reply
+///   -demoStreamEvery <s>  every s seconds the second tile gets a reply
 /// Whether the perf drivers (ticks, typing, a divider moving) run now:
 /// with `-perfAlternate YES` the meter turns them on and off each window, so
 /// every busy window has a quiet one beside it to compare with.
@@ -87,9 +87,9 @@ extension DemoHost {
         }
     }
 
-    /// A reply streamed into one session (a `-demoActions` `stream:` step).
-    public func perfStream(_ id: String) async {
-        await streamPal(id, "构建通过了，没有报错。列表页可以看了，接下来做详情页。")
+    /// A reply into one session (a `-demoActions` `reply:` step).
+    public func perfReply(_ id: String) async {
+        await palReply(id, "构建通过了，没有报错。列表页可以看了，接下来做详情页。")
     }
 
     /// `-demoTick` / `-demoStreamEvery`: what working sessions send while the
@@ -127,7 +127,7 @@ extension DemoHost {
                     n += 1
                     let members = self.workspaces.first?.memberIds ?? []
                     guard members.count > 1 else { continue }
-                    await self.streamPal(members[1], "第 \(n) 轮：构建通过了，没有报错。列表页可以看了，接下来做详情页，有问题我再问你。")
+                    await self.palReply(members[1], "第 \(n) 轮：构建通过了，没有报错。列表页可以看了，接下来做详情页，有问题我再问你。")
                 }
             }
         }

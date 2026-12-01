@@ -7,24 +7,21 @@ import UIKit
 /// column width, instead of every column being squeezed into the reply.
 struct ReplyMarkdown: View {
     let source: String
-    var streaming = false
     var onQuote: ((String) -> Void)? = nil
     /// Room the reply leaves on its trailing side; tables may use it.
     var trailingRoom: CGFloat = 0
-    /// A reply being written splits again only from its last segment.
     @State private var segmentCache = MarkdownSegmentCache()
 
     var body: some View {
         let segments = segmentCache.split(source)
         if !segments.contains(where: { if case .table = $0 { true } else { false } }) {
-            SelectableMarkdown(source: source, streaming: streaming, onQuote: onQuote)
+            SelectableMarkdown(source: source, onQuote: onQuote)
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { i, segment in
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                     switch segment {
                     case .text(let text):
-                        // The streaming cursor belongs at the very end only.
-                        SelectableMarkdown(source: text, streaming: streaming && i == segments.count - 1, onQuote: onQuote)
+                        SelectableMarkdown(source: text, onQuote: onQuote)
                     case .table(let table):
                         MarkdownTableView(table: table, trailingRoom: trailingRoom, onQuote: onQuote)
                     }

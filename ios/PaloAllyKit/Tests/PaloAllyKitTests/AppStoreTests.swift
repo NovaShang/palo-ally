@@ -119,7 +119,7 @@ struct AppStoreTests {
         let user = store.messages[9]
         let reply = store.messages[10]
         #expect(user.role == .user && user.seq == 10 && user.id == "m10" && user.delivery == .sent)
-        #expect(reply.role == .assistant && reply.seq == 11 && !reply.isStreaming)
+        #expect(reply.role == .assistant && reply.seq == 11)
         #expect(reply.text.contains("我记下了"))
         #expect(store.lastSeq == 11)
         #expect(!store.awaitingReply)
@@ -227,234 +227,51 @@ struct AppStoreTests {
         #expect(store.messages.count == 9)
     }
 
-    @Test func deltasMergeIntoStreamingMessageAndFinalize() async throws {
+    @Test func aReplyComesWholeAndAnOlderHostsDeltasAreIgnored() async throws {
         let host = ManualHost()
         let store = AppStore(transport: host.transport)
         store.start()
         #expect(await until { store.connection == .online })
+        // An older host still sends pieces of the reply: nothing shows of them.
         host.event("chat.delta", ["id": "r1", "text": "今天"])
-        host.event("chat.delta", ["id": "r1", "text": "天气"])
-        #expect(await until { store.messages.first.map(store.liveText) == "今天天气" })
-        // While it's written, the text lives in the reply's own object, not
-        // in `messages`; the ticks reveal it.
-        #expect(store.stream(for: "r1")?.received == "今天天气")
-        #expect(await until { store.stream(for: "r1")?.text == "今天天气" })
-        #expect(store.messages.count == 1)
-        #expect(store.messages[0].isStreaming)
-        #expect(store.messages[0].seq == 0)
-        #expect(store.isBusy)
         host.event("chat.message", ["seq": 1, "id": "r1", "role": "assistant", "kind": "text", "text": "今天天气不错", "channel": "app", "ts": 1])
-        #expect(await until { store.messages.first?.isStreaming == false })
+        #expect(await until { store.messages.count == 1 })
         #expect(store.messages[0].text == "今天天气不错")
         #expect(store.messages[0].seq == 1)
         #expect(store.lastSeq == 1)
-        // Late delta after the final message is ignored.
         host.event("chat.delta", ["id": "r1", "text": "!!!"])
         host.event("status", ["busy": false])
         #expect(await until { store.status?.busy == false })
-        #expect(store.messages[0].text == "今天天气不错")
+        #expect(store.messages.map(\.text) == ["今天天气不错"])
     }
 
-    // MARK: reconnecting mid-reply (sync's `streaming`)
-
-    @Test func syncMidReplyStartsTheReplyAndLaterDeltasAppend() async throws {
-        let host = ManualHost()
-        host.syncResult = SyncResult(seq: 0, messages: [], status: HostStatus(online: true, busy: true),
-                                     streaming: .init(id: "r1", text: "写到一半"))
-        let store = AppStore(transport: host.transport)
-        store.start()
-        #expect(await until { store.connection == .online })
-        #expect(store.messages.map(\.id) == ["r1"])
-        #expect(store.liveText(store.messages[0]) == "写到一半")
-        #expect(store.messages[0].isStreaming)
-        host.event("chat.delta", ["id": "r1", "text": "，接着写"])
-        #expect(await until { store.messages.first.map(store.liveText) == "写到一半，接着写" })
-        host.event("chat.message", ["seq": 1, "id": "r1", "role": "assistant", "kind": "text", "text": "写到一半，接着写完了", "channel": "app", "ts": 1])
-        #expect(await until { store.messages.first?.isStreaming == false })
-        #expect(store.messages.map(\.text) == ["写到一半，接着写完了"])
-    }
-
-    @Test func syncMidReplyReplacesTheTextWeHad() async throws {
-        let host = ManualHost()
-        host.syncResult = SyncResult(seq: 1, messages: [ChatMessage(seq: 1, id: "u1", role: .user, text: "写点东西", ts: 1)],
-                                     status: HostStatus(online: true, busy: true))
-        let store = AppStore(transport: host.transport)
-        store.start()
-        #expect(await until { store.connection == .online })
-        host.event("chat.delta", ["id": "r1", "text": "写到"])
-        #expect(await until { store.messages.last.map(store.liveText) == "写到" })
-        // The link drops; the deltas sent meanwhile never arrive.
-        host.transport.simulateDisconnect()
-        #expect(await until { store.connection != .online })
-        host.syncResult = SyncResult(seq: 1, messages: [], status: HostStatus(online: true, busy: true),
-                                     streaming: .init(id: "r1", text: "写到一半了"))
-        await host.transport.simulateConnect()
-        #expect(await until { store.connection == .online })
-        #expect(store.messages.map(\.id) == ["u1", "r1"])
-        #expect(store.liveText(store.messages[1]) == "写到一半了")
-        #expect(store.messages[1].isStreaming)
-        host.event("chat.delta", ["id": "r1", "text": "，快写完了"])
-        #expect(await until { store.messages.last.map(store.liveText) == "写到一半了，快写完了" })
-    }
-
-    @Test func syncStreamingForAFinishedReplyIsIgnored() async throws {
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.receive(ChatMessage(seq: 1, id: "r1", role: .assistant, text: "写完了", ts: 1))
-        store.applySync(SyncResult(seq: 1, messages: [], streaming: .init(id: "r1", text: "写到")), since: 1, eventsBefore: 0)
-        #expect(store.messages.map(\.text) == ["写完了"])
-        #expect(store.messages[0].isStreaming == false)
-    }
-
-    /// The sync answer and the deltas reach the main actor by different
-    /// paths: a delta the host sent after answering can be applied first,
-    /// and one it sent before can come after. Either way each piece of text
-    /// shows exactly once, in order.
-    @Test func syncTextAndDeltasThatOvertookItMergeInOrder() async throws {
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        func delta(_ text: String, _ index: Int) {
-            store.apply(event: "chat.delta", data: ["id": "r1", "text": .string(text)], index: index)
-        }
-        delta("写到", 1)
-        store.syncing = true
-        delta("一半", 2)     // sent before the host answered: in its text
-        delta("，然后", 3)   // sent after it answered, but here first
-        store.applySync(SyncResult(seq: 0, messages: [], streaming: .init(id: "r1", text: "写到一半")),
-                        since: 0, eventsBefore: 2)
-        store.syncing = false
-        delta("再写", 4)
-        store.revealEverything()
-        #expect(store.messages.map(store.liveText) == ["写到一半，然后再写"])
-
-        // The other way round: the answer first, then a delta it already holds.
-        let other = AppStore(transport: InMemoryTransport(autoConnect: false))
-        other.apply(event: "chat.delta", data: ["id": "r2", "text": "写到"], index: 1)
-        other.syncing = true
-        other.applySync(SyncResult(seq: 0, messages: [], streaming: .init(id: "r2", text: "写到一半")),
-                        since: 0, eventsBefore: 2)
-        other.syncing = false
-        other.apply(event: "chat.delta", data: ["id": "r2", "text": "一半"], index: 2)
-        other.apply(event: "chat.delta", data: ["id": "r2", "text": "，然后"], index: 3)
-        other.revealEverything()
-        #expect(other.messages.map(other.liveText) == ["写到一半，然后"])
-    }
-
-    @Test func syncResultDecodesStreaming() throws {
+    /// An older host's sync carries the reply it's still writing: ignored.
+    @Test func anOlderHostsHalfWrittenReplyInSyncIsIgnored() throws {
         let json: JSONValue = ["seq": 3, "messages": [], "streaming": ["id": "r9", "text": "写到一半"]]
         let r = try json.decode(SyncResult.self)
-        #expect(r.streaming == SyncResult.Streaming(id: "r9", text: "写到一半"))
-        let none = try (["seq": 3, "messages": []] as JSONValue).decode(SyncResult.self)
-        #expect(none.streaming == nil)
+        #expect(r.seq == 3)
+        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
+        store.applySync(r, since: nil)
+        #expect(store.messages.isEmpty)
+        let page = try (["messages": [], "streaming": ["id": "r9", "text": "写到一半"]] as JSONValue).decode(PalHistoryResult.self)
+        #expect(page.messages.isEmpty)
     }
 
-    /// Deltas change only the reply's own object: views that read
-    /// `messages` (the list, every other row) don't update with each one.
-    @Test func streamingDoesNotChangeMessages() async throws {
+    /// A reply and the host's next status are separate events: in between,
+    /// the status still says it's working.
+    @Test func aReplyThatCameIsNotStillBeingWorkedOn() async throws {
         let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "今天"])
-        let changes = Flags()
-        withObservationTracking { _ = store.messages } onChange: { changes.set("messages") }
-        withObservationTracking { _ = store.stream(for: "r1")?.text } onChange: { changes.set("text") }
-        for piece in ["天气", "不错，", "适合出门"] {
-            store.apply(event: "chat.delta", data: ["id": "r1", "text": .string(piece)])
-        }
-        store.revealEverything()
-        #expect(!changes.has("messages"))
-        #expect(changes.has("text"))
-        #expect(store.liveText(store.messages[0]) == "今天天气不错，适合出门")
-        // Finished: the text moves into the message, the reply object goes.
-        store.receive(ChatMessage(seq: 1, id: "r1", role: .assistant, text: "今天天气不错，适合出门。", ts: 1))
-        #expect(changes.has("messages"))
-        #expect(store.messages[0].text == "今天天气不错，适合出门。")
-        #expect(store.stream(for: "r1") == nil)
-        #expect(store.latestStream == nil)
-    }
-
-    /// Text that comes in a burst is revealed over a few ticks, not at once;
-    /// the final message, the end of the turn and leaving the screen show
-    /// the rest at once.
-    @Test func aBurstIsRevealedOverTicksAndTheEndShowsTheRest() async throws {
-        let clock = ManualRevealClock()
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.revealClock = clock
-        let burst = String(repeating: "好的，这件事我已经办好了，结果写在下面。\n", count: 20)
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "我看看。"], received: 100)
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": .string(burst)], received: 100)
-        let reply = try #require(store.stream(for: "r1"))
-        // The first words at once, the burst not yet.
-        #expect(!reply.text.isEmpty)
-        #expect(reply.text.count < 10)
-        #expect(clock.running)
-        var shown: [Int] = []
-        var t = 100.0
-        while clock.running, t < 102 {
-            t += 1.0 / 15
-            clock.fire(t)
-            shown.append(reply.text.count)
-        }
-        // Within half a second, in several steps.
-        #expect(reply.text == "我看看。" + burst)
-        #expect(t - 100 <= 0.5)
-        #expect(Set(shown).count >= 4)
-        #expect(reply.longestWait <= 0.5)
-
-        // More arrives; the final message shows it before any tick does.
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "最后一句话。"], received: t)
-        #expect(reply.text == "我看看。" + burst)
-        store.receive(ChatMessage(seq: 1, id: "r1", role: .assistant, text: "我看看。" + burst + "最后一句话。", ts: 1))
-        #expect(store.messages[0].text.hasSuffix("最后一句话。"))
-
-        // The turn ending without a final message keeps everything received.
-        store.apply(event: "chat.delta", data: ["id": "r2", "text": "第二条回复写到一半，"], received: t)
-        store.apply(event: "chat.delta", data: ["id": "r2", "text": "后面还有很多很多字没有显示出来"], received: t)
-        #expect(store.stream(for: "r2")?.isCaughtUp == false)
-        store.apply(event: "status", data: ["busy": false])
-        #expect(store.messages.last?.text == "第二条回复写到一半，后面还有很多很多字没有显示出来")
-        #expect(store.messages.last?.isStreaming == false)
-    }
-
-    /// The final message and the host's next status are separate events: in
-    /// between, the status still says the reply is being written.
-    @Test func aFinishedReplyIsNotStillBeingWritten() async throws {
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.apply(event: "status", data: ["busy": true, "activity": "在写回复"])
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "写好了。"])
+        store.apply(event: "status", data: ["busy": true, "activity": "在查日历"])
         #expect(!store.replyEndedSinceStatus)
         store.receive(ChatMessage(seq: 1, id: "r1", role: .assistant, text: "写好了。", ts: 1))
         #expect(store.replyEndedSinceStatus)
         // A tool next: a new status, shown again.
-        store.apply(event: "status", data: ["busy": true, "activity": "在查日历"])
+        store.apply(event: "status", data: ["busy": true, "activity": "在翻文件"])
         #expect(!store.replyEndedSinceStatus)
-        // A message that wasn't being written changes nothing.
-        store.receive(ChatMessage(seq: 2, id: "n1", role: .assistant, text: "提醒", ts: 2))
+        // The same message again (changed) or the owner's own words change nothing.
+        store.receive(ChatMessage(seq: 1, id: "r1", role: .assistant, text: "写好了。", ts: 1))
+        store.receive(ChatMessage(seq: 2, id: "u2", role: .user, text: "好", ts: 2))
         #expect(!store.replyEndedSinceStatus)
-    }
-
-    @Test func goingToTheBackgroundRevealsEverything() async throws {
-        let clock = ManualRevealClock()
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.revealClock = clock
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "写到一半，"], received: 10)
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": .string(String(repeating: "还有很多字。", count: 40))], received: 10)
-        let reply = try #require(store.stream(for: "r1"))
-        #expect(!reply.isCaughtUp)
-        store.didEnterBackground()
-        #expect(reply.isCaughtUp)
-        #expect(reply.text == reply.received)
-    }
-
-    /// The host numbers a reply when it ends, after whatever arrived while it
-    /// was written; shown last while written, it doesn't jump when finished.
-    @Test func aReplyBeingWrittenStaysLastAndDoesntJumpWhenFinished() async throws {
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.receive(ChatMessage(seq: 1, id: "u1", role: .user, text: "写点东西", ts: 1000))
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "写到"])
-        // A WeChat message comes in (via a catch-up) while it's written.
-        store.applySync(SyncResult(seq: 2, messages: [
-            ChatMessage(seq: 2, id: "w1", role: .user, text: "微信上的消息", channel: .wechat, ts: Date().epochMillis + 5000),
-        ]), since: 1)
-        #expect(store.messages.map(\.id) == ["u1", "w1", "r1"])
-        store.receive(ChatMessage(seq: 3, id: "r1", role: .assistant, text: "写完了", ts: Date().epochMillis))
-        #expect(store.messages.map(\.id) == ["u1", "w1", "r1"])
     }
 
     @Test func broadcastBeforeSendResponseMergesByClientMsgId() async throws {
@@ -594,20 +411,6 @@ struct AppStoreTests {
         #expect(store.messages.map(\.text) == ["1", "2", "离线时说的"])
     }
 
-    @Test func aFreshSnapshotEndsTheReplyItFinished() async throws {
-        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
-        store.receive(ChatMessage(seq: 1, id: "u1", role: .user, text: "写点东西", ts: 1))
-        store.apply(event: "chat.delta", data: ["id": "r1", "text": "写到"])
-        #expect(store.stream(for: "r1") != nil)
-        _ = store.applySync(SyncResult(seq: 2, messages: [
-            ChatMessage(seq: 1, id: "u1", role: .user, text: "写点东西", ts: 1),
-            ChatMessage(seq: 2, id: "r1", role: .assistant, text: "写完了", ts: 2),
-        ]), since: nil)
-        #expect(store.stream(for: "r1") == nil)
-        #expect(store.latestStream == nil)
-        #expect(store.messages.map(\.text) == ["写点东西", "写完了"])
-    }
-
     @Test func entityEventsApply() async throws {
         let host = ManualHost()
         let store = AppStore(transport: host.transport)
@@ -719,7 +522,7 @@ struct AppStoreTests {
         #expect(await until { store.tasks.allSatisfy { !$0.isActive } })
         // Nothing stays blocked: the next message gets a reply as usual.
         store.send("你好")
-        #expect(await until { store.messages.last?.role == .assistant && store.messages.last?.isStreaming == false })
+        #expect(await until { store.messages.last?.role == .assistant })
 
         store.registerPush(token: Data([0xde, 0xad, 0xbe, 0xef]), environment: .sandbox)
         _ = await until { await host.pushTokens == ["deadbeef"] }
@@ -806,19 +609,5 @@ struct AppStoreTests {
         #expect(texts == (0..<20).map { "消息 \($0)" })
         let ids = host.requests.map(\.id)
         #expect(ids == ids.sorted())
-    }
-}
-
-/// Ticks when told to.
-@MainActor
-final class ManualRevealClock: RevealClock {
-    private var tick: (@MainActor (TimeInterval) -> Bool)?
-    var running: Bool { tick != nil }
-
-    func start(_ tick: @escaping @MainActor (TimeInterval) -> Bool) { self.tick = tick }
-
-    func fire(_ now: TimeInterval) {
-        guard let t = tick else { return }
-        if !t(now) { tick = nil }
     }
 }

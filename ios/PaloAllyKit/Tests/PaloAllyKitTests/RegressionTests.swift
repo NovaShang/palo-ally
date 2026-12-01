@@ -16,23 +16,17 @@ struct StoreRegressionTests {
         return store
     }
 
-    /// A turn that ends (error / kill) without a final chat.message for the
-    /// streamed id must not leave the client busy forever.
-    @Test func busyFalseFinalizesStreamingMessages() async throws {
+    /// A turn that ends (error / kill) without a reply must not leave the
+    /// client busy forever; an older host's pieces of the reply show nothing.
+    @Test func busyFalseEndsATurnWithoutAReply() async throws {
         let host = ManualHost()
         let store = await online(host)
         host.event("status", ["online": true, "busy": true, "activity": "正在想", "model": "", "wechat": "off", "version": "1"])
         host.event("chat.delta", ["id": "m_x", "text": "我先看看"])
-        #expect(await until { store.messages.contains { $0.isStreaming } })
         host.event("chat.message", ["seq": 1, "id": "m_n", "role": "system", "kind": "notice", "text": "出了点问题：x", "channel": "system", "ts": 1])
         host.event("status", ["online": true, "busy": false, "model": "", "wechat": "off", "version": "1"])
-        #expect(await until { store.isBusy == false })
-        #expect(store.messages.filter(\.isStreaming).isEmpty)
-        #expect(store.messages.first { $0.id == "m_x" }?.text == "我先看看")
-        // A late delta for the finished stream is ignored.
-        host.event("chat.delta", ["id": "m_x", "text": "!!!"])
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(store.messages.first { $0.id == "m_x" }?.text == "我先看看")
+        #expect(await until { store.status?.busy == false })
+        #expect(store.messages.map(\.id) == ["m_n"])
         #expect(!store.isBusy)
     }
 
