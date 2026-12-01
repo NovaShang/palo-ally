@@ -338,6 +338,7 @@ private struct PaneTitle: View {
 private struct PaneStatusButton: View {
     let id: String
     let details: TileDetails
+    @Environment(WindowModel.self) private var model
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -353,8 +354,11 @@ private struct PaneStatusButton: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        // A popover's content doesn't get the window's environment on the Mac: it's given here (as Palo's tile does).
         .popover(isPresented: details.binding(id)) {
             PaneDetail(id: id, details: details)
+                .environment(model)
+                .environment(store)
                 .presentationCompactAdaptation(.sheet)
         }
         .accessibilityLabel(Text(verbatim: "\(pal?.displayName ?? "")，\(StatusDot.label(dot))"))

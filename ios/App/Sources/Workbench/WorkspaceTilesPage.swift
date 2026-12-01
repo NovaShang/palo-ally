@@ -84,6 +84,13 @@ struct WorkspaceTilesPage: View {
         .modifier(WorkspaceBar(workspaceID: workspaceID, actions: actions, info: info))
         .accessibilityIdentifier("workspace-page")
         #if DEBUG || PERF_HARNESS
+        // `-demoTileDetail <agent id>`: its tile's details open, as clicking its status button does.
+        .task {
+            guard let id = UserDefaults.standard.string(forKey: "demoTileDetail") else { return }
+            try? await Task.sleep(for: .seconds(3))
+            debugLog("[nav] tile detail \(id)")
+            details.tile = id
+        }
         // `-demoType <keys per second>`: types into the active tile's draft,
         // as a keyboard would (perf measuring); clears every 60 characters.
         .task {
