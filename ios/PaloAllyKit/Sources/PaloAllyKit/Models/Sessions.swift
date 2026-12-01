@@ -202,13 +202,15 @@ public struct HelperProposal: Codable, Sendable, Hashable, Identifiable {
     public var palId: String?
     /// Why it didn't start, when it didn't.
     public var note: String?
+    /// The harness it runs on (proposed, then what the owner chose); nil: Claude Code.
+    public var harness: String?
 
-    enum CodingKeys: String, CodingKey { case id, name, cwd, duty, dailyUsd, status, sessionId, palId, note }
+    enum CodingKeys: String, CodingKey { case id, name, cwd, duty, dailyUsd, status, sessionId, palId, note, harness }
 
     public init(id: String, name: String, cwd: String, duty: String, dailyUsd: Double? = nil,
-                status: HelperProposalStatus = .pending, sessionId: String? = nil, note: String? = nil) {
+                status: HelperProposalStatus = .pending, sessionId: String? = nil, note: String? = nil, harness: String? = nil) {
         self.id = id; self.name = name; self.cwd = cwd; self.duty = duty; self.dailyUsd = dailyUsd
-        self.status = status; self.sessionId = sessionId; self.note = note
+        self.status = status; self.sessionId = sessionId; self.note = note; self.harness = harness
     }
 
     public init(from decoder: Decoder) throws {
@@ -227,6 +229,7 @@ public struct HelperProposal: Codable, Sendable, Hashable, Identifiable {
         sessionId = l.string("sessionId")
         palId = l.string("palId")
         note = l.string("note")
+        harness = l.string("harness")
     }
 
     public var isPending: Bool { status == .pending }

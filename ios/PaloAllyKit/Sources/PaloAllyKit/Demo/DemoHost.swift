@@ -1141,8 +1141,15 @@ public actor DemoHost {
             case "create" where palsMode:
                 await pause(1.2) // the host starts it, the assistant's handover as its first words
                 let sid = UUID().uuidString.lowercased()
-                let pal = Pal(id: "pal-\(nextID("p"))", name: proposal.name, cwd: proposal.cwd, sessionId: sid, status: .busy,
-                              lastLine: "在看交接说明…", model: "claude-sonnet-4-5", createdBy: .palo)
+                // The harness the owner picked on the card, else what was proposed (Claude Code: none).
+                let picked = p["harness"]?.stringValue ?? proposal.harness
+                let harness = picked == "antigravity" || picked == "dsh" ? picked : nil
+                var pal = Pal(id: "pal-\(nextID("p"))", name: proposal.name, cwd: proposal.cwd, sessionId: sid, status: .busy,
+                              lastLine: "在看交接说明…",
+                              model: harness == "antigravity" ? "gemini-4-neon" : harness == "dsh" ? "deepseek-v4-pro" : "claude-sonnet-4-5",
+                              createdBy: .palo)
+                pal.harness = harness
+                proposal.harness = harness
                 pals.append(pal)
                 palLogs[pal.id] = []
                 appendPal(palMessage(pal.id, role: .user, text: "你好，我是 \(settings.assistantName)。\(proposal.duty)",

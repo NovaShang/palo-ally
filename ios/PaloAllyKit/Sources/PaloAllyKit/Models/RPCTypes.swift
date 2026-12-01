@@ -909,11 +909,15 @@ public enum HelperDecideAction: String, Codable, Sendable {
     case discard
 }
 
-/// `helper.decide {proposalId, action}`: a helper proposal, or a `pal_adopt` card.
+/// `helper.decide {proposalId, action, harness?}`: a helper proposal, or a `pal_adopt` card.
 public struct HelperDecideParams: Codable, Sendable {
     public var proposalId: String
     public var action: HelperDecideAction
-    public init(proposalId: String, action: HelperDecideAction) { self.proposalId = proposalId; self.action = action }
+    /// 开吧 on a proposal: the harness the owner picked on the card (nil: what was proposed).
+    public var harness: String?
+    public init(proposalId: String, action: HelperDecideAction, harness: String? = nil) {
+        self.proposalId = proposalId; self.action = action; self.harness = harness
+    }
 }
 
 /// `helper.decide → {session?}`: the new helper, when one was started.

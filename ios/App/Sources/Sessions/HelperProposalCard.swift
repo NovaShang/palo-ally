@@ -44,6 +44,7 @@ struct HelperProposalCard: View {
                 if !proposal.cwd.isEmpty {
                     ProposalFact(name: String(localized: "目录"), value: CCSession.shortPath(proposal.cwd))
                 }
+                if store.agentHarnesses.count > 1 { harnessRow }
             }
             if let note = proposal.note, !note.isEmpty {
                 // The last 开吧 didn't start it: why, and it's still on offer.
@@ -56,6 +57,29 @@ struct HelperProposalCard: View {
             PendingChoiceButtons(choices: ProposalWords.buttons(yes: String(localized: "开吧")), working: decision.working,
                                  enabled: store.connection.isOnline, pick: decide)
         }
+    }
+
+    /// More than one harness here: the one it'll run on, and the others to pick instead.
+    private var harnessRow: some View {
+        let chosen = store.harness(for: proposal)
+        return HStack(alignment: .center, spacing: 12) {
+            Text("模型")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach(store.agentHarnesses, id: \.id) { h in
+                    let on = h.id == chosen
+                    Button { store.pickHarness(h.id, for: proposal) } label: { ProposalHarnessChip(harness: h, on: on) }
+                        .buttonStyle(.plain)
+                        .disabled(decision.working != nil)
+                        .accessibilityIdentifier("proposal-harness-\(h.id)")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 2)
+        .animation(.snappy, value: chosen)
     }
 
     /// 「✓ 已经开了：报销帮手 · 去看看它」, 「没开：…」, 「过期了：…」 (and why, when it says).
@@ -111,5 +135,28 @@ struct ProposalFact: View {
                 .textSelection(.enabled)
         }
         .font(.subheadline)
+    }
+}
+
+/// One harness on a proposal's card: its family's mark and name, the chosen one outlined.
+private struct ProposalHarnessChip: View {
+    let harness: HarnessCapabilities
+    let on: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 5) {
+            HarnessMark(id: harness.id).frame(width: 15, height: 15)
+            Text(HarnessMark.family(harness))
+                .font(.footnote.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? .primary : .secondary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(on ? AnyShapeStyle(Color.primary.opacity(scheme == .dark ? 0.16 : 0.03)) : AnyShapeStyle(Color.primary.opacity(0.06)),
+                    in: .capsule)
+        .overlay { Capsule().strokeBorder(on ? Color.accentColor : .clear, lineWidth: 1.5) }
+        .contentShape(.capsule)
     }
 }

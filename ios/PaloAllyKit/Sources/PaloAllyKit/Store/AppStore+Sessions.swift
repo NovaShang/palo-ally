@@ -115,16 +115,32 @@ extension AppStore {
         messages.compactMap { $0.kind == .helper ? helperProposal(in: $0) : nil }.filter(\.isPending)
     }
 
+    /// The harness a proposal's agent will run on: the owner's pick on its
+    /// card, else what was proposed when it's here, else Claude Code.
+    public func harness(for proposal: HelperProposal) -> String {
+        let here = agentHarnesses.map(\.id)
+        if let picked = shared.proposalHarnesses[proposal.id], here.contains(picked) { return picked }
+        if let proposed = proposal.harness, here.contains(proposed) { return proposed }
+        return HarnessCapabilities.claudeCodeFallback.id
+    }
+
+    /// The owner picks the harness on a proposal's card (what 开吧 starts it on).
+    public func pickHarness(_ id: String, for proposal: HelperProposal) {
+        shared.proposalHarnesses[proposal.id] = id
+    }
+
     /// 开吧 / 不用, shown at once and put back if the computer didn't take
     /// it. 开吧 returns the new helper.
     @discardableResult
     public func decideHelper(_ proposal: HelperProposal, _ action: HelperDecideAction) async throws -> CCSession? {
         let before = helperDecisions[proposal.id]
         helperDecisions[proposal.id] = action == .create ? .created : .discarded
+        // More than one harness here: the card showed one, and 开吧 starts it there.
+        let harness = action == .create && agentHarnesses.count > 1 ? self.harness(for: proposal) : nil
         do {
             // Starting a session takes a few seconds.
             let r: HelperDecideResult = try await rpc.call(RPCMethod.helperDecide,
-                                                           params: HelperDecideParams(proposalId: proposal.id, action: action),
+                                                           params: HelperDecideParams(proposalId: proposal.id, action: action, harness: harness),
                                                            timeout: 45)
             if let p = r.pal {
                 // A host with Pals opens one.

@@ -226,6 +226,16 @@ private struct LayoutStressTest: ViewModifier {
                     // `pending-reopen:<id>` 撤回 / 放回.
                     case "pending": w.openPendingList()
                     case "newsession": w.newSession = true
+                    // `proposal-harness:antigravity`: that harness picked on every proposal card waiting (as its chip).
+                    case _ where a.hasPrefix("proposal-harness:"):
+                        guard let store = w.store else { break }
+                        for p in store.pendingHelperProposals { store.pickHarness(String(a.dropFirst(17)), for: p) }
+                        debugLog("[nav] \(a): \(store.pendingHelperProposals.map { "\($0.id) on \(store.harness(for: $0))" })")
+                    // `focus-proposal`: the conversation scrolled to the first proposal card waiting (as 看原文).
+                    case "focus-proposal":
+                        if let store = w.store, let m = store.messages.first(where: { $0.kind == .helper && $0.proposal?.isPending == true }) {
+                            w.focusMessageSeq = m.seq
+                        }
                     // `decide-all`: every card waiting on the owner decided as its
                     // yes (a question: each one's first option), the way its
                     // buttons do (`AppStore.decide`): the folded cards' look.

@@ -60,6 +60,7 @@ final class AppStoreShared {
     var sessionHooksEnabled: Bool?
     var helperDecisions: [String: HelperProposalStatus] = [:]
     var helperSessions: [String: String] = [:]
+    var proposalHarnesses: [String: String] = [:]
 
     var pals: [Pal] = []
     var otherSessions: [CCSession] = []
