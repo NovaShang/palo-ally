@@ -47,9 +47,9 @@ export class AntigravityHarness extends OwnHarness {
   private listed: { at: number; list: AcpListed[] } | null = null;
   private listing: Promise<AcpListed[]> | null = null;
 
-  private readonly ide: IdeStore;
+  private readonly ide: IdeStore[];
 
-  constructor(o: { state: string; run: string; bin?: string | null; directory?: AcpDirectory; ide?: IdeStore; now?: () => number }) {
+  constructor(o: { state: string; run: string; bin?: string | null; directory?: AcpDirectory; ide?: IdeStore[]; now?: () => number }) {
     super(
       {
         id: "antigravity",
@@ -71,7 +71,8 @@ export class AntigravityHarness extends OwnHarness {
     if (o.bin !== undefined) this.bin = o.bin;
     this.dir = o.directory ?? acpDirectory(() => this.binary(), ["acp"]);
     // The IDE's (and desktop app's) own conversations: agy hides them, Palo reads them itself.
-    this.ide = o.ide ?? new IdeStore(join(homedir(), ".gemini", "antigravity"));
+    // (The desktop app's and the IDE app's: each keeps its own.)
+    this.ide = o.ide ?? ["antigravity", "antigravity-ide"].map((d) => new IdeStore(join(homedir(), ".gemini", d)));
     this.now = o.now ?? Date.now;
     const agent: AcpAgent = {
       command: "",
@@ -128,9 +129,10 @@ export class AntigravityHarness extends OwnHarness {
   }
 
   // The IDE's, read from its files (a store it's writing may fail to read: none, this time).
-  private ideList(): IdeListed[] {
+  private ideList(): (IdeListed & { store: IdeStore })[] {
     try {
-      return this.ide.list();
+      const seen = new Set<string>();
+      return this.ide.flatMap((store) => store.list().map((s) => ({ ...s, store }))).filter((s) => !seen.has(s.sessionId) && !!seen.add(s.sessionId));
     } catch {
       return [];
     }
@@ -167,7 +169,7 @@ export class AntigravityHarness extends OwnHarness {
     if (quiet < AGY_QUIET_MS) throw new Error(t("pals.agyRecent", { min: Math.max(1, Math.ceil((AGY_QUIET_MS - quiet) / 60_000)) }));
     let entries;
     try {
-      entries = ide ? this.ide.load(ide.sessionId) : await this.dir.load(s.sessionId, s.cwd || ref.cwd, s.updatedAt);
+      entries = ide ? ide.store.load(ide.sessionId) : await this.dir.load(s.sessionId, s.cwd || ref.cwd, s.updatedAt);
     } catch (e) {
       throw new Error(t("pals.adoptReadFailed", { why: e instanceof Error ? e.message : String(e) }));
     }

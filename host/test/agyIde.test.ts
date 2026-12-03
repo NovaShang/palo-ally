@@ -77,7 +77,7 @@ describe("the Antigravity IDE's conversations", () => {
     const now = 1_800_000_090_000 + 60 * 60_000;
     const { root, id } = ideRoot({ modifiedAt: 1_800_000_090_000 });
     const state = mkdtempSync(join(tmpdir(), "agy-state-"));
-    const h = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: new IdeStore(root), now: () => now });
+    const h = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: [new IdeStore(root)], now: () => now });
     const list = await h.sessions.recent.list({ limit: 10, includeProgrammatic: false });
     expect(list.map((s) => [s.sessionId, s.cwd, s.summary])).toEqual([[id, "/Users/demo/site", "压首页图片"]]);
     await h.sessions.adopting!({ sessionId: id, cwd: "/Users/demo/site" });
@@ -92,10 +92,10 @@ describe("the Antigravity IDE's conversations", () => {
   test("one it is still working on, or changed minutes ago, is refused in Antigravity's words", async () => {
     const busy = ideRoot({ modifiedAt: 1_000, busy: true });
     const state = mkdtempSync(join(tmpdir(), "agy-state-"));
-    const h = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: new IdeStore(busy.root), now: () => 1_800_000_000_000 });
+    const h = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: [new IdeStore(busy.root)], now: () => 1_800_000_000_000 });
     await expect(h.sessions.adopting!({ sessionId: busy.id, cwd: "" })).rejects.toThrow(/还在干活|still working/);
     const recent = ideRoot({ modifiedAt: 1_800_000_000_000 - 2 * 60_000 });
-    const h2 = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: new IdeStore(recent.root), now: () => 1_800_000_000_000 });
+    const h2 = new AntigravityHarness({ state, run: state, bin: "/bin/true", directory: noCli, ide: [new IdeStore(recent.root)], now: () => 1_800_000_000_000 });
     await expect(h2.sessions.adopting!({ sessionId: recent.id, cwd: "" })).rejects.toThrow(/8/);
   });
 });
