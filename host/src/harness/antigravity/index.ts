@@ -7,8 +7,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { OwnHarness } from "../own/base.ts";
-import { AcpSession, acpSessionOf, setAcpSession, type AcpAgent } from "../acp/session.ts";
+import { AcpSession, acpSessionOf, copiedFrom, setAcpSession, setCopiedFrom, type AcpAgent } from "../acp/session.ts";
 import { acpDirectory, type AcpDirectory, type AcpListed } from "../acp/directory.ts";
+import { IdeStore, type IdeListed } from "./ideStore.ts";
 import { t } from "../../i18n/index.ts";
 import type { HarnessDriver, ModelOption, SessionInfo, SessionRef } from "../types.ts";
 
@@ -46,7 +47,9 @@ export class AntigravityHarness extends OwnHarness {
   private listed: { at: number; list: AcpListed[] } | null = null;
   private listing: Promise<AcpListed[]> | null = null;
 
-  constructor(o: { state: string; run: string; bin?: string | null; directory?: AcpDirectory; now?: () => number }) {
+  private readonly ide: IdeStore;
+
+  constructor(o: { state: string; run: string; bin?: string | null; directory?: AcpDirectory; ide?: IdeStore; now?: () => number }) {
     super(
       {
         id: "antigravity",
@@ -67,6 +70,8 @@ export class AntigravityHarness extends OwnHarness {
     );
     if (o.bin !== undefined) this.bin = o.bin;
     this.dir = o.directory ?? acpDirectory(() => this.binary(), ["acp"]);
+    // The IDE's (and desktop app's) own conversations: agy hides them, Palo reads them itself.
+    this.ide = o.ide ?? new IdeStore(join(homedir(), ".gemini", "antigravity"));
     this.now = o.now ?? Date.now;
     const agent: AcpAgent = {
       command: "",
@@ -118,41 +123,61 @@ export class AntigravityHarness extends OwnHarness {
     return this.listing;
   }
 
-  private info(s: AcpListed): SessionInfo {
+  private info(s: AcpListed | IdeListed): SessionInfo {
     return { sessionId: s.sessionId, summary: s.title, lastModified: s.updatedAt, cwd: s.cwd, firstPrompt: "" };
+  }
+
+  // The IDE's, read from its files (a store it's writing may fail to read: none, this time).
+  private ideList(): IdeListed[] {
+    try {
+      return this.ide.list();
+    } catch {
+      return [];
+    }
+  }
+
+  // agy's own and the IDE's, newest first.
+  private async both(fresh = false): Promise<(AcpListed | IdeListed)[]> {
+    const cli = await this.all(fresh).catch(() => [] as AcpListed[]);
+    const seen = new Set(cli.map((s) => s.sessionId));
+    return [...cli, ...this.ideList().filter((s) => !seen.has(s.sessionId))].filter((s) => s.cwd && s.updatedAt).sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   protected override async listSessions(o: { limit: number }): Promise<SessionInfo[]> {
     if (!this.available()) return [];
-    const list = (await this.all()).filter((s) => s.cwd && s.updatedAt);
-    return list.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, o.limit).map((s) => this.info(s));
+    return (await this.both()).slice(0, o.limit).map((s) => this.info(s));
   }
 
   protected override async sessionInfo(sessionId: string): Promise<SessionInfo | undefined> {
     if (!this.available()) return undefined;
-    const s = (await this.all()).find((x) => x.sessionId === sessionId) ?? (await this.all(true)).find((x) => x.sessionId === sessionId);
-    return s?.cwd ? this.info(s) : undefined;
+    const s = (await this.both()).find((x) => x.sessionId === sessionId) ?? (await this.both(true)).find((x) => x.sessionId === sessionId);
+    return s ? this.info(s) : undefined;
   }
 
   // Not touched in the last minutes (it may be open in Antigravity), then its
-  // conversation replayed once into Palo's transcript; the agent resumes it under the same id.
+  // conversation copied once into Palo's transcript. One of agy's own is
+  // resumed under the same id; one of the IDE's can't be (agy refuses it), so
+  // the agent goes on in a new session that starts with the conversation so far.
   protected override async adoptSession(ref: SessionRef): Promise<void> {
-    const s = (await this.all(true)).find((x) => x.sessionId === ref.sessionId);
+    const ide = this.ideList().find((x) => x.sessionId === ref.sessionId);
+    const s = ide ?? (await this.all(true)).find((x) => x.sessionId === ref.sessionId);
     if (!s) throw new Error(t("pals.noSession"));
     const quiet = this.now() - s.updatedAt;
+    if (ide?.busy) throw new Error(t("pals.agyBusy"));
     if (quiet < AGY_QUIET_MS) throw new Error(t("pals.agyRecent", { min: Math.max(1, Math.ceil((AGY_QUIET_MS - quiet) / 60_000)) }));
     let entries;
     try {
-      entries = await this.dir.load(s.sessionId, s.cwd || ref.cwd, s.updatedAt);
+      entries = ide ? this.ide.load(ide.sessionId) : await this.dir.load(s.sessionId, s.cwd || ref.cwd, s.updatedAt);
     } catch (e) {
       throw new Error(t("pals.adoptReadFailed", { why: e instanceof Error ? e.message : String(e) }));
     }
     this.transcripts.replace(ref, entries);
-    setAcpSession(this.transcripts, ref.sessionId, s.sessionId);
+    if (ide) setCopiedFrom(this.transcripts, ref.sessionId, ide.sessionId);
+    else setAcpSession(this.transcripts, ref.sessionId, s.sessionId);
     this.listed = null;
   }
 
   protected override nativeId(sessionId: string): string | null {
-    return acpSessionOf(this.transcripts, sessionId);
+    return acpSessionOf(this.transcripts, sessionId) ?? copiedFrom(this.transcripts, sessionId);
   }
 }

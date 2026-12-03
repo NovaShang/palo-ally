@@ -69,6 +69,7 @@ export const enPals: Record<keyof typeof zhPals, string> = {
   "pals.inTerminal": "It's open in a terminal. Exit it there first (/exit), then take it over.",
   "pals.heldJustNow": "It was just opened elsewhere (process {pids}), so it wasn't taken over.",
   "pals.agyRecent": "It was used in Antigravity moments ago and may still be open there. Close it in Antigravity first, or take it over in {min} min.",
+  "pals.agyBusy": "It is still working in Antigravity. Stop it there first, then take it over.",
   "pals.codexRecent": "It was used in Codex moments ago and may still be open there. Close it in Codex first, or take it over in {min} min.",
   "pals.dshInUse": "It's still open in DeepSeek Harness (process {pids}). Quit it there first, then take it over.",
   "pals.dshRecent": "It was used in DeepSeek Harness moments ago and may still be open there. Quit it there first, or take it over in {min} min.",

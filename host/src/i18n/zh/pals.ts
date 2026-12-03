@@ -67,6 +67,7 @@ export const zhPals = {
   "pals.inTerminal": "它在终端里开着：先在终端里退出它（/exit），再接手",
   "pals.heldJustNow": "它刚在别处打开了（进程 {pids}），没有接手",
   "pals.agyRecent": "它刚在 Antigravity 里用过，可能还开着：先在 Antigravity 里关掉它，或者 {min} 分钟后再接手",
+  "pals.agyBusy": "它在 Antigravity 里还在干活：先在那边停下它，再接手",
   "pals.codexRecent": "它刚在 Codex 里用过，可能还开着：先在 Codex 里关掉它，或者 {min} 分钟后再接手",
   "pals.dshInUse": "它还在 DeepSeek Harness 里开着（进程 {pids}）：先在那边退出它，再接手",
   "pals.dshRecent": "它刚在 DeepSeek Harness 里用过，可能还开着：先在那边退出它，或者 {min} 分钟后再接手",

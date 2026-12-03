@@ -33,15 +33,52 @@ function idFile(transcripts: OwnTranscripts, sessionId: string): string {
 export function setAcpSession(transcripts: OwnTranscripts, sessionId: string, acp: string): void {
   const f = idFile(transcripts, sessionId);
   mkdirSync(dirname(f), { recursive: true });
-  writeFileSync(f, JSON.stringify({ acp }), { mode: 0o600 });
+  writeFileSync(f, JSON.stringify({ ...readIds(transcripts, sessionId), acp }), { mode: 0o600 });
 }
 
 export function acpSessionOf(transcripts: OwnTranscripts, sessionId: string): string | null {
+  return readIds(transcripts, sessionId).acp ?? null;
+}
+
+function readIds(transcripts: OwnTranscripts, sessionId: string): { acp?: string; copiedFrom?: string } {
   try {
-    return JSON.parse(readFileSync(idFile(transcripts, sessionId), "utf8")).acp ?? null;
+    return JSON.parse(readFileSync(idFile(transcripts, sessionId), "utf8"));
   } catch {
-    return null;
+    return {};
   }
+}
+
+/**
+ * Palo's session `sessionId` is a conversation copied from one the agent
+ * can't resume (the Antigravity IDE's): it goes on in a new session that
+ * starts with the conversation so far.
+ */
+export function setCopiedFrom(transcripts: OwnTranscripts, sessionId: string, from: string): void {
+  const f = idFile(transcripts, sessionId);
+  mkdirSync(dirname(f), { recursive: true });
+  writeFileSync(f, JSON.stringify({ copiedFrom: from }), { mode: 0o600 });
+}
+
+export function copiedFrom(transcripts: OwnTranscripts, sessionId: string): string | null {
+  return readIds(transcripts, sessionId).copiedFrom ?? null;
+}
+
+// The conversation so far, for a new session to go on from (its latest part, when it's long).
+const CARRY_CHARS = 60_000;
+export function carryOver(transcripts: OwnTranscripts, sessionId: string): string {
+  const lines = transcripts
+    .read({ sessionId, cwd: "" })
+    .filter((e) => e.type === "user" || e.type === "assistant")
+    .map((e) => `${e.type === "user" ? "User" : "You"}: ${e.text}`);
+  let text = "";
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (text.length + lines[i]!.length > CARRY_CHARS) {
+      text = `[earlier part left out]\n\n${text}`;
+      break;
+    }
+    text = `${lines[i]}\n\n${text}`;
+  }
+  return text.trim();
 }
 
 // What an ACP tool is, in the names the host already knows (its cards, activity words, approvals).
@@ -149,10 +186,14 @@ export class AcpSession implements MainSession {
       r = await this.peer.request("session/resume", { sessionId: known, cwd: this.o.cwd, mcpServers });
       this.acpId = known;
     } else {
+      // A conversation copied from one it can't resume: the new session starts with it.
+      const from = this.o.resumeSessionId ? copiedFrom(this.transcripts, this.o.resumeSessionId) : null;
+      const earlier = from ? carryOver(this.transcripts, this.o.resumeSessionId!) : "";
+      const append = [this.o.appendSystemPrompt, earlier && `# The conversation so far\n\nThis conversation began in the Antigravity app and goes on here. What was said there, oldest first:\n\n${earlier}`].filter(Boolean).join("\n\n");
       r = await this.peer.request("session/new", {
         cwd: this.o.cwd,
         mcpServers,
-        ...(this.o.appendSystemPrompt && this.agent.promptMeta ? { _meta: this.agent.promptMeta(this.o.appendSystemPrompt) } : {}),
+        ...(append && this.agent.promptMeta ? { _meta: this.agent.promptMeta(append) } : {}),
       });
       this.acpId = String(r?.sessionId ?? "");
       setAcpSession(this.transcripts, ours, this.acpId);
