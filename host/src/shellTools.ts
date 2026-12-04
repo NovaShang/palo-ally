@@ -331,6 +331,22 @@ export function makeDeliveryTools(d: DeliveryDeps): DeliveryToolHandlers {
         return e instanceof Error ? e.message : String(e);
       }
     },
+    // In line at a place (1 = the top); one being done stays as it is.
+    backlog_move: async ({ id, position, folder }) => {
+      const store = d.backlog;
+      if (!store) return t("backlog.err.none");
+      const f = backlogFolder(folder?.trim() || d.cwd);
+      const key = String(id ?? "").trim();
+      try {
+        const now = store.list(f).items.find((i) => i.id === key);
+        if (now?.state === "doing") return t("backlog.tool.moveDoing", { text: now.text, who: now.palName || t("backlog.assistant") });
+        const b = store.move(f, key, Math.max(1, Math.floor(Number(position) || 1)) - 1, by);
+        const queued = b.items.filter((i) => i.state === "queued");
+        return t("backlog.tool.moved", { text: now?.text ?? "", n: queued.findIndex((i) => i.id === key) + 1, total: queued.length });
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    },
     backlog_done: async ({ id, folder }) => {
       const store = d.backlog;
       if (!store) return t("backlog.err.none");

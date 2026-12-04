@@ -23,7 +23,7 @@ export function sessionToolSpecs(send: (text: string) => Promise<string>, delive
         { text: z.string().describe("What to tell the assistant") },
         async (a) => send(a.text),
       ),
-      ...(shared ? [shared.Artifact, shared.SendUserFile, shared.notify_user, shared.copy_to_clipboard, shared.pals_list, shared.add_pending, shared.resolve_pending, shared.backlog_add, shared.backlog_list, shared.backlog_start, shared.backlog_edit, shared.backlog_done] : []),
+      ...(shared ? [shared.Artifact, shared.SendUserFile, shared.notify_user, shared.copy_to_clipboard, shared.pals_list, shared.add_pending, shared.resolve_pending, shared.backlog_add, shared.backlog_list, shared.backlog_start, shared.backlog_edit, shared.backlog_move, shared.backlog_done] : []),
   ];
 }
 
@@ -175,6 +175,7 @@ export function assistantToolSpecs(h: ToolHandlers): ToolSpec[] {
       shared.backlog_list,
       shared.backlog_start,
       shared.backlog_edit,
+      shared.backlog_move,
       shared.backlog_done,
   ];
 }
@@ -287,6 +288,16 @@ export function deliveryTools(h: DeliveryToolHandlers, forSession = false) {
         folder: z.string().optional().describe("Absolute path of another folder (default: yours)"),
       },
       async (a) => h.backlog_edit(a),
+      ),
+    backlog_move: spec(
+      "backlog_move",
+      "Move an item of the backlog (待办) to a place in the queue (id from backlog_list), when the owner asks to put it first, next, or at some place. `position`: 1 is the top (done next); past the end puts it last. A done one goes back in the queue there. Not for one being done.",
+      {
+        id: z.string().describe("The item's id"),
+        position: z.number().int().min(1).describe("Its place in the queue, 1 = the top"),
+        folder: z.string().optional().describe("Absolute path of another folder (default: yours)"),
+      },
+      async (a) => h.backlog_move(a),
       ),
     backlog_done: spec(
       "backlog_done",

@@ -296,6 +296,19 @@ describe("Hub: 待办", () => {
     expect(await session.backlog_edit({ id: item.id })).toBe("要写点内容");
     expect(await session.backlog_edit({ id: "b_none", text: "x" })).toBe("待办里没有这件");
     expect(await tools.backlog_edit({ id: item.id, text: "改回来", folder: site })).toContain("改回来");
+    // moving: to a place in the queue, 1 the top; past the end, last; one being done stays
+    await session.backlog_add({ text: "页脚加备案号" });
+    await session.backlog_add({ text: "换字体" });
+    const order = () => hub.backlog.list(backlogFolder(site)).items.filter((i) => i.state === "queued").map((i) => i.text);
+    const font = hub.backlog.list(backlogFolder(site)).items.find((i) => i.text === "换字体")!;
+    expect(order()).toEqual(["页脚加备案号", "换字体"]);
+    expect(await session.backlog_move({ id: font.id, position: 1 })).toBe("已把「换字体」排到第 1 件（共 2 件排队）。");
+    expect(order()).toEqual(["换字体", "页脚加备案号"]);
+    expect(await tools.backlog_move({ id: font.id, position: 9, folder: site })).toBe("已把「换字体」排到第 2 件（共 2 件排队）。");
+    expect(order()).toEqual(["页脚加备案号", "换字体"]);
+    expect(await session.backlog_move({ id: item.id, position: 1 })).toContain("正在做，不能调位置");
+    expect(hub.backlog.get(backlogFolder(site), item.id)).toMatchObject({ state: "doing" });
+    expect(await session.backlog_move({ id: "b_none", position: 1 })).toBe("待办里没有这件");
     // the line both are told
     for (const lang of ["zh", "en"] as const) expect(behaviorText(lang)).toContain(tIn(lang, "backlog.prompt"));
     expect(PAL_PROMPT("Palo")).toContain("backlog_add");
