@@ -176,6 +176,28 @@
           }
         }
       }
+    },
+    "已不在": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No longer there"
+          }
+        }
+      }
+    },
+    "删掉": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

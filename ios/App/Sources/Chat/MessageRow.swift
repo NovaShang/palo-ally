@@ -81,7 +81,7 @@ private struct UserBubble: View {
                     QuoteLine(reply: reply, messageId: message.id)
                 }
                 if let atts = message.attachments, !atts.isEmpty {
-                    AttachmentStrip(attachments: atts)
+                    AttachmentStrip(attachments: atts, source: message.pal)
                 }
                 if !message.text.isEmpty {
                 // A quiet "this is mine" marker, not an accent: the owner's
@@ -265,7 +265,7 @@ private struct AssistantMessage: View {
                         .foregroundStyle(.secondary)
                 }
                 if let atts = message.attachments, !atts.isEmpty {
-                    AttachmentStrip(attachments: atts)
+                    AttachmentStrip(attachments: atts, source: message.pal)
                 }
                 if !message.text.isEmpty && !questionCardOnly && !adoptCardOnly && message.kind != .pending {
                     // One system text view per answer: free selection across
@@ -397,6 +397,8 @@ private struct AttachmentStrip: View {
     @Environment(AppStore.self) private var store
     @Environment(WindowModel.self) private var model
     let attachments: [Attachment]
+    /// Whose conversation it's in (an agent's id; nil: the assistant's), for 「留着」.
+    var source: String? = nil
     @State private var loading: String?
     /// The stream-then-share sheet, for a big file or the card's 分享/导出.
     @State private var shareTarget: FileShareTarget?
@@ -415,13 +417,24 @@ private struct AttachmentStrip: View {
                 }
             }
             ForEach(cards) { a in
-                FileCard(attachment: a, loading: loading == a.id, open: { open(a) }, share: { share(a) })
+                FileCard(attachment: a, loading: loading == a.id, open: { open(a) }, share: { share(a) },
+                         keep: keepable(a) ? { keep(a) } : nil, kept: kept(a))
             }
         }
         .fileShareSheet(item: $shareTarget)
     }
 
     private func key(_ a: Attachment) -> String { a.kind == "artifact" ? "artifact:\(a.id)" : a.id }
+
+    /// A file sent from the computer, not in 成果 yet.
+    private func keepable(_ a: Attachment) -> Bool { a.kind != "artifact" && a.path != nil && !kept(a) }
+    private func kept(_ a: Attachment) -> Bool { a.path.map { store.artifact(atPath: $0) != nil } ?? false }
+
+    /// 「留着」: into 成果, by where it is on the computer.
+    private func keep(_ a: Attachment) {
+        guard let path = a.path else { return }
+        Task { try? await store.keepFile(path: path, source: source) }
+    }
 
     @ViewBuilder private func picture(_ a: Attachment) -> some View {
         let side: CGFloat = pictures.count == 1 ? 180 : 96
@@ -448,6 +461,11 @@ private struct AttachmentStrip: View {
         }
         .frame(width: side, height: side)
         .clipShape(.rect(cornerRadius: 16, style: .continuous))
+        .contextMenu {
+            if keepable(a) {
+                Button { keep(a) } label: { Label("留着", systemImage: "tray.and.arrow.down") }
+            }
+        }
         .accessibilityLabel(a.name ?? String(localized: "图片"))
         .accessibilityAddTraits(.isButton)
     }
@@ -515,6 +533,11 @@ private struct AttachmentStrip: View {
         // every artifact opens beside the conversation, in this window's
         // right pane's 成果 (which shows Markdown, PDFs and images itself),
         // never in a sheet over it. Phones keep the sheet.
+        // An item kept by its path: opened as 成果 opens it (where it is on the computer).
+        if a.kind == "artifact", let item = store.artifact(id: a.id), !item.path.isEmpty {
+            if model.libraryBeside { return model.openArtifact(a.id) }
+            return PaneModal.artifact(a.id, model: model, store: store)
+        }
         let inPane = isWebPage(a) || a.kind == "artifact" && model.libraryBeside
         debugLog("[open] \(a.kind) card (\(a.mediaType)) tapped in \(model.traceName) on \((model.selection ?? .palo).storageKey): layout \(model.layout), beside \(model.libraryBeside), short \(model.shortWindow) → \(inPane ? "right pane" : isMarkdown(a) ? "Markdown sheet" : "QuickLook")")
         if inPane { return model.openArtifact(a.id) }
@@ -591,6 +614,10 @@ private struct FileCard: View {
     let loading: Bool
     let open: () -> Void
     let share: () -> Void
+    /// 「留着」 (nil: it can't be kept, or already is).
+    var keep: (() -> Void)? = nil
+    /// Kept in 成果 since it was sent.
+    var kept = false
 
     var body: some View {
         #if DEBUG || PERF_HARNESS
@@ -615,6 +642,16 @@ private struct FileCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            if let keep, !loading {
+                Button(action: keep) {
+                    Text("留着").font(.footnote.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .tint(.primary)
+                .accessibilityIdentifier("file-keep")
+            }
             if !loading {
                 Button(action: share) {
                     Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(.secondary)
@@ -637,6 +674,7 @@ private struct FileCard: View {
     private var symbol: String {
         let t = attachment.mediaType
         if t.hasPrefix("image/") { return "photo" }
+        if t == "inode/directory" { return "folder" }
         if t == "application/pdf" { return "doc.richtext" }
         if t.contains("html") { return "globe" }
         if t.contains("sheet") || t.contains("csv") || t.contains("excel") { return "tablecells" }
@@ -646,7 +684,7 @@ private struct FileCard: View {
 
     private var detail: String {
         var parts: [String] = []
-        if attachment.kind == "artifact" { parts.append(String(localized: "在成果里")) }
+        if attachment.kind == "artifact" || kept { parts.append(String(localized: "在成果里")) }
         if let s = attachment.size { parts.append(ByteCountFormatter.string(fromByteCount: s, countStyle: .file)) }
         return parts.isEmpty ? String(localized: "点开查看") : parts.joined(separator: " · ")
     }

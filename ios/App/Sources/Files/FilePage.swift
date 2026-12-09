@@ -35,6 +35,9 @@ struct FilePage: View {
     var editKey: ((String) -> String)? = nil
     /// Show another file in this tab (picked from its path while editing).
     var retarget: ((String) -> Void)? = nil
+    /// A web page's storage, kept by this name instead of by its file (an item
+    /// of 成果: its id, so a checklist's ticks outlive a move).
+    var sandboxID: String? = nil
 
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -515,7 +518,7 @@ struct FilePage: View {
     }
 
     /// A web page's own sandbox: one per file.
-    private var sandbox: String { "file-" + FileCache.hashKey(target.id) }
+    private var sandbox: String { sandboxID ?? "file-" + FileCache.hashKey(target.id) }
 
     /// A Markdown file's relative pictures, from the same folder on the computer.
     private var images: FilePreviewWebView.ImageSource {

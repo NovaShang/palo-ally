@@ -328,6 +328,7 @@ struct LibraryView: View {
     private enum Detail { case updated, time }
 
     private func detailText(_ a: Artifact, _ detail: Detail) -> String {
+        if a.missing { return String(localized: "已不在", table: "Library") }
         switch detail {
         case .updated: return String(localized: "\(Copy.relative(a.updatedAt))更新")
         case .time:
@@ -379,11 +380,28 @@ struct LibraryView: View {
             }
             .tint(.orange)
         }
+        .swipeActions(edge: .trailing) {
+            // Hosts that keep paths: out of 成果, the file stays on the computer.
+            if !a.path.isEmpty {
+                Button(role: .destructive) {
+                    Task { try? await store.removeArtifact(a.id) }
+                } label: {
+                    Label { Text("删掉", tableName: "Library") } icon: { Image(systemName: "trash") }
+                }
+            }
+        }
         .contextMenu {
             Button {
                 Task { try? await store.setPinned(a, !a.pinned) }
             } label: {
                 Label(a.pinned ? String(localized: "取消置顶") : String(localized: "置顶"), systemImage: a.pinned ? "pin.slash" : "pin")
+            }
+            if !a.path.isEmpty {
+                Button(role: .destructive) {
+                    Task { try? await store.removeArtifact(a.id) }
+                } label: {
+                    Label { Text("删掉", tableName: "Library") } icon: { Image(systemName: "trash") }
+                }
             }
         }
     }

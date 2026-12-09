@@ -148,6 +148,11 @@ extension DemoHost {
         case "folder":
             guard let f = ownerFolders.first(where: { $0.id == id }) else { throw DemoError(message: "没有这个文件夹") }
             return (f.path, Self.projectFiles)
+        case "artifact":
+            guard artifacts.contains(where: { $0.id == id }) else { throw DemoError(message: "没有这个文件夹") }
+            let prefix = id + "/"
+            return ("\(Self.artifactsRoot)/\(id)", Dictionary(uniqueKeysWithValues: files.filter { $0.key.hasPrefix(prefix) }
+                .map { (String($0.key.dropFirst(prefix.count)), DemoFile(data: $0.value)) }))
         default: throw DemoError(message: "没有这个文件夹")
         }
     }
@@ -155,7 +160,8 @@ extension DemoHost {
     /// The whole disk (`{kind:"root"}`, a preview tab's absolute path): the
     /// made-up folder deepest above it.
     func diskScope(_ path: String) -> (root: String, files: [String: DemoFile]) {
-        let roots: [(String, [String: DemoFile])] = [("\(Self.demoHome)/.paloally/home", Self.homeFiles), (Self.demoHome, Self.ownerHomeFiles)]
+        let roots: [(String, [String: DemoFile])] = [("\(Self.demoHome)/.paloally/home", Self.homeFiles), (Self.demoHome, Self.ownerHomeFiles),
+                                                     (Self.artifactsRoot, files.mapValues { DemoFile(data: $0) })]
             + pals.map { ($0.cwd, Self.projectFiles) } + ownerFolders.map { ($0.path, Self.projectFiles) }
         let inside = roots.filter { !$0.0.isEmpty && path.hasPrefix($0.0 + "/") }
         return inside.max { $0.0.count < $1.0.count } ?? ("/", [:])

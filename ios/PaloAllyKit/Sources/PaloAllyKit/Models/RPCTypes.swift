@@ -24,6 +24,10 @@ public enum RPCMethod {
     public static let artifactList = "artifact.list"
     public static let artifactRead = "artifact.read"
     public static let artifactPin = "artifact.pin"
+    /// 「留着」: a file sent in the conversation, into 成果 by its path on the computer.
+    public static let artifactKeep = "artifact.keep"
+    /// Out of 成果 (its file stays on the computer).
+    public static let artifactRemove = "artifact.remove"
     public static let memoryList = "memory.list"
     public static let memoryRead = "memory.read"
     public static let memoryWrite = "memory.write"
@@ -203,7 +207,7 @@ public enum RPCMethod {
     /// the host's method set exactly.
     public static let all: [String] = [
         hello, sync, chatSend, chatHistory, chatSearch, chatAround, chatRewind, commandsList, modelGet, modelSet, taskGet, taskStop,
-        approvalAnswer, questionAnswer, watchAdd, watchUpdate, watchRemove, artifactList, artifactRead, artifactPin,
+        approvalAnswer, questionAnswer, watchAdd, watchUpdate, watchRemove, artifactList, artifactRead, artifactPin, artifactKeep, artifactRemove,
         memoryList, memoryRead, memoryWrite, settingsUpdate, stop, chatHandleNow, pushRegister, pushUnregister, presence,
         deviceUnpair, auditTail, mediaUpload, mediaUploadChunk, mediaGet, mediaRead,
         hostUpdate, pairInvite, deviceList, deviceRemove, usageGet,
@@ -219,6 +223,8 @@ public enum RPCEventName {
     public static let questionUpdated = "question.updated"
     public static let watchUpdated = "watch.updated"
     public static let artifactUpdated = "artifact.updated"
+    /// An item left 成果.
+    public static let artifactRemoved = "artifact.removed"
     public static let settingsUpdated = "settings.updated"
     public static let status = "status"
     public static let commandsUpdated = "commands.updated"
@@ -253,7 +259,7 @@ public enum RPCEventName {
     public static let backlogUpdated = "backlog.updated"
 
     public static let all: [String] = [
-        chatMessage, chatRewound, taskUpdated, approvalUpdated, questionUpdated, watchUpdated, artifactUpdated, settingsUpdated,
+        chatMessage, chatRewound, taskUpdated, approvalUpdated, questionUpdated, watchUpdated, artifactUpdated, artifactRemoved, settingsUpdated,
         status, commandsUpdated,
     ] + allies + sessions + pals + workbench + [filesChanged, pendingUpdated, backlogUpdated, harnessUpdated, usageUpdated]
 }
@@ -625,6 +631,12 @@ public struct ArtifactPinParams: Codable, Sendable {
     public var id: String
     public var pinned: Bool
     public init(id: String, pinned: Bool) { self.id = id; self.pinned = pinned }
+}
+
+public struct ArtifactKeepParams: Codable, Sendable {
+    public var path: String
+    public var source: String?
+    public init(path: String, source: String? = nil) { self.path = path; self.source = source }
 }
 
 public struct ArtifactResult: Decodable, Sendable {

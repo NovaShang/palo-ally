@@ -144,6 +144,8 @@ enum Copy {
 
 extension Artifact {
     var symbol: String {
+        if view == "images" { return "photo.on.rectangle" }
+        if view == "folder" { return "folder" }
         switch previewStyle {
         case .markdown: return "doc.richtext"
         case .html: return "globe"

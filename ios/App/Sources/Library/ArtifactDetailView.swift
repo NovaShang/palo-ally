@@ -1,10 +1,172 @@
+import ImageIO
 import PaloAllyFilePreview
 import PaloAllyKit
 import QuickLook
 import SwiftUI
 import WebKit
 
+/// An item of 成果, opened where it is on the computer: a file (or a
+/// folder's page) in the file page, a folder of pictures one after another,
+/// any other folder as its files. From a computer whose PaloAlly still copies
+/// its items (no path), the copy's own view.
 struct ArtifactDetailView: View {
+    @Environment(AppStore.self) private var store
+    let artifactID: String
+    var inPane = false
+    var close: (() -> Void)? = nil
+
+    var body: some View {
+        if let a = store.artifact(id: artifactID), !a.path.isEmpty {
+            if a.missing {
+                ContentUnavailableView {
+                    Label { Text("已不在", tableName: "Library") } icon: { Image(systemName: "questionmark.folder") }
+                } description: {
+                    Text(verbatim: a.path)
+                } actions: {
+                    Button(role: .destructive) {
+                        Task { try? await store.removeArtifact(a.id); close?() }
+                    } label: { Text("删掉", tableName: "Library") }
+                }
+                .navigationTitle(a.title)
+            } else if let file = a.openFilePath {
+                FilePage(target: FileTarget(scope: .root, path: file, absolute: file), close: close, inPane: inPane, sandboxID: a.id)
+                    .id(file)
+            } else if a.view == "images" {
+                // A pane's tab: its chip names it, no bar of its own.
+                ArtifactGallery(artifact: a, titled: !inPane)
+            } else {
+                stacked { FileTreeScreen(scope: .artifact(a.id)) }
+            }
+        } else {
+            ArtifactCopyView(artifactID: artifactID, inPane: inPane, close: close)
+        }
+    }
+
+    /// A pane's tab has no navigation of its own: these push their pages in one.
+    @ViewBuilder private func stacked(@ViewBuilder _ content: () -> some View) -> some View {
+        if inPane {
+            NavigationStack { content().modifier(InContentNavigationBar()) }
+        } else {
+            content()
+        }
+    }
+}
+
+/// A folder of pictures in 成果: one after another down the page, each
+/// opening full screen, where a swipe goes to the next.
+struct ArtifactGallery: View {
+    @Environment(AppStore.self) private var store
+    let artifact: Artifact
+    var titled = true
+    @State private var opened: Opened?
+
+    struct Opened: Identifiable { let id: String }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(artifact.imageFiles, id: \.self) { path in
+                    GalleryPicture(artifactID: artifact.id, path: path, version: artifact.updatedAt)
+                        .contentShape(.rect)
+                        .onTapGesture { opened = Opened(id: path) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel(Text(verbatim: (path as NSString).lastPathComponent))
+                }
+            }
+            .padding(16)
+        }
+        .navigationTitle(titled ? artifact.title : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $opened) { start in
+            GalleryPager(artifact: artifact, start: start.id) { opened = nil }
+                .environment(store)
+        }
+        .accessibilityIdentifier("artifact-gallery")
+    }
+}
+
+/// The pictures full screen, swiped through.
+private struct GalleryPager: View {
+    let artifact: Artifact
+    let start: String
+    let close: () -> Void
+    @State private var current: String = ""
+
+    var body: some View {
+        TabView(selection: $current) {
+            ForEach(artifact.imageFiles, id: \.self) { path in
+                GalleryPicture(artifactID: artifact.id, path: path, version: artifact.updatedAt, large: true)
+                    .tag(path)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .background(Color.black.ignoresSafeArea())
+        .overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 32, height: 32)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .tint(.primary)
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(Text("关闭"))
+            .padding(16)
+        }
+        .onAppear { current = start }
+    }
+}
+
+/// One picture of an item, read from the computer and kept for a while.
+private struct GalleryPicture: View {
+    @Environment(AppStore.self) private var store
+    let artifactID: String
+    let path: String
+    let version: Int64
+    var large = false
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    private static let cache = NSCache<NSString, UIImage>()
+    private var key: String { "\(artifactID)/\(path)/\(version)/\(large)" }
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if failed {
+                Image(systemName: "photo").font(.largeTitle).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: large ? .infinity : nil)
+        .task(id: key) { await load() }
+    }
+
+    private func load() async {
+        if let hit = Self.cache.object(forKey: key as NSString) { image = hit; return }
+        guard let data = try? await store.readArtifact(id: artifactID, path: path).data,
+              let picture = Self.downsampled(data, maxPixels: large ? 4096 : 1600) else { failed = true; return }
+        Self.cache.setObject(picture, forKey: key as NSString)
+        image = picture
+    }
+
+    private static func downsampled(_ data: Data, maxPixels: Int) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+              ] as CFDictionary)
+        else { return UIImage(data: data) }
+        return UIImage(cgImage: cg)
+    }
+}
+
+/// An item a computer copied into its own folder (before 成果 kept paths):
+/// read through `artifact.read`, its files one at a time.
+struct ArtifactCopyView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let artifactID: String

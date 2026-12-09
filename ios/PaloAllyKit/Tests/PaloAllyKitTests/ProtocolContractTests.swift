@@ -85,6 +85,8 @@ private let resultTypes: [String: Check] = [
     RPCMethod.artifactList: strict(ArtifactsResult.self),
     RPCMethod.artifactRead: strict(ArtifactChunk.self),
     RPCMethod.artifactPin: strict(ArtifactResult.self),
+    RPCMethod.artifactKeep: strict(ArtifactResult.self),
+    RPCMethod.artifactRemove: strict(OKResult.self),
     RPCMethod.memoryList: strict(MemoryFilesResult.self),
     RPCMethod.memoryRead: strict(MemoryContentResult.self),
     RPCMethod.memoryWrite: strict(MemoryWriteResult.self),
@@ -223,6 +225,7 @@ private let eventTypes: [String: Check] = [
         return issues
     },
     RPCEventName.artifactUpdated: { strictIssues(Artifact.self, $0["artifact"] ?? $0) },
+    RPCEventName.artifactRemoved: { $0["id"]?.stringValue == nil ? ["no id"] : [] },
     RPCEventName.settingsUpdated: { strictIssues(HostSettings.self, $0["settings"] ?? $0) },
     RPCEventName.status: { strictIssues(HostStatus.self, $0["status"] ?? $0) },
     RPCEventName.commandsUpdated: strict(CommandsResult.self),

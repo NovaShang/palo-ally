@@ -60,7 +60,7 @@ final class PreviewImageFiller {
 
     private func fillOne(_ src: String, source: FilePreviewWebView.ImageSource, generation gen: Int) async {
         guard let path = FilePreviewPaths.resolve(src, documentDirectory: source.directory),
-              let mime = FilePreviewImageMIME.forPath(path),
+              let mime = FilePreviewImageMIME.forPath(path) ?? ((path as NSString).pathExtension.lowercased() == "css" ? "text/css" : nil),
               let bytes = await source.load(path),
               bytes.count <= Self.maxBytes,
               gen == generation,

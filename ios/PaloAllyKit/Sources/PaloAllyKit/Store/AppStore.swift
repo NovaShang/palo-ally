@@ -723,6 +723,8 @@ public final class AppStore {
             }
         case RPCEventName.artifactUpdated:
             if let a = try? (data["artifact"] ?? data).decode(Artifact.self) { upsert(artifact: a) }
+        case RPCEventName.artifactRemoved:
+            if let id = data["id"]?.stringValue { artifacts.removeAll { $0.id == id } }
         case RPCEventName.settingsUpdated:
             if let s = try? (data["settings"] ?? data).decode(HostSettings.self) { settings = s }
         case RPCEventName.commandsUpdated:
@@ -1551,6 +1553,23 @@ public final class AppStore {
             throw error
         }
     }
+
+    /// 「留着」: a file sent in the conversation, into 成果 by its path on the computer.
+    @discardableResult
+    public func keepFile(path: String, source: String? = nil) async throws -> Artifact? {
+        let r: ArtifactResult = try await rpc.call(RPCMethod.artifactKeep, params: ArtifactKeepParams(path: path, source: source))
+        if let a = r.artifact { upsert(artifact: a) }
+        return r.artifact
+    }
+
+    /// Out of 成果; the file stays on the computer.
+    public func removeArtifact(_ id: String) async throws {
+        _ = try await rpc.call(RPCMethod.artifactRemove, params: IDParams(id: id), as: OKResult.self)
+        artifacts.removeAll { $0.id == id }
+    }
+
+    /// The item 「留着」 made of a file at `path`, if any.
+    public func artifact(atPath path: String) -> Artifact? { artifacts.first { $0.path == path } }
 
     /// Reads a whole artifact file, following `artifact.read` chunks.
     /// `progress(received, total)` is called after each chunk.

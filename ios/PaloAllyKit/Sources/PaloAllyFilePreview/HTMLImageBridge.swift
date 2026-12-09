@@ -12,8 +12,9 @@ import WebKit
 /// the item, and answers with a `data:` URI, or a miss, which shows a quiet
 /// stub. http(s) images are left alone: they stay blocked.
 ///
-/// Skipped on purpose: CSS `url()` (stylesheets and inline styles) and
-/// `srcset`.
+/// Its own stylesheets (`<link rel="stylesheet" href="style.css">`) come the
+/// same way, at once, as `data:` URIs. Skipped on purpose: CSS `url()`
+/// (inside stylesheets and inline styles) and `srcset`.
 @MainActor
 public final class HTMLImageBridge: NSObject, WKScriptMessageHandler {
     static let handlerName = "paloImages"
@@ -128,26 +129,40 @@ public final class HTMLImageBridge: NSObject, WKScriptMessageHandler {
         ask(img);
       }
 
+      // A stylesheet beside the page: asked for at once (it shapes all of it).
+      function takeStyle(link) {
+        if (link.hasAttribute(ATTR) || !/(^|\s)stylesheet(\s|$)/i.test(link.getAttribute("rel") || "")) { return; }
+        var s = link.getAttribute("href");
+        if (s === null || !isRelative(s)) { return; }
+        link.setAttribute(ATTR, s.trim());
+        link.removeAttribute("href");
+        post(claim([link]));
+      }
+
       function scan(root) {
         if (root.nodeType !== 1) { return; }
         if (root.tagName === "IMG") { take(root); }
+        if (root.tagName === "LINK") { takeStyle(root); }
         var list = root.querySelectorAll ? root.querySelectorAll("img") : [];
         for (var i = 0; i < list.length; i++) { take(list[i]); }
+        var links = root.querySelectorAll ? root.querySelectorAll("link") : [];
+        for (var j = 0; j < links.length; j++) { takeStyle(links[j]); }
       }
 
       function each(src, fn) {
-        document.querySelectorAll("img[" + ATTR + "]").forEach(function (el) {
+        document.querySelectorAll("[" + ATTR + "]").forEach(function (el) {
           if (el.getAttribute(ATTR) === src) { fn(el); }
         });
       }
 
       window.paloImageSet = function (src, uri) {
-        each(src, function (el) { el.src = uri; });
+        each(src, function (el) { if (el.tagName === "LINK") { el.href = uri; } else { el.src = uri; } });
       };
 
       // A miss is a small quiet label in the picture's place, never a blank box.
       window.paloImageFail = function (src) {
         each(src, function (el) {
+          if (el.tagName === "LINK") { return; }
           var span = document.createElement("span");
           span.setAttribute("data-palo-stub", "1");
           span.textContent = "\u{1F5BC} " + (el.getAttribute("alt") || src);

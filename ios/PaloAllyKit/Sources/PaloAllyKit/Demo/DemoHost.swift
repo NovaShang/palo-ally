@@ -155,7 +155,7 @@ public actor DemoHost {
             self.approvals = s.approvals
             self.questions = s.questions
             self.watches = s.watches
-            self.artifacts = s.artifacts
+            self.artifacts = s.artifacts.map(Self.keptByPath)
             self.files = s.files
             self.memory = s.memory
             self.agentMemory = DemoHost.seedAgentMemory(now: Date().epochMillis)
@@ -896,6 +896,21 @@ public actor DemoHost {
             artifacts[i].pinned = p["pinned"]?.boolValue ?? false
             emit(RPCEventName.artifactUpdated, artifacts[i])
             return ["artifact": try .from(artifacts[i])]
+        case RPCMethod.artifactRemove:
+            let aid = p["id"]?.stringValue ?? ""
+            guard artifacts.contains(where: { $0.id == aid }) else { throw DemoError(message: "没有这个资料") }
+            artifacts.removeAll { $0.id == aid }
+            emit(RPCEventName.artifactRemoved, ["id": .string(aid)] as JSONValue)
+            return ["ok": true]
+        case RPCMethod.artifactKeep:
+            let path = p["path"]?.stringValue ?? ""
+            let name = (path as NSString).lastPathComponent
+            let a = Artifact(id: "kept-\(artifacts.count)", title: name, type: (name as NSString).pathExtension, mainFile: name,
+                             source: p["source"]?.stringValue ?? "palo", updatedAt: Date().epochMillis,
+                             files: [ArtifactFile(path: name, size: 0)], path: path, view: "file")
+            artifacts.append(a)
+            emit(RPCEventName.artifactUpdated, a)
+            return ["artifact": try .from(a)]
         // The assistant's memory; with `agent` (a session's id), that agent's
         // (its folder's CLAUDE.md, listed while missing, and its project memory), as the host's.
         case RPCMethod.memoryList:
@@ -1585,8 +1600,12 @@ public actor DemoHost {
             quoted,
             msg(.user, "帮我把下周去上海的机票和酒店比较一下", ago: 4 * hour),
             msg(.assistant, "收到，我在后台比价，好了告诉你。", kind: .task, ago: 4 * hour - min, taskId: "t1"),
-            msg(.assistant, "比好了 ✈️\n\n- 最划算：周二早上 **东航 MU5100**，¥1,280\n- 酒店推荐静安的全季，两晚 ¥960\n\n详细对比放在《上海出行比价》里。",
-                kind: .task, ago: 3 * hour, taskId: "t1"),
+            // With a file it sent (SendUserFile): where it is on the computer, for 「留着」.
+            { var m = msg(.assistant, "比好了 ✈️\n\n- 最划算：周二早上 **东航 MU5100**，¥1,280\n- 酒店推荐静安的全季，两晚 ¥960\n\n详细对比放在《上海出行比价》里。",
+                          kind: .task, ago: 3 * hour, taskId: "t1")
+              m.attachments = [Attachment(id: "file-trip", kind: "file", mediaType: "application/pdf", name: "行程单.pdf", size: 48_210,
+                                          display: "attach", path: "\(DemoHost.demoHome)/Documents/行程单.pdf")]
+              return m }(),
             msg(.user, "周末提醒我给妈妈打电话", channel: .wechat, ago: 2 * hour),
             msg(.assistant, "好嘞，周六上午 10 点提醒你 ☎️", channel: .wechat, ago: 2 * hour - min),
             msg(.assistant, "要给王老师回邮件确认周四的会，需要你点个头。", kind: .approval, ago: 20 * min, approvalId: "a1"),
@@ -1724,6 +1743,9 @@ public actor DemoHost {
             // A PDF of several pages (QuickLook's preview, scrolled).
             Artifact(id: "ar10", title: "体检报告", type: "file", mainFile: "report.pdf", pinned: false, folder: "家务",
                      updatedAt: now - 40 * hour, files: [ArtifactFile(path: "report.pdf", size: Int64(reportPDF.count))]),
+            // A folder of pictures (opened one after another).
+            Artifact(id: "ar30", title: "装修参考", type: "folder", mainFile: "1.jpg", pinned: false, folder: "家务",
+                     updatedAt: now - 28 * hour, files: Self.galleryPictures.map { ArtifactFile(path: $0.0, size: Int64($0.1.count)) }),
         ] + big.enumerated().map { i, b in
             // At a fixed time: a relaunch finds them in the downloaded files.
             Artifact(id: "ar\(11 + i)", title: b.2, type: b.3, mainFile: b.1, pinned: false, folder: "家务",
@@ -1738,6 +1760,7 @@ public actor DemoHost {
             "ar10/report.pdf": reportPDF,
         ].merging(Dictionary(uniqueKeysWithValues: big.enumerated().map { i, b in ("ar\(11 + i)/\(b.1)", b.0) })) { a, _ in a }.merging(Dictionary(uniqueKeysWithValues: more.map { ("\($0.id)/\($0.id).md", Data($0.body.utf8)) })) { a, _ in a }
             .merging(Dictionary(uniqueKeysWithValues: agents.map { ("\($0.id)/\($0.id).md", Data($0.body.utf8)) })) { a, _ in a }
+            .merging(Dictionary(uniqueKeysWithValues: Self.galleryPictures.map { ("ar30/\($0.0)", $0.1) })) { a, _ in a }
         let memory: [String: (scope: MemoryScope, content: String, updatedAt: Int64)] = [
             "user.md": (.core, "# 关于我\n\n- 住在杭州，常去上海出差\n- 喜欢靠窗座位\n- 不吃香菜\n", now - 48 * hour),
             "soul.md": (.core, "# 说话方式\n\n简短、温暖，不啰嗦。重要的事情先说结论。\n", now - 72 * hour),
@@ -1818,6 +1841,28 @@ extension DemoHost {
         }
         ctx.closePDF()
         return data as Data
+    }
+
+    /// 装修参考's pictures: a few of different shapes.
+    static let galleryPictures: [(String, Data)] = [(1600, 1000), (1000, 1400), (1400, 1400), (1800, 900), (1200, 1600)]
+        .enumerated().map { i, s in ("\(i + 1).jpg", demoHeavyJPEG(width: s.0, height: s.1)) }
+
+    /// Where 成果's items are on the made-up computer.
+    static let artifactsRoot = "\(demoHome)/.paloally/home/artifacts"
+
+    /// An item as a host that keeps paths has it: its one file, or its folder
+    /// (a page, or pictures).
+    static func keptByPath(_ a: Artifact) -> Artifact {
+        var a = a
+        let folder = "\(artifactsRoot)/\(a.id)"
+        if a.files.count == 1 {
+            a.path = "\(folder)/\(a.files[0].path)"
+            a.view = "file"
+        } else {
+            a.path = folder
+            a.view = a.type == "folder" ? "images" : "page"
+        }
+        return a
     }
 
     /// A big JPEG (a gradient under noise), to show a picture far larger than the screen.

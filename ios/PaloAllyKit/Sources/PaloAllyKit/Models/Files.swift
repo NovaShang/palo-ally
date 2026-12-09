@@ -7,16 +7,18 @@ import Foundation
 /// Whose files: `{kind:"pal", id}`, `{kind:"palo"}`, `{kind:"home"}`,
 /// `{kind:"folder", id}`, or `{kind:"root"}` (any absolute path).
 public struct FileScope: Codable, Sendable, Hashable {
-    public enum Kind: String, Codable, Sendable { case pal, palo, home, folder, root }
+    public enum Kind: String, Codable, Sendable { case pal, palo, home, folder, artifact, root }
     public var kind: Kind
     public var id: String?
 
-    public init(kind: Kind, id: String? = nil) { self.kind = kind; self.id = kind == .pal || kind == .folder ? id : nil }
+    public init(kind: Kind, id: String? = nil) { self.kind = kind; self.id = kind == .pal || kind == .folder || kind == .artifact ? id : nil }
     public static let palo = FileScope(kind: .palo)
     /// The owner's home folder on the computer (its dot files hidden unless asked for).
     public static let home = FileScope(kind: .home)
     public static func pal(_ id: String) -> FileScope { FileScope(kind: .pal, id: id) }
     public static func folder(_ id: String) -> FileScope { FileScope(kind: .folder, id: id) }
+    /// An item of 成果 that is a folder on the computer, by its id.
+    public static func artifact(_ id: String) -> FileScope { FileScope(kind: .artifact, id: id) }
     /// The whole disk, by absolute path: a right-pane preview tab's file.
     public static let root = FileScope(kind: .root)
 }

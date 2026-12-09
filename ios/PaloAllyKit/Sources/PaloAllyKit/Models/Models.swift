@@ -314,10 +314,12 @@ public struct Attachment: Codable, Sendable, Hashable, Identifiable {
     public var size: Int64?
     /// SendUserFile's hint: "render" shows the content, "attach" just a card.
     public var display: String?
+    /// A file sent from the computer: where it is there (for 「留着」 into 成果).
+    public var path: String?
 
-    public init(id: String, kind: String = "image", mediaType: String, name: String? = nil, size: Int64? = nil, display: String? = nil) {
+    public init(id: String, kind: String = "image", mediaType: String, name: String? = nil, size: Int64? = nil, display: String? = nil, path: String? = nil) {
         self.id = id; self.kind = kind; self.mediaType = mediaType
-        self.name = name; self.size = size; self.display = display
+        self.name = name; self.size = size; self.display = display; self.path = path
     }
 
     public init(from decoder: Decoder) throws {
@@ -328,6 +330,7 @@ public struct Attachment: Codable, Sendable, Hashable, Identifiable {
         name = l.string("name")
         size = l.int64("size")
         display = l.string("display")
+        path = l.string("path")
     }
 
     public var isImage: Bool { mediaType.hasPrefix("image/") }
@@ -721,13 +724,22 @@ public struct Artifact: Codable, Sendable, Hashable, Identifiable {
     public var source: String
     public var updatedAt: Int64
     public var files: [ArtifactFile]
+    /// Where it is on the computer (absolute), a file or a folder; "" from
+    /// hosts that copied it into their own folder (read by `artifact.read`).
+    public var path: String
+    /// How it opens (`file`, a folder's `page`, `images`, `folder`); "" from older hosts.
+    public var view: String
+    /// Its file or folder is no longer on the computer.
+    public var missing: Bool
 
-    enum CodingKeys: String, CodingKey { case id, title, type, mainFile, pinned, folder, source, updatedAt, files }
+    enum CodingKeys: String, CodingKey { case id, title, type, mainFile, pinned, folder, source, updatedAt, files, path, view, missing }
 
     public init(id: String, title: String, type: String, mainFile: String, pinned: Bool = false,
-                folder: String = "", source: String = "", updatedAt: Int64, files: [ArtifactFile] = []) {
+                folder: String = "", source: String = "", updatedAt: Int64, files: [ArtifactFile] = [],
+                path: String = "", view: String = "", missing: Bool = false) {
         self.id = id; self.title = title; self.type = type; self.mainFile = mainFile; self.pinned = pinned
         self.folder = folder; self.source = source; self.updatedAt = updatedAt; self.files = files
+        self.path = path; self.view = view; self.missing = missing
     }
 
     public init(from decoder: Decoder) throws {
@@ -741,6 +753,27 @@ public struct Artifact: Codable, Sendable, Hashable, Identifiable {
         source = l.string("source", or: "")
         updatedAt = l.millis("updatedAt", or: 0)
         files = l.array(ArtifactFile.self, "files", or: [])
+        path = l.string("path", or: "")
+        view = l.string("view", or: "")
+        missing = l.bool("missing") ?? false
+    }
+
+    /// The absolute path of the file it opens to (a file item's own, a
+    /// folder's page), from hosts that say where it is; nil for a folder of
+    /// pictures or files, and from older hosts.
+    public var openFilePath: String? {
+        guard !path.isEmpty else { return nil }
+        switch view {
+        case "file": return path
+        case "page": return mainFile.isEmpty ? nil : (path as NSString).appendingPathComponent(mainFile)
+        default: return nil
+        }
+    }
+
+    /// Its pictures, relative to its folder, in name order (a folder shown as `images`).
+    public var imageFiles: [String] {
+        files.map(\.path).filter { ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"].contains(($0 as NSString).pathExtension.lowercased()) }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// File extension of the main file, lowercased ("md", "html", "pdf", …).
