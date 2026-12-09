@@ -159,12 +159,12 @@ export class Hub {
     this.ledger = new UsageLedger(this.paths.usage, () => this.config.settings.timezone);
 
     this.audit = new Audit(this.paths.audit);
-    this.files = new FileBrowser({ paths: this.paths, audit: this.audit, palCwd: (id) => this.pals?.list().find((p) => p.id === id)?.cwd });
+    this.files = new FileBrowser({ paths: this.paths, audit: this.audit, palCwd: (id) => this.pals?.list().find((p) => p.id === id)?.cwd, artifactFolder: (id) => this.artifacts?.folderOf(id) });
     this.fileWatches = new FileWatches({ files: this.files, bus: this.bus });
     this.chat = new ChatLog(this.paths.chat, this.bus);
     this.tasks = new TaskTracker(this.paths.tasks, this.paths.taskActivity, this.bus, (t, k) => this.proactive.onTaskTransition(t, k));
     this.watches = new WatchStore(this.paths.watches, this.bus);
-    this.artifacts = new ArtifactLibrary(this.paths.artifacts, this.bus);
+    this.artifacts = new ArtifactLibrary(this.paths.artifacts, this.bus, `${this.paths.state}/artifacts.json`);
     this.media = new MediaStore(this.paths.media);
     const claudeDir = deps.sessions?.claudeDir ?? deps.claudeDir ?? claudeConfigDir();
     // The harness (Claude Code): its processes, its transcripts, its sessions and settings.
@@ -570,7 +570,6 @@ export class Hub {
       setTimeout(() => void this.probe.tick(), 5_000);
     }
     if (opts.watchArtifacts !== false) {
-      this.artifacts.watch();
       // 待办 edited by hand (or by an agent's own file tools): the apps follow.
       this.backlog.watch();
     }
@@ -614,7 +613,6 @@ export class Hub {
     this.planUsage.stop();
     this.limits.stop();
     this.conversation.stopIdleCompact();
-    this.artifacts.stop();
     this.backlog.close();
     this.fileWatches.stop();
     this.conversation.close();

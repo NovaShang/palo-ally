@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import type { WechatChannel, WechatReplyTarget } from "../src/channels/types.ts";
 import { handleRpc } from "../src/rpc.ts";
 import type { FakeScript } from "./fakeDriver.ts";
@@ -912,44 +912,42 @@ describe("Hub: images from the app", () => {
 });
 
 describe("Hub: files to the owner (SendUserFile / Artifact)", () => {
-  test("files go to the library and show as cards; temporary ones don't; odd images are converted", async () => {
+  test("sent files show as cards with where they are, not in the library; odd images are converted; Artifact keeps a path", async () => {
     const { hub, pusher, paths } = makeHub();
     const h = hub.toolHandlers();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
     writeFileSync(`${paths.home}/chart.png`, png);
     writeFileSync(`${paths.home}/report.pdf`, "%PDF-1.4 x");
 
-    // kept: relative path, two files, one card each, both in the library
-    expect(await h.SendUserFile({ files: ["chart.png", "report.pdf"], caption: "周报", status: "normal" })).toContain("成果");
+    // relative paths, two files, one card; nothing in the library
+    expect(await h.SendUserFile({ files: ["chart.png", "report.pdf"], caption: "周报", status: "normal" })).toBe("已发给主人");
     const card = hub.chat.since(0).at(-1)!;
     expect(card.text).toBe("周报");
-    expect(card.attachments!.map((a) => a.kind)).toEqual(["artifact", "artifact"]);
+    expect(card.attachments!.map((a) => [a.kind, a.path])).toEqual([["image", `${paths.home}/chart.png`], ["file", `${paths.home}/report.pdf`]]);
     expect(card.attachments![1]!.mediaType).toBe("application/pdf");
-    expect(hub.artifacts.list().map((a) => a.title).sort()).toEqual(["chart.png", "report.pdf"]);
-    // same path again updates, not duplicates
-    await h.SendUserFile({ files: ["report.pdf"], status: "normal" });
-    expect(hub.artifacts.list()).toHaveLength(2);
+    expect(hub.artifacts.list()).toHaveLength(0);
 
-    // temporary: in the conversation only; a TIFF becomes a JPEG
+    // a TIFF becomes a JPEG
     Bun.spawnSync(["sips", "-s", "format", "tiff", `${paths.home}/chart.png`, "--out", `${paths.home}/x.tiff`]);
-    await h.SendUserFile({ files: ["x.tiff"], status: "normal", temporary: true });
-    const tmp = hub.chat.since(0).at(-1)!.attachments![0]!;
-    expect(tmp).toMatchObject({ kind: "image", mediaType: "image/jpeg" });
-    expect(hub.artifacts.list()).toHaveLength(2);
+    await h.SendUserFile({ files: ["x.tiff"], status: "normal" });
+    expect(hub.chat.since(0).at(-1)!.attachments![0]!).toMatchObject({ kind: "image", mediaType: "image/jpeg" });
     // proactive reaches the phone
-    await h.SendUserFile({ files: ["chart.png"], status: "proactive", temporary: true });
+    await h.SendUserFile({ files: ["chart.png"], status: "proactive" });
     await tick(20);
     expect(pusher.pushes.length).toBeGreaterThan(0);
     expect(await h.SendUserFile({ files: ["nope.txt"], status: "normal" })).toContain("没发出去");
 
-    // Artifact: a multi-file page, published again = updated
-    writeFileSync(`${paths.home}/page.html`, '<img src="img/c.png">');
-    expect(await h.Artifact({ file_path: "page.html", title: "看板", files: { "img/c.png": "chart.png" } })).toContain("看板");
+    // Artifact: a page's folder, by its path; published again = the same one
+    mkdirSync(`${paths.home}/board/img`, { recursive: true });
+    writeFileSync(`${paths.home}/board/index.html`, '<img src="img/c.png">');
+    writeFileSync(`${paths.home}/board/img/c.png`, png);
+    expect(await h.Artifact({ file_path: "board", title: "看板" })).toContain("看板");
     const page = hub.artifacts.list().find((a) => a.title === "看板")!;
-    expect(page.files.map((f) => f.path).sort()).toEqual(["img/c.png", "page.html"]);
-    expect(await h.Artifact({ file_path: "page.html", files: { "../evil": "chart.png" } })).toContain("没发布成功");
-    await h.Artifact({ file_path: "page.html" });
+    expect(page).toMatchObject({ path: `${paths.home}/board`, view: "page", mainFile: "index.html" });
+    expect(hub.chat.since(0).at(-1)!.attachments![0]!).toMatchObject({ id: page.id, kind: "artifact", mediaType: "text/html" });
+    await h.Artifact({ file_path: `${paths.home}/board` });
     expect(hub.artifacts.list().filter((a) => a.title === "看板")).toHaveLength(1);
+    expect(await h.Artifact({ file_path: "gone.md" })).toContain("没发布成功");
     cleanup(paths);
   });
 });

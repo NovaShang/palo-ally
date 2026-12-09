@@ -107,7 +107,7 @@ describe("host ↔ app protocol", () => {
     });
     await run("media.get", { id: img.id });
     writeFileSync(`${paths.home}/note.txt`, "hello");
-    await hub.toolHandlers().SendUserFile({ files: ["note.txt"], status: "normal", temporary: true });
+    await hub.toolHandlers().SendUserFile({ files: ["note.txt"], status: "normal" });
     await run("media.read", { id: hub.chat.since(0).at(-1)!.attachments![0]!.id, offset: 0 });
     await hub.toolHandlers().copy_to_clipboard({ text: "123456", label: "验证码" });
     await hub.idle();
@@ -169,10 +169,12 @@ describe("host ↔ app protocol", () => {
     await run("watch.remove", { id: w.id });
     mkdirSync(join(paths.artifacts, "brief"), { recursive: true });
     writeFileSync(join(paths.artifacts, "brief", "brief.md"), "# 晨报\n- 一件事");
-    hub.artifacts.publish("brief", "晨报", "brief.md", "markdown", false, "日常", "palo");
+    const brief = hub.artifacts.publishFile(join(paths.artifacts, "brief", "brief.md"), { title: "晨报", folder: "日常", source: "palo" });
     await run("artifact.list");
-    await run("artifact.read", { id: "brief" });
-    await run("artifact.pin", { id: "brief", pinned: true });
+    await run("artifact.read", { id: brief.id });
+    await run("artifact.pin", { id: brief.id, pinned: true });
+    const kept = await run("artifact.keep", { path: `${paths.home}/note.txt` });
+    await run("artifact.remove", { id: kept.artifact.id });
     await run("memory.list");
     const mem = await run("memory.read", { path: "user.md" });
     // keeps the 称呼 line: an Ally invite carries the owner's name

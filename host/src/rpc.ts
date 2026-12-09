@@ -25,7 +25,7 @@ export interface RpcRequest {
 export const RPC_METHODS = [
   "hello", "sync", "chat.send", "chat.history", "chat.search", "chat.around", "chat.rewind", "commands.list", "model.get", "model.set",
   "task.get", "task.stop", "approval.answer", "question.answer", "watch.add", "watch.update", "watch.remove",
-  "artifact.list", "artifact.read", "artifact.pin", "memory.list", "memory.read", "memory.write",
+  "artifact.list", "artifact.read", "artifact.pin", "artifact.keep", "artifact.remove", "memory.list", "memory.read", "memory.write",
   "settings.update", "stop", "push.register", "push.unregister", "presence", "device.unpair", "audit.tail",
   "media.upload", "media.uploadChunk", "media.get", "media.read",
   "host.update",
@@ -46,7 +46,7 @@ export const RPC_METHODS = [
 
 export const RPC_EVENTS = [
   "chat.message", "chat.rewound", "task.updated", "approval.updated", "question.updated", "watch.updated",
-  "artifact.updated", "settings.updated", "status", "commands.updated",
+  "artifact.updated", "artifact.removed", "settings.updated", "status", "commands.updated",
   "ally.updated", "ally.entry", "sessions.updated", "pals.updated",
   "workspaces.updated", "workbench.updated", "files.changed", "pending.updated", "backlog.updated", "harness.updated", "usage.updated",
 ] as const;
@@ -247,6 +247,14 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
       return hub.artifacts.read(String(p.id), p.path, Number(p.offset ?? 0), Number(p.length ?? 256 * 1024), p.stream === true);
     case "artifact.pin":
       return { artifact: hub.artifacts.pin(String(p.id), !!p.pinned) };
+    // 「留着」 on a file sent in the conversation: into 成果, by its path on the computer.
+    case "artifact.keep":
+      ownerOnly(ctx, t("files.err.owner"));
+      if (typeof p.path !== "string" || !p.path.startsWith("/")) throw new Error(t("files.err.notFound"));
+      return { artifact: hub.artifacts.publishFile(p.path, { ...(typeof p.title === "string" ? { title: p.title } : {}), source: typeof p.source === "string" && p.source ? p.source : "palo" }) };
+    case "artifact.remove":
+      hub.artifacts.remove(String(p.id));
+      return { ok: true };
     // The assistant's memory; with `agent` (a Pal's id), that agent's.
     case "memory.list": {
       const mem = hub.memoryOf(p.agent);

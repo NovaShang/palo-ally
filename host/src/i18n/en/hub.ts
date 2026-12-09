@@ -95,7 +95,6 @@ export const enHub: Record<keyof typeof zhHub, string> = {
   "tool.notUpdated": "Not updated: {err}",
   "tool.notSent": "Not sent ({file}): {err}",
   "tool.sentTemp": "Sent to the owner",
-  "tool.sentSaved": "Sent to the owner and saved in their library",
   "tool.published": "Published: {title} ({n} file(s), in the owner's library)",
   "tool.notPublished": "Not published: {err}",
   "tool.nothingToCopy": "Nothing to copy",

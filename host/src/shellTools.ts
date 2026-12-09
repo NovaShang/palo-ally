@@ -178,23 +178,17 @@ export function makeDeliveryTools(d: DeliveryDeps): DeliveryToolHandlers {
   const post = (tool: string, m: Omit<ChatMessage, "seq" | "id" | "ts">): ChatMessage => (session ? session.card(m, tool) : d.chat.add(m));
   const by = session ? `pal:${session.id}` : "assistant";
   return {
-    // Modelled on Claude Code's own SendUserFile (same parameters, plus
-    // `temporary`): each file is kept in the library unless the assistant is
-    // sure it's throwaway, shown in the conversation as a card, pushed when
-    // proactive, and sent to WeChat when the owner is there.
-    SendUserFile: async ({ files, caption, status, display, temporary }) => {
+    // Modelled on Claude Code's own SendUserFile (same parameters): each file
+    // is shown in the conversation as a card (with where it is on the
+    // computer, for 「留着」 into 成果), pushed when proactive, and sent to
+    // WeChat when the owner is there. It isn't kept in 成果 by itself.
+    SendUserFile: async ({ files, caption, status, display }) => {
       const atts: Attachment[] = [];
       const sent: string[] = [];
       for (const f of files) {
         const path = resolve(d.cwd, f);
         try {
-          if (temporary) {
-            atts.push({ ...d.media.saveFile(path), ...(display ? { display } : {}) });
-          } else {
-            const a = d.artifacts.publishFile(path, { source });
-            const size = a.files.find((x) => x.path === a.mainFile)?.size;
-            atts.push({ id: a.id, kind: "artifact", mediaType: mimeOf(path), name: a.title, ...(size != null ? { size } : {}), ...(display ? { display } : {}) });
-          }
+          atts.push({ ...d.media.saveFile(path), path, ...(display ? { display } : {}) });
           sent.push(path);
         } catch (e) {
           return t("tool.notSent", { file: f, err: e instanceof Error ? e.message : String(e) });
@@ -209,25 +203,25 @@ export function makeDeliveryTools(d: DeliveryDeps): DeliveryToolHandlers {
         attachments: atts,
         ...(proactive ? { proactive: true } : {}),
       });
-      d.audit.log("file.sent", { files: sent, temporary: !!temporary, proactive });
+      d.audit.log("file.sent", { files: sent, proactive });
       if (proactive) void d.router.proactive(msg, pushTitle());
       const target = d.ownerChannel() === "wechat" ? d.wechat?.ownerTarget?.() : null;
       if (target && d.wechat?.sendFile) {
         for (const p of sent) await d.wechat.sendFile(target, p).catch(() => false);
       }
-      return temporary ? t("tool.sentTemp") : t("tool.sentSaved");
+      return t("tool.sentTemp");
     },
     // Modelled on Claude Code's own Artifact publish: a page or document the
     // owner keeps and revisits; same path again = an update of the same one.
-    Artifact: async ({ file_path, title, description, files, folder }) => {
+    Artifact: async ({ file_path, title, description, folder }) => {
       try {
-        const a = d.artifacts.publishFile(resolve(d.cwd, file_path), { title, files, folder, source });
+        const a = d.artifacts.publishFile(resolve(d.cwd, file_path), { title, folder, source });
         post("Artifact", {
           role: "assistant",
           kind: "text",
           text: description?.trim() ?? "",
           channel: d.ownerChannel(),
-          attachments: [{ id: a.id, kind: "artifact", mediaType: mimeOf(join(a.id, a.mainFile)), name: a.title, display: "render" }],
+          attachments: [{ id: a.id, kind: "artifact", mediaType: a.view === "file" || a.view === "page" ? mimeOf(a.mainFile) : "inode/directory", name: a.title, display: "render" }],
         });
         d.audit.log("artifact.published", { id: a.id, files: a.files.length });
         return t("tool.published", { title: a.title, n: a.files.length });

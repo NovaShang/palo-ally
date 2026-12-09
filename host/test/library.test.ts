@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ArtifactLibrary, CHUNK, STREAM_CHUNK } from "../src/artifacts.ts";
 import { Bus } from "../src/bus.ts";
@@ -8,81 +9,131 @@ import { MemoryView } from "../src/memory.ts";
 import { cleanup, tmpPaths } from "./helpers.ts";
 
 describe("ArtifactLibrary", () => {
-  test("lists pinned first then newest; infers metadata for unpublished folders", () => {
+  test("the older library's folders become the list once: one file, or the folder; their meta.json read, nothing moved", () => {
+    const paths = tmpPaths();
+    const dir = paths.artifacts;
+    mkdirSync(join(dir, "brief-1a2b"));
+    writeFileSync(join(dir, "brief-1a2b", "brief.md"), "# 晨报");
+    writeFileSync(join(dir, "brief-1a2b", "meta.json"), JSON.stringify({ title: "每日晨报", mainFile: "brief.md", pinned: true, folder: "日常", source: "palo", updatedAt: 1_000 }));
+    mkdirSync(join(dir, "board", "img"), { recursive: true });
+    writeFileSync(join(dir, "board", "page.html"), "<img src=img/a.png>");
+    writeFileSync(join(dir, "board", "notes.md"), "x");
+    writeFileSync(join(dir, "board", "img", "a.png"), "x");
+    writeFileSync(join(dir, "board", "meta.json"), JSON.stringify({ title: "看板", mainFile: "page.html" }));
+    mkdirSync(join(dir, "loose"));
+    writeFileSync(join(dir, "loose", "notes.md"), "# hi");
+    mkdirSync(join(dir, "empty"));
+    const listPath = join(paths.state, "artifacts.json");
+    const lib = new ArtifactLibrary(dir, new Bus(), listPath);
+    const byId = Object.fromEntries(lib.list().map((a) => [a.id, a]));
+    expect(Object.keys(byId).sort()).toEqual(["board", "brief-1a2b", "loose"]);
+    expect(byId["brief-1a2b"]).toMatchObject({ title: "每日晨报", pinned: true, folder: "日常", source: "palo", path: join(dir, "brief-1a2b", "brief.md"), view: "file", mainFile: "brief.md" });
+    // several files: the folder, opening the page it opened before
+    expect(byId.board).toMatchObject({ title: "看板", path: join(dir, "board"), view: "page", mainFile: "page.html" });
+    expect(byId.board!.files.map((f) => f.path).sort()).toEqual(["img/a.png", "notes.md", "page.html"]);
+    // no meta.json: the folder's name
+    expect(byId.loose).toMatchObject({ title: "loose", path: join(dir, "loose", "notes.md"), pinned: false, folder: "" });
+    expect(existsSync(join(dir, "board", "meta.json"))).toBe(true);
+    // done once: a folder gone after is an item that's no longer there
+    rmSync(join(dir, "loose"), { recursive: true });
+    mkdirSync(join(dir, "later"));
+    writeFileSync(join(dir, "later", "x.md"), "x");
+    const again = new ArtifactLibrary(dir, new Bus(), listPath);
+    expect(again.list().map((a) => a.id).sort()).toEqual(["board", "brief-1a2b", "loose"]);
+    expect(again.get("loose")).toMatchObject({ missing: true, files: [] });
+    cleanup(paths);
+  });
+
+  test("published by path, nothing copied: the same path is the same item; its group kept, cleaned, removable; pin; remove", () => {
     const paths = tmpPaths();
     const events: any[] = [];
     const bus = new Bus();
     bus.on((e, d) => events.push([e, d]));
-    const lib = new ArtifactLibrary(paths.artifacts, bus);
-    mkdirSync(join(paths.artifacts, "loose"));
-    writeFileSync(join(paths.artifacts, "loose", "notes.md"), "# hi");
-    mkdirSync(join(paths.artifacts, "daily"));
-    writeFileSync(join(paths.artifacts, "daily", "brief.md"), "# 晨报");
-    writeFileSync(join(paths.artifacts, "daily", "chart.png"), Buffer.alloc(10));
-    const old = (Date.now() - 86400_000) / 1000;
-    utimesSync(join(paths.artifacts, "loose", "notes.md"), old, old);
-    let list = lib.list();
-    expect(list.map((a) => a.id)).toEqual(["daily", "loose"]);
-    expect(list[1]).toMatchObject({ title: "loose", mainFile: "notes.md", type: "md", pinned: false });
-
-    lib.publish("loose", "随手笔记", "notes.md", "markdown", true);
-    list = lib.list();
-    expect(list[0]!.id).toBe("loose"); // pinned wins
-    expect(list[0]!.title).toBe("随手笔记");
-    expect(events.some(([e, d]) => e === "artifact.updated" && d.id === "loose")).toBe(true);
-    expect(() => lib.publish("../evil", "x", "a")).toThrow();
+    const lib = new ArtifactLibrary(paths.artifacts, bus, join(paths.state, "artifacts.json"));
+    const file = join(paths.root, "plan.md");
+    writeFileSync(file, "# 计划");
+    const a = lib.publishFile(file, { title: "计划", folder: "  旅行/家里\n ", source: "palo" });
+    expect(a).toMatchObject({ title: "计划", folder: "旅行 家里", path: file, view: "file", mainFile: "plan.md", files: [{ path: "plan.md", size: 8 }] });
+    expect(readdirSync(paths.artifacts)).toEqual([]);
+    expect(events.some(([e, d]) => e === "artifact.updated" && d.id === a.id)).toBe(true);
+    // again: same one, title and group kept unless given
+    expect(lib.publishFile(file)).toMatchObject({ id: a.id, title: "计划", folder: "旅行 家里" });
+    expect(lib.publishFile(file, { folder: "x".repeat(80) }).folder).toHaveLength(30);
+    expect(lib.publishFile(file, { folder: "" }).folder).toBe("");
+    expect(lib.list()).toHaveLength(1);
+    // another file of the same name elsewhere: its own item
+    mkdirSync(join(paths.root, "b"));
+    writeFileSync(join(paths.root, "b", "plan.md"), "y");
+    expect(lib.publishFile(join(paths.root, "b", "plan.md")).id).not.toBe(a.id);
+    expect(lib.pin(a.id, true).pinned).toBe(true);
+    expect(lib.list()[0]!.id).toBe(a.id);
+    expect(() => lib.publishFile(join(paths.root, "nope.md"))).toThrow();
+    lib.remove(a.id);
+    expect(existsSync(file)).toBe(true);
+    expect(events.at(-1)).toEqual(["artifact.removed", { id: a.id }]);
+    expect(lib.list()).toHaveLength(1);
+    // the list is kept
+    expect(new ArtifactLibrary(paths.artifacts, new Bus(), join(paths.state, "artifacts.json")).list()).toHaveLength(1);
     cleanup(paths);
   });
 
-  test("folder: a short group name the assistant gives, kept when published again, cleaned, removable", () => {
+  test("a folder opens as its page, its one document, its pictures, or its files", () => {
     const paths = tmpPaths();
-    const lib = new ArtifactLibrary(paths.artifacts, new Bus());
-    mkdirSync(join(paths.artifacts, "bills"));
-    writeFileSync(join(paths.artifacts, "bills", "bills.md"), "# 账单");
-    expect(lib.get("bills")!.folder).toBe(""); // nothing said: not in any group
-    expect(lib.publish("bills", "水电煤", "bills.md", "markdown", false, "  理财/家里\n ").folder).toBe("理财 家里");
-    // published again without a folder: it stays where it was
-    expect(lib.publish("bills", "水电煤", "bills.md").folder).toBe("理财 家里");
-    expect(lib.list()[0]!.folder).toBe("理财 家里");
-    expect(lib.publish("bills", "水电煤", "bills.md", undefined, undefined, "x".repeat(80)).folder).toHaveLength(30);
-    expect(lib.publish("bills", "水电煤", "bills.md", undefined, undefined, "").folder).toBe("");
-    // publishFile passes it through
-    writeFileSync(join(paths.home, "plan.md"), "# 计划");
-    expect(lib.publishFile(join(paths.home, "plan.md"), { folder: "旅行" }).folder).toBe("旅行");
-    expect(lib.publishFile(join(paths.home, "plan.md")).folder).toBe("旅行");
+    const lib = new ArtifactLibrary(paths.artifacts, new Bus(), join(paths.state, "artifacts.json"));
+    const folder = (name: string, files: string[]) => {
+      for (const f of files) {
+        mkdirSync(join(paths.root, name, f, ".."), { recursive: true });
+        writeFileSync(join(paths.root, name, f), "x");
+      }
+      return lib.publishFile(join(paths.root, name));
+    };
+    expect(folder("site", ["index.html", "about.html", "a.png"])).toMatchObject({ view: "page", mainFile: "index.html", type: "html" });
+    expect(folder("report", ["report.md", "data.csv", "a.png"])).toMatchObject({ view: "page", mainFile: "report.md" });
+    expect(folder("shots", ["1.png", "2.jpg", "3.webp", "list.txt"])).toMatchObject({ view: "images", type: "folder" });
+    expect(folder("code", ["a.ts", "b.ts", "c.md", "d.md"])).toMatchObject({ view: "folder", type: "folder" });
     cleanup(paths);
   });
 
-  test("chunked reads, path traversal refused, change detection", () => {
+  test("the older copies: publishing the file again (from where it was) or one in its folder is that item", () => {
     const paths = tmpPaths();
-    const bus = new Bus();
-    const lib = new ArtifactLibrary(paths.artifacts, bus);
-    mkdirSync(join(paths.artifacts, "big"));
-    const data = Buffer.alloc(CHUNK + 100, 7);
-    writeFileSync(join(paths.artifacts, "big", "blob.pdf"), data);
-    const a = lib.read("big", "blob.pdf");
-    expect(a.mime).toBe("application/pdf");
-    expect(a.eof).toBe(false);
-    expect(Buffer.from(a.data, "base64").length).toBe(CHUNK);
-    const b = lib.read("big", "blob.pdf", CHUNK);
-    expect(b.eof).toBe(true);
-    expect(Buffer.from(b.data, "base64").length).toBe(100);
+    const dir = paths.artifacts;
+    const src = join(paths.root, "work");
+    mkdirSync(src);
+    writeFileSync(join(src, "report.html"), "new");
+    const tag = createHash("sha1").update(src).digest("hex").slice(0, 4);
+    mkdirSync(join(dir, `report-${tag}`));
+    writeFileSync(join(dir, `report-${tag}`, "report.html"), "old");
+    mkdirSync(join(dir, "daily"));
+    writeFileSync(join(dir, "daily", "a.md"), "x");
+    writeFileSync(join(dir, "daily", "b.md"), "y");
+    const lib = new ArtifactLibrary(dir, new Bus(), join(paths.state, "artifacts.json"));
+    expect(lib.publishFile(join(src, "report.html"))).toMatchObject({ id: `report-${tag}`, path: join(src, "report.html") });
+    // a file in an older item's folder: that item, still the folder
+    expect(lib.publishFile(join(dir, "daily", "b.md"), { title: "日报" })).toMatchObject({ id: "daily", title: "日报", path: join(dir, "daily") });
+    expect(lib.list()).toHaveLength(2);
+    cleanup(paths);
+  });
+
+  test("chunked reads of its own files only", () => {
+    const paths = tmpPaths();
+    const lib = new ArtifactLibrary(paths.artifacts, new Bus(), join(paths.state, "artifacts.json"));
+    mkdirSync(join(paths.root, "big"));
+    writeFileSync(join(paths.root, "big", "blob.pdf"), Buffer.alloc(CHUNK + 100, 7));
+    writeFileSync(join(paths.root, "big", "large.pdf"), Buffer.alloc(STREAM_CHUNK + 5, 3));
+    const folder = lib.publishFile(join(paths.root, "big"));
+    const a = lib.read(folder.id, "blob.pdf");
+    expect([a.mime, a.eof, Buffer.from(a.data, "base64").length]).toEqual(["application/pdf", false, CHUNK]);
+    const b = lib.read(folder.id, "blob.pdf", CHUNK);
+    expect([b.eof, Buffer.from(b.data, "base64").length]).toEqual([true, 100]);
     // Downloaded to the app's disk (`stream`): up to 1 MiB a chunk.
-    writeFileSync(join(paths.artifacts, "big", "large.pdf"), Buffer.alloc(STREAM_CHUNK + 5, 3));
-    expect(Buffer.from(lib.read("big", "large.pdf", 0, STREAM_CHUNK, true).data, "base64").length).toBe(STREAM_CHUNK);
-    expect(Buffer.from(lib.read("big", "large.pdf", 0, STREAM_CHUNK).data, "base64").length).toBe(CHUNK);
-    const tail = lib.read("big", "large.pdf", STREAM_CHUNK, STREAM_CHUNK, true);
-    expect([Buffer.from(tail.data, "base64").length, tail.eof]).toEqual([5, true]);
-    expect(() => lib.read("big", "../../config.json")).toThrow("不在成果文件夹里");
-    expect(() => lib.read("../state", "x")).toThrow();
-
-    lib.watch(60_000);
-    expect(lib.scan()).toHaveLength(0);
-    const future = Date.now() / 1000 + 5;
-    writeFileSync(join(paths.artifacts, "big", "blob.pdf"), "v2");
-    utimesSync(join(paths.artifacts, "big", "blob.pdf"), future, future);
-    expect(lib.scan().map((x) => x.id)).toEqual(["big"]);
-    lib.stop();
+    expect(Buffer.from(lib.read(folder.id, "large.pdf", 0, STREAM_CHUNK, true).data, "base64").length).toBe(STREAM_CHUNK);
+    expect(Buffer.from(lib.read(folder.id, "large.pdf", 0, STREAM_CHUNK).data, "base64").length).toBe(CHUNK);
+    expect(() => lib.read(folder.id, "../../config.json")).toThrow("不在成果文件夹里");
+    // a file item: that file, not its neighbours
+    const one = lib.publishFile(join(paths.root, "big", "blob.pdf"));
+    expect(lib.read(one.id).size).toBe(CHUNK + 100);
+    expect(() => lib.read(one.id, "large.pdf")).toThrow();
+    expect(() => lib.read("nope")).toThrow();
     cleanup(paths);
   });
 });
@@ -150,14 +201,16 @@ describe("ArtifactLibrary robustness", () => {
   test("dangling and escaping symlinks don't break listing or reads", async () => {
     const { symlinkSync } = await import("node:fs");
     const paths = tmpPaths();
-    const lib = new ArtifactLibrary(paths.artifacts, new Bus());
-    mkdirSync(join(paths.artifacts, "a"));
-    writeFileSync(join(paths.artifacts, "a", "ok.md"), "# ok");
-    symlinkSync("/nonexistent/x", join(paths.artifacts, "a", "dangling"));
-    symlinkSync("/", join(paths.artifacts, "a", "root"));
-    symlinkSync(paths.config, join(paths.artifacts, "a", "secret.json"));
-    expect(lib.list()[0]!.files.map((f) => f.path)).toEqual(["ok.md"]);
-    expect(() => lib.read("a", "secret.json")).toThrow();
+    const lib = new ArtifactLibrary(paths.artifacts, new Bus(), join(paths.state, "artifacts.json"));
+    const a = join(paths.root, "a");
+    mkdirSync(a);
+    writeFileSync(join(a, "ok.md"), "# ok");
+    symlinkSync("/nonexistent/x", join(a, "dangling"));
+    symlinkSync("/", join(a, "root"));
+    symlinkSync(paths.config, join(a, "secret.json"));
+    const item = lib.publishFile(a);
+    expect(item.files.map((f) => f.path)).toEqual(["ok.md"]);
+    expect(() => lib.read(item.id, "secret.json")).toThrow();
     cleanup(paths);
   });
 });

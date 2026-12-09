@@ -77,6 +77,8 @@ export interface Attachment {
   name?: string;
   size?: number;
   display?: "render" | "attach"; // SendUserFile's hint: show it, or just a file card
+  /** A file sent from the computer: where it is there, so the owner can keep it in 成果 (「留着」). */
+  path?: string;
 }
 
 export type TaskStatus = "running" | "done" | "failed" | "needs_input" | "stopped";
@@ -299,6 +301,16 @@ export interface Artifact {
   source?: string;
   updatedAt: number;
   files: { path: string; size: number }[];
+  /** Where it is on the computer (absolute): a file, or a folder. */
+  path: string;
+  /**
+   * How it opens: `file` its file; a folder's `page` its mainFile (its
+   * index.html, or its one page or document), `images` its pictures one
+   * after another, `folder` its files to browse.
+   */
+  view: "file" | "page" | "images" | "folder";
+  /** Its file or folder is no longer there. */
+  missing?: boolean;
 }
 
 /**

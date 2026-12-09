@@ -18,7 +18,7 @@ import { newId, readJson, writeJson } from "./util.ts";
 // absolute path, for a right-pane preview tab (it keeps the file's absolute
 // path); nothing is held back there for now.
 
-export type FileScope = { kind: "pal"; id: string } | { kind: "palo" } | { kind: "home" } | { kind: "folder"; id: string } | { kind: "root" };
+export type FileScope = { kind: "pal"; id: string } | { kind: "palo" } | { kind: "home" } | { kind: "folder"; id: string } | { kind: "artifact"; id: string } | { kind: "root" };
 
 export interface FileEntry {
   name: string;
@@ -53,6 +53,8 @@ export interface FileBrowserDeps {
   audit: Audit;
   /** A Pal's project folder (its cwd), by Pal id. */
   palCwd: (id: string) => string | undefined;
+  /** An item of 成果's folder (a file's own folder), by its id. */
+  artifactFolder?: (id: string) => string | undefined;
   /** `~` (tests point it at a temp folder). */
   homeDir?: () => string;
   now?: () => number;
@@ -80,6 +82,7 @@ export class FileBrowser {
     if (scope.kind === "palo") dir = this.d.paths.home;
     else if (scope.kind === "home") dir = this.home();
     else if (scope.kind === "pal") dir = this.d.palCwd(scope.id);
+    else if (scope.kind === "artifact") dir = this.d.artifactFolder?.(scope.id);
     else dir = this.folders().find((f) => f.id === scope.id)?.path;
     if (!dir) throw new Error(t("files.err.noScope"));
     const real = realOrNull(dir);
@@ -447,7 +450,7 @@ export function parseScope(v: unknown): FileScope {
   if (s && s.kind === "palo") return { kind: "palo" };
   if (s && s.kind === "home") return { kind: "home" };
   if (s && s.kind === "root") return { kind: "root" };
-  if (s && (s.kind === "pal" || s.kind === "folder") && typeof s.id === "string" && s.id) return { kind: s.kind, id: s.id.slice(0, 100) };
+  if (s && (s.kind === "pal" || s.kind === "folder" || s.kind === "artifact") && typeof s.id === "string" && s.id) return { kind: s.kind, id: s.id.slice(0, 100) };
   throw new Error(t("files.err.noScope"));
 }
 

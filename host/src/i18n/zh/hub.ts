@@ -93,7 +93,6 @@ export const zhHub = {
   "tool.notUpdated": "没更新：{err}",
   "tool.notSent": "没发出去（{file}）：{err}",
   "tool.sentTemp": "已发给主人",
-  "tool.sentSaved": "已发给主人，也存进了成果",
   "tool.published": "已发布：{title}（{n} 个文件，在主人的成果里）",
   "tool.notPublished": "没发布成功：{err}",
   "tool.nothingToCopy": "没有要复制的内容",

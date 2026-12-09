@@ -227,9 +227,9 @@ describe("a session's tools that reach the owner", () => {
     const before = t.hub.chat.recent(50).length;
     await palOpts(t).sessionTools!.SendUserFile({ files: ["chart.txt"], caption: "图表", status: "normal" });
     const live = t.events.find((e) => e.event === "chat.message" && e.data.pal === pal.id && e.data.attachments?.length);
-    expect(live!.data).toMatchObject({ role: "assistant", text: "图表", attachments: [{ kind: "artifact", name: "chart.txt" }] });
+    expect(live!.data).toMatchObject({ role: "assistant", text: "图表", attachments: [{ kind: "file", name: "chart.txt", path: join(t.project, "chart.txt") }] });
     expect(t.hub.chat.recent(50).length).toBe(before);
-    expect(t.hub.artifacts.list().find((a) => a.mainFile === "chart.txt")!.source).toBe(pal.id);
+    expect(t.hub.artifacts.list()).toHaveLength(0);
     // read back from its transcript: the tool call carries the same id the live message had
     const entries = [{ type: "assistant", uuid: "a1", timestamp: "2026-10-19T10:00:00Z", message: { id: "msg_1", model: "m", content: [{ type: "tool_use", id: live!.data.id, name: "mcp__paloally__SendUserFile", input: { files: ["chart.txt"], status: "normal" } }] } }];
     const msgs = toPalMessages(entries as any, { pal: pal.id, assistantName: "Palo", paloName: "Palo", recall: (u) => t.hub.media.recall(u) });

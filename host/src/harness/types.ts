@@ -162,8 +162,8 @@ export interface ToolHandlers {
   backlog_move(args: { id: string; position: number; folder?: string }): Promise<string>;
   backlog_done(args: { id: string; folder?: string }): Promise<string>;
   copy_to_clipboard(args: { text: string; label?: string }): Promise<string>;
-  SendUserFile(args: { files: string[]; caption?: string; status: "normal" | "proactive"; display?: "render" | "attach"; temporary?: boolean }): Promise<string>;
-  Artifact(args: { file_path: string; title?: string; description?: string; files?: Record<string, string>; folder?: string }): Promise<string>;
+  SendUserFile(args: { files: string[]; caption?: string; status: "normal" | "proactive"; display?: "render" | "attach" }): Promise<string>;
+  Artifact(args: { file_path: string; title?: string; description?: string; folder?: string }): Promise<string>;
   ally_list(): Promise<string>;
   ally_send(args: { to: string; text: string; urgent?: boolean; slots?: { start: string; end: string }[]; replyTo?: string }): Promise<string>;
   // Pals and the computer's other Claude Code sessions (docs/pals-prd.md §6).

@@ -58,6 +58,17 @@ function world() {
 const site = { kind: "pal", id: "pal_site" } as const;
 
 describe("files", () => {
+  test("an item of 成果 that is a folder: its files, by its id; an unknown id refused", () => {
+    const { paths, audit, project, home } = world();
+    const files = new FileBrowser({ paths, audit, palCwd: () => undefined, homeDir: () => home, artifactFolder: (id) => (id === "site-1a2b" ? project : undefined) });
+    expect(parseScope({ kind: "artifact", id: "site-1a2b" })).toEqual({ kind: "artifact", id: "site-1a2b" });
+    const scope = { kind: "artifact", id: "site-1a2b" } as const;
+    expect(files.list(scope).entries.map((e) => e.name)).toContain("README.md");
+    expect(Buffer.from(files.read(scope, "README.md", 0, 1024, "dev").data, "base64").toString()).toBe("# Site\n");
+    expect(() => files.read(scope, "../../secret.txt", 0, 1024, "dev")).toThrow();
+    expect(() => files.list({ kind: "artifact", id: "nope" })).toThrow();
+  });
+
   test("the owner's home: listed and searched, its dot files only when asked for, PaloAlly's own state never", () => {
     const { files, home } = world();
     mkdirSync(join(home, ".ssh"), { recursive: true });
