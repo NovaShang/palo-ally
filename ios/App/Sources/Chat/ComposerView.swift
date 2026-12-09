@@ -117,10 +117,15 @@ struct ComposerView: View {
     /// smaller buttons, tighter margins (the tiles need the room).
     private static let compactHeight: CGFloat = 30
     private static let compactButtonHeight: CGFloat = 30
+    /// The Mac's own page: one line of text with a little air, smaller buttons.
+    private static let macHeight: CGFloat = 40
+    private static let macButtonHeight: CGFloat = 34
 
     private var docked: Bool { !keyboardUp }
     /// The compact composer (a tile on the Mac).
     private var compact: Bool { tile != nil }
+    /// The Mac's page (not a tile): tighter than the phone's.
+    private var macPage: Bool { Platform.isMac && !compact }
     /// Concentric only when the composer actually spans the display's bottom
     /// corners (the phone layout); beside a sidebar or inspector it's a
     /// regular floating capsule with even margins.
@@ -135,14 +140,18 @@ struct ComposerView: View {
     }
     private var capsuleRadius: CGFloat {
         if compact { return Self.compactHeight / 2 }
+        if macPage { return Self.macHeight / 2 }
         return docked ? Self.dockedRadius : Self.editingRadius
     }
     private var rowHeight: CGFloat {
         if compact { return Self.compactHeight }
+        if macPage { return Self.macHeight }
         return docked ? Self.dockedHeight : Self.editingHeight
     }
     /// The +, mic and send buttons' height (their tap area).
-    private var buttonHeight: CGFloat { compact ? Self.compactButtonHeight : 44 }
+    private var buttonHeight: CGFloat { compact ? Self.compactButtonHeight : macPage ? Self.macButtonHeight : 44 }
+    /// The +, mic and send buttons' width.
+    private var buttonWidth: CGFloat { compact ? 32 : macPage ? 34 : 40 }
     /// The composer sits above the home-indicator inset; docked, the capsule
     /// goes `sideInset` from the screen's bottom edge — into that inset when
     /// the inset is the larger of the two.
@@ -392,6 +401,28 @@ struct ComposerView: View {
             trailingButton.padding(.bottom, buttonLift)
         }
         .frame(minHeight: rowHeight)
+        // While editing, a press anywhere in the capsule but its text and
+        // buttons talks too (the text's own press is the field's, below);
+        // a click there writes.
+        .background {
+            if !idle {
+                Color.clear
+                    .contentShape(.rect)
+                    .composerPress(ComposerPressGesture(
+                        holdThreshold: Self.editHoldSeconds,
+                        space: .named(Self.capsuleSpace),
+                        pointerSlop: Self.editPointerSlop,
+                        shouldCommit: { beginHoldWhileEditing(touchTime: editTouchTime) },
+                        cancelsOthersOnCommit: true,
+                        onTouchDown: editPressDown,
+                        onTap: { if !focused { focusToken += 1 } },
+                        onAbandon: {},
+                        onHold: { state, point in
+                            guard pressing || voiceStarted else { return }
+                            pressHeld(state, at: point)
+                        }))
+            }
+        }
         // The capsule brightens as the recording UI grows out of it.
         .background {
             RoundedRectangle(cornerRadius: capsuleRadius, style: .continuous)
@@ -469,7 +500,7 @@ struct ComposerView: View {
             Image(systemName: "plus")
                 .font(.system(size: compact ? 15 : 18, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: compact ? 32 : 40, height: buttonHeight)
+                .frame(width: buttonWidth, height: buttonHeight)
                 .contentShape(.rect)
         }
         .tint(.secondary) // Menu tints its label with the accent; match the mic
@@ -477,7 +508,7 @@ struct ComposerView: View {
         // bare +, its whole frame clickable (macMenuHitArea).
         .macMenuHitArea()
         .menuIndicator(.hidden)
-        .frame(width: compact ? 32 : 40, height: buttonHeight) // the Mac sizes a borderless menu to its glyph
+        .frame(width: buttonWidth, height: buttonHeight) // the Mac sizes a borderless menu to its glyph
         .padding(.leading, compact ? 2 : 4)
         .disabled(staged.count >= Self.maxStaged || dictating)
         .accessibilityLabel("添加照片或文件")
@@ -538,7 +569,7 @@ struct ComposerView: View {
                     places.fieldFrame = $0
                     if placesVoice { voice.placeField($0) }
                 }
-                .padding(.vertical, compact ? 6 : 11)
+                .padding(.vertical, compact ? 6 : macPage ? 9 : 11)
                 // Blank while those words fly in; it fades in as they land.
                 .opacity(dictating || (mine && voice.veilsField) ? 0 : 1)
             if dictating {
@@ -622,7 +653,7 @@ struct ComposerView: View {
                         .font(.system(size: compact ? 21 : 30))
                         .symbolRenderingMode(.hierarchical)
                         .foregroundStyle(.tint)
-                        .frame(width: compact ? 32 : 40, height: buttonHeight)
+                        .frame(width: buttonWidth, height: buttonHeight)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("发送")
