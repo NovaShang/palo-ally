@@ -15,7 +15,7 @@ final class DevicesUITests: XCTestCase {
     func testOneComputerShowsNothingMultiHostButTheQuietLastRow() throws {
         let app = launch(["-demoScreen", "list"])
         XCTAssertTrue(app.descendants(matching: .any)["row-palo"].waitForExistence(timeout: 15), "no list")
-        XCTAssertFalse(app.buttons["host-header-demo-1"].exists, "a computer's name with one computer")
+        XCTAssertFalse(app.buttons["host-tab-demo-1"].exists, "a computer's tab with one computer")
         let devices = app.descendants(matching: .any)["row-devices"]
         devices.swipeUpUntilVisible(in: app)
         XCTAssertTrue(devices.exists, "no 主机与设备 row")
@@ -23,24 +23,27 @@ final class DevicesUITests: XCTestCase {
     }
 
     @MainActor
-    func testTwoComputersAreListedTogetherAndEitherOpens() throws {
+    func testTwoComputersAreTabsAndEitherOpens() throws {
         let app = launch(["-demoScreen", "list", "-demoHosts", "2"])
-        let first = app.buttons["host-header-demo-1"], second = app.buttons["host-header-demo-2"]
-        XCTAssertTrue(first.waitForExistence(timeout: 15) && second.exists, "no section per computer")
-        XCTAssertFalse(app.buttons["assistant-switcher"].exists, "the switcher is still there")
+        let first = app.buttons["host-tab-demo-1"], second = app.buttons["host-tab-demo-2"]
+        XCTAssertTrue(first.waitForExistence(timeout: 15) && second.exists, "no tab per computer")
+        XCTAssertTrue(first.isSelected, "the window's computer isn't the tab picked")
         attach(app, "list-two-hosts")
-        // The other computer's assistant opens straight from its row, its name on the page.
+        // The other computer's tab turns the list to it.
+        second.tap()
         let other = app.descendants(matching: .any)["row-palo@demo-2"]
-        XCTAssertTrue(other.waitForExistence(timeout: 5), "the second computer's section is folded")
-        other.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["host-label"].waitForExistence(timeout: 10), "no computer's name on the page")
-        // Back on the list, its name folds its section.
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(second.waitForExistence(timeout: 10))
-        second.tap()
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: other)
-        waitForExpectations(timeout: 5)
-        second.tap()
+        XCTAssertTrue(other.waitForExistence(timeout: 10), "the second computer's list isn't shown")
+        XCTAssertTrue(second.isSelected)
+        // A swipe goes back to the first.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
+        let turnedBack = expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: first)
+        wait(for: [turnedBack], timeout: 10)
+        attach(app, "swiped-back")
+        // Its assistant opens from its row.
+        app.descendants(matching: .any)["row-palo@demo-1"].tap()
+        XCTAssertTrue(app.buttons["title-orb"].waitForExistence(timeout: 10), "its assistant didn't open")
     }
 
     @MainActor
@@ -95,7 +98,7 @@ final class DevicesUITests: XCTestCase {
             app.terminate()
 
             app = launch(["-demoScreen", "list", "-demoHosts", "2", "-demoAppearance", look])
-            XCTAssertTrue(app.buttons["host-header-demo-2"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["host-tab-demo-2"].waitForExistence(timeout: 15))
             sleep(2)
             attach(app, "list-two-hosts-\(look)")
             app.terminate()

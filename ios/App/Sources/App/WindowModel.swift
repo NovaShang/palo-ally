@@ -59,6 +59,7 @@ final class WindowModel {
         guard app.hostIDs.contains(id) else { return }
         let changed = id != activeHostID
         if changed {
+            if let old = activeHostID { lastConversation[old] = selection }
             markSeen()
             // Its pages' panes are that computer's.
             paneOpenHere = [:]
@@ -71,12 +72,31 @@ final class WindowModel {
         if changed && showAssistant { showAssistantConversation() }
     }
 
+    /// The conversation this window was last on with each computer, for coming back to it.
+    var lastConversation: [String: Conversation] = [:]
+
+    /// A computer's tab at the sidebar's top, or a swipe to its page: the
+    /// window takes it, back on the conversation it was last on there (its
+    /// assistant the first time), like a browser's profiles. Phones stay on
+    /// the list.
+    func turnTo(_ id: String) {
+        guard id != activeHostID, app.hostIDs.contains(id) else { return }
+        debugLog("[hosts] window \(traceName) turns to \(id)")
+        let last = lastConversation[id]
+        switchTo(id, showAssistant: false)
+        if layout == .phone {
+            selection = nil
+            compactColumn = .sidebar
+        } else {
+            selection = last ?? .palo
+            compactColumn = .detail
+        }
+    }
+
     /// A row of the sidebar: its conversation, on its computer (several
     /// computers listed at once). The window takes that computer, its color,
     /// its right pane and its composer, with no stop on its assistant.
     func open(_ c: Conversation, on host: String?) {
-        // Jumped to from elsewhere (⌥⌘2): its section opens, to show where the window is.
-        if let host, app.hasSeveralHosts, app.isHostCollapsed(host) { app.setHostCollapsed(host, false) }
         guard let host, host != activeHostID, app.hostIDs.contains(host) else {
             selection = c
             return

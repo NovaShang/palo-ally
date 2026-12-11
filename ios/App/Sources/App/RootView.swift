@@ -323,11 +323,10 @@ private struct LayoutStressTest: ViewModifier {
                         let parts = a.dropFirst(4).split(separator: ":", maxSplits: 1).map(String.init)
                         if parts.count == 2, let c = WindowModel.Conversation(storageKey: parts[1]) { w.open(c, on: parts[0]) }
                         debugLog("[nav] \(a): window on \(w.activeHostID ?? "-") showing \(w.selection?.storageKey ?? "-")")
-                    // `fold:demo-2`: that computer's name tapped in the sidebar (its section folds or opens).
-                    case _ where a.hasPrefix("fold:"):
-                        let id = String(a.dropFirst(5))
-                        w.app.setHostCollapsed(id, !w.app.isHostCollapsed(id))
-                        debugLog("[nav] \(a): sidebar \(w.app.sidebarHostIDs.map { "\($0)\(w.app.isHostCollapsed($0) ? "(folded)" : "")" }.joined(separator: " "))")
+                    // `tab:demo-2`: that computer's tab tapped at the sidebar's top.
+                    case _ where a.hasPrefix("tab:"):
+                        w.turnTo(String(a.dropFirst(4)))
+                        debugLog("[nav] \(a): window on \(w.activeHostID ?? "-") showing \(w.selection?.storageKey ?? "-")")
                     // `hostmove:demo-2:-1`: 上移 (-1) / 下移 (1) on that computer's name.
                     case _ where a.hasPrefix("hostmove:"):
                         let parts = a.dropFirst(9).split(separator: ":").map(String.init)

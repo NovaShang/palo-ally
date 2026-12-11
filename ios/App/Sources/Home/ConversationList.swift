@@ -13,14 +13,9 @@ import SwiftUI
 /// At the foot: ＋ (新建 agent, 新建工作区, 添加好友) and 设置. Every row's
 /// dot is the one StatusDot.
 ///
-/// Several computers paired (docs/workbench-design/multi-host-sidebar.html):
-/// all of them at once, a section each under its name and an online dot,
-/// folded or opened by a tap on the name (kept per computer; folded, what
-/// waits there is counted beside it). A row of any computer opens in this
-/// window, which takes that computer (its color, right pane, composer); no
-/// switching step. The Mac lists its own computer first; otherwise the
-/// owner's order (上移 / 下移 on a name), never by recency. One computer:
-/// as before, no names.
+/// Several computers paired: one at a time, like a browser's profiles
+/// (`HostPager`): their tabs across the top, a horizontal swipe to the
+/// next. One computer: as before, no names.
 /// Phones: one step back from a conversation, like Messages; iPads and the
 /// Mac: the sidebar.
 struct ConversationList: View {
@@ -30,44 +25,11 @@ struct ConversationList: View {
     @State private var actions = SidebarActions()
 
     var body: some View {
-        let several = model.hasSeveralHosts
-        ScrollViewReader { proxy in
-            List(selection: selection) {
-                if several {
-                    ForEach(model.app.sidebarHostIDs, id: \.self) { id in
-                        if let s = model.stores[id] {
-                            HostSidebarContent(hostID: id, several: true, actions: actions)
-                                .environment(s)
-                                .environment(\.sidebarHost, id)
-                        }
-                    }
-                } else {
-                    HostSidebarContent(hostID: model.activeHostID, several: false, actions: actions)
-                }
-
-                // How much of the plan is used; the computers and the devices paired with them: quiet, last.
-                Section {
-                    if UsageSummary.of(model, now: .now) != nil {
-                        UsageListRow()
-                            .tag(WindowModel.SidebarPick(host: model.activeHostID, conversation: .usage))
-                            .accessibilityIdentifier("row-usage")
-                    }
-                    DevicesListRow()
-                        .tag(WindowModel.SidebarPick(host: model.activeHostID, conversation: .devices))
-                        .accessibilityIdentifier("row-devices")
-                }
-            }
-            // The list is made again with each computer the window takes
-            // (MainScreen): the row just opened is brought back into view.
-            .task {
-                // A window that comes up on a computer folded only by default: its section opens.
-                if model.hasSeveralHosts, let id = model.activeHostID, model.app.hostFoldUnset(id), model.app.isHostCollapsed(id) {
-                    model.app.setHostCollapsed(id, false)
-                }
-                guard let reveal = model.sidebarReveal else { return }
-                model.sidebarReveal = nil
-                try? await Task.sleep(for: .milliseconds(50))
-                proxy.scrollTo(reveal)
+        Group {
+            if model.hasSeveralHosts {
+                HostPager(active: model.activeHostID, actions: actions)
+            } else {
+                HostList(hostID: model.activeHostID, actions: actions)
             }
         }
         // The Mac's sidebar has no title of its own; phones and iPads name the app.
@@ -95,8 +57,173 @@ struct ConversationList: View {
         .animation(.snappy, value: store.pals)
         .animation(.snappy, value: store.workspaces)
         .animation(.snappy, value: model.sidebarExpanded)
-        .animation(.snappy, value: model.app.collapsedHosts)
+    }
+}
+
+/// Several computers: like a browser's profiles, one at a time. Their tabs
+/// across the sidebar's top (the computer's color, its name, what waits
+/// there); under them each computer's list a page of its own, a horizontal
+/// swipe (two fingers on the trackpad) turning to the next. The window
+/// takes the computer turned to, back on the conversation it was last on
+/// there. The Mac lists its own computer first; otherwise the owner's order
+/// (左移 / 右移 on a tab).
+private struct HostPager: View {
+    @Environment(WindowModel.self) private var model
+    let actions: SidebarActions
+    /// The page in view (the window's computer once a swipe settles).
+    @State private var page: String?
+
+    init(active: String?, actions: SidebarActions) {
+        self.actions = actions
+        _page = State(initialValue: active)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(model.app.sidebarHostIDs, id: \.self) { id in
+                        if let s = model.stores[id] {
+                            HostList(hostID: id, actions: actions)
+                                .environment(s)
+                                .environment(\.sidebarHost, id)
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .id(id)
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // A swipe that settled on another computer: the window takes it.
+            .onScrollPhaseChange { _, phase in
+                guard phase == .idle, let page, page != model.activeHostID else { return }
+                model.turnTo(page)
+            }
+            // Made again with each computer the window takes (MainScreen): on its page from the start.
+            .task {
+                guard let id = model.activeHostID else { return }
+                await Task.yield()
+                proxy.scrollTo(id, anchor: .leading)
+                page = id
+            }
+            }
+        }
+        .onChange(of: model.activeHostID) { _, id in
+            if page != id { withAnimation(.snappy) { page = id } }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HostTabs(current: page ?? model.activeHostID) { id in
+                withAnimation(.snappy) { page = id }
+                model.turnTo(id)
+            }
+        }
         .animation(.snappy, value: model.app.sidebarHostIDs)
+    }
+}
+
+/// The computers' tabs: a capsule each with its color and name, what waits
+/// there beside it, the one in view filled; an offline one faded. Its menu:
+/// 在新窗口中打开 (iPads and the Mac), 左移 / 右移.
+private struct HostTabs: View {
+    let current: String?
+    let pick: (String) -> Void
+    @Environment(WindowModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(model.app.sidebarHostIDs, id: \.self) { id in tab(id).id(id) }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: current) { _, id in withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) } }
+        }
+    }
+
+    private func tab(_ id: String) -> some View {
+        let on = id == current
+        let online = model.isOnline(id)
+        let name = model.displayName(id)
+        let waiting = model.app.waitingTotal(id)
+        return Button { pick(id) } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(model.theme(for: id).color)
+                    .frame(width: 8, height: 8)
+                Text(name)
+                    .font(.subheadline.weight(on ? .semibold : .regular))
+                    .lineLimit(1)
+                if !on { WaitingBadge(count: waiting) }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(on ? Color.primary.opacity(0.1) : .clear, in: .capsule)
+            .contentShape(.capsule)
+            .opacity(online ? 1 : 0.5)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(on ? Color.primary : .secondary)
+        .accessibilityIdentifier("host-tab-\(id)")
+        .accessibilityLabel(Text(verbatim: "\(name), \(online ? String(localized: "在线") : String(localized: "离线"))"))
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .contextMenu {
+            if UIApplication.shared.supportsMultipleScenes {
+                Button("在新窗口中打开", systemImage: "macwindow.badge.plus") {
+                    openWindow(value: WindowTarget(.palo, host: id))
+                }
+            }
+            if model.app.canMoveHost(id, by: -1) || model.app.canMoveHost(id, by: 1) {
+                Button("左移", systemImage: "arrow.left") { withAnimation(.snappy) { model.app.moveHost(id, by: -1) } }
+                    .disabled(!model.app.canMoveHost(id, by: -1))
+                Button("右移", systemImage: "arrow.right") { withAnimation(.snappy) { model.app.moveHost(id, by: 1) } }
+                    .disabled(!model.app.canMoveHost(id, by: 1))
+            }
+        }
+    }
+}
+
+/// One computer's list (the window's own with one computer; a page of the
+/// pager with several): Palo on top, 工作区, agent, 好友, then usage and 主机与设备.
+private struct HostList: View {
+    let hostID: String?
+    let actions: SidebarActions
+    @Environment(WindowModel.self) private var model
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List(selection: selection) {
+                HostSidebarContent(hostID: hostID, actions: actions)
+
+                // How much of the plan is used; the computers and the devices paired with them: quiet, last.
+                Section {
+                    if UsageSummary.of(model, now: .now) != nil {
+                        UsageListRow()
+                            .tag(WindowModel.SidebarPick(host: hostID, conversation: .usage))
+                            .accessibilityIdentifier("row-usage")
+                    }
+                    DevicesListRow()
+                        .tag(WindowModel.SidebarPick(host: hostID, conversation: .devices))
+                        .accessibilityIdentifier("row-devices")
+                }
+            }
+            // The list is made again with each computer the window takes
+            // (MainScreen): the row just opened is brought back into view.
+            .task {
+                guard hostID == model.activeHostID, let reveal = model.sidebarReveal else { return }
+                model.sidebarReveal = nil
+                try? await Task.sleep(for: .milliseconds(50))
+                proxy.scrollTo(reveal)
+            }
+        }
     }
 
     /// The list's selection is the window's conversation on the window's
@@ -198,19 +325,14 @@ private struct SidebarDialogs: View {
     }
 }
 
-/// One computer's part of the list: with several computers its name over
-/// it (`HostHeader`), and the rows only while its section is open; with one,
-/// today's list as it was. Every row is tagged with its computer.
+/// One computer's rows. Every row is tagged with its computer.
 private struct HostSidebarContent: View {
     let hostID: String?
-    /// Several computers listed: a header, folding, and dimmed rows while offline.
-    let several: Bool
     let actions: SidebarActions
     @Environment(WindowModel.self) private var model
     @Environment(AppStore.self) private var store
-    init(hostID: String?, several: Bool, actions: SidebarActions) {
+    init(hostID: String?, actions: SidebarActions) {
         self.hostID = hostID
-        self.several = several
         self.actions = actions
     }
 
@@ -219,10 +341,10 @@ private struct HostSidebarContent: View {
     }
 
     /// The row's identifier: as before with one computer, with its computer's id with several.
-    private func rowID(_ base: String) -> String { several ? "\(base)@\(hostID ?? "")" : base }
+    private func rowID(_ base: String) -> String { model.hasSeveralHosts ? "\(base)@\(hostID ?? "")" : base }
 
-    private var collapsed: Bool { several && hostID.map(model.app.isHostCollapsed) == true }
-    private var dimmed: Bool { several && hostID.map(model.isOnline) != true }
+    /// Several computers: an offline one's rows faded (they still open, on what was kept).
+    private var dimmed: Bool { model.hasSeveralHosts && hostID.map(model.isOnline) != true }
 
     var body: some View {
         let tree = store.sidebarTree
@@ -230,18 +352,9 @@ private struct HostSidebarContent: View {
         let drop = { (move: SidebarDrop.Move) in run(move) }
         // Only with a host that has workspaces (and a list to drag in).
         let dnd = store.workspacesSupported == true
-        if several, let hostID {
-            Section {
-                if !collapsed { paloRow(tree) }
-            } header: {
-                HostHeader(hostID: hostID, collapsed: collapsed)
-            }
-        } else {
-            // One computer: the first row, as it always was.
-            paloRow(tree)
-        }
+        paloRow(tree)
 
-        if !collapsed {
+        Group {
             if store.palsSupported == true {
                 if !tree.workspaces.isEmpty {
                     Section {
@@ -309,7 +422,7 @@ private struct HostSidebarContent: View {
             }
 
             // Several computers: a computer's Allies only when it has some (添加 is in ＋).
-            if store.alliesSupported != false && !(several && store.allies.isEmpty) {
+            if store.alliesSupported != false && !(model.hasSeveralHosts && store.allies.isEmpty) {
                 Section {
                     ForEach(store.allies) { ally in
                         AllyListRow(ally: ally)
@@ -336,7 +449,7 @@ private struct HostSidebarContent: View {
             .modifier(OpenInNewWindow(conversation: .palo))
             .contextMenu { OpenInNewWindowButton(conversation: .palo) }
             #if DEBUG
-            .task { if !several { await demoDrops(tree: { store.sidebarTree }) } }
+            .task { if !model.hasSeveralHosts { await demoDrops(tree: { store.sidebarTree }) } }
             #endif
     }
 
@@ -478,60 +591,6 @@ private struct HostSidebarContent: View {
             actions.deleting = w
         }
         .disabled(!store.connection.isOnline)
-    }
-}
-
-/// A computer's name over its section: the chevron that folds it, a dot
-/// (green online, gray not), the name; folded, what waits there on the
-/// right. Its menu: 在新窗口中打开 (iPads and the Mac), 上移 / 下移.
-private struct HostHeader: View {
-    let hostID: String
-    let collapsed: Bool
-    @Environment(WindowModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let online = model.isOnline(hostID)
-        let name = model.displayName(hostID)
-        Button {
-            withAnimation(.snappy) { model.app.setHostCollapsed(hostID, !collapsed) }
-        } label: {
-            HStack(spacing: 6) {
-                SidebarChevron(expanded: !collapsed, small: true)
-                Circle()
-                    .fill(online ? StatusDot.color(.done) : Color(uiColor: .systemGray3))
-                    .frame(width: 7, height: 7)
-                Text(name)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.primary.opacity(online ? 0.85 : 0.5))
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if collapsed {
-                    WaitingBadge(count: model.app.waitingTotal(hostID))
-                }
-            }
-            .textCase(nil)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .tint(.primary)
-        .accessibilityIdentifier("host-header-\(hostID)")
-        .accessibilityLabel(Text(verbatim: "\(name), \(online ? String(localized: "在线") : String(localized: "离线"))"))
-        .accessibilityHint(collapsed ? String(localized: "展开") : String(localized: "收起"))
-        .contextMenu {
-            if UIApplication.shared.supportsMultipleScenes {
-                Button("在新窗口中打开", systemImage: "macwindow.badge.plus") {
-                    openWindow(value: WindowTarget(.palo, host: hostID))
-                }
-            }
-            if model.app.canMoveHost(hostID, by: -1) || model.app.canMoveHost(hostID, by: 1) {
-                Button("上移", systemImage: "arrow.up") { withAnimation(.snappy) { model.app.moveHost(hostID, by: -1) } }
-                    .disabled(!model.app.canMoveHost(hostID, by: -1))
-                Button("下移", systemImage: "arrow.down") { withAnimation(.snappy) { model.app.moveHost(hostID, by: 1) } }
-                    .disabled(!model.app.canMoveHost(hostID, by: 1))
-            }
-        }
     }
 }
 
