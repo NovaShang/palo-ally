@@ -15,6 +15,9 @@ import { newId } from "../../util.ts";
 import { t } from "../../i18n/index.ts";
 import type { HarnessEvent, ImageInput, MainSession, ModelOption, PermissionDecision, SessionOptions } from "../types.ts";
 
+/** How long words said while a step runs may pause before they go out. */
+const QUIET_MS = 800;
+
 export interface AcpAgent {
   command: string;
   args: string[];
@@ -116,6 +119,11 @@ export class AcpSession implements MainSession {
   private up: Promise<void>;
   private queue: { text: string; uuid: string; images?: ImageInput[] }[] = [];
   private running: { uuids: string[] } | null = null;
+  /** Its steps under way (tool calls not yet answered). */
+  private steps = new Set<string>();
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+  /** Prompts sent so far: only the last one's answer ends the turn. */
+  private prompts = 0;
   private reply = { id: "", text: "" };
   private lastText = "";
   private denied = false;
@@ -225,22 +233,30 @@ export class AcpSession implements MainSession {
     void this.pump();
   }
 
-  // One prompt at a time: words that come while it works wait for its turn to end, and go in together.
+  // Words go in as they come. Ones that come while it works go in at once as
+  // another prompt: Antigravity reads them at its next step and carries on
+  // the turn with them (the earlier prompt then answers at once); the turn
+  // ends when the last prompt does.
   private async pump(): Promise<void> {
-    if (this.running || !this.queue.length || this._closed) return;
+    if (!this.queue.length || this._closed) return;
     try {
       await this.up;
     } catch (e) {
       this.o.onEvent({ type: "error", message: e instanceof Error ? e.message : String(e) });
       return;
     }
-    if (this.running || !this.queue.length) return;
+    if (!this.queue.length || this._closed) return;
     const batch = this.queue.splice(0);
     const uuids = batch.map((b) => b.uuid);
-    this.running = { uuids };
-    this.denied = false;
-    this.lastText = "";
-    this.o.onEvent({ type: "init", sessionId: this.ref().sessionId, model: this.model ?? "", tools: [], ...(this.o.permissionMode ? { permissionMode: this.o.permissionMode } : {}) });
+    if (this.running) {
+      this.flushReply();
+      this.running.uuids.push(...uuids);
+    } else {
+      this.running = { uuids };
+      this.denied = false;
+      this.lastText = "";
+      this.o.onEvent({ type: "init", sessionId: this.ref().sessionId, model: this.model ?? "", tools: [], ...(this.o.permissionMode ? { permissionMode: this.o.permissionMode } : {}) });
+    }
     this.o.onEvent({ type: "answering", uuids });
     for (const u of uuids) this.o.onEvent({ type: "words", uuid: u, state: "read" });
     const prompt: unknown[] = [];
@@ -248,6 +264,7 @@ export class AcpSession implements MainSession {
       prompt.push({ type: "text", text: b.text });
       for (const img of b.images ?? []) prompt.push({ type: "image", mimeType: img.mediaType, data: img.data });
     }
+    const mine = ++this.prompts;
     let stop = "end_turn";
     let error = "";
     try {
@@ -256,6 +273,8 @@ export class AcpSession implements MainSession {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
+    // A later prompt took the turn over: it ends the turn.
+    if (mine !== this.prompts) return;
     this.endTurn(!!error, error, stop);
   }
 
@@ -273,6 +292,7 @@ export class AcpSession implements MainSession {
       this.lastText = words;
     }
     this.running = null;
+    this.steps.clear();
     for (const u of turn.uuids) this.o.onEvent({ type: "words", uuid: u, state: "done" });
     this.o.onEvent({
       type: "result",
@@ -290,6 +310,8 @@ export class AcpSession implements MainSession {
   }
 
   private flushReply(): void {
+    if (this.quiet) clearTimeout(this.quiet);
+    this.quiet = null;
     if (!this.reply.text.trim()) {
       this.reply = { id: "", text: "" };
       return;
@@ -311,10 +333,16 @@ export class AcpSession implements MainSession {
         if (!this.reply.id) this.reply.id = newId("m_");
         // (Replies show whole: the text block goes out when it ends.)
         this.reply.text += text;
+        // Words while a step runs (its answer to words sent mid-turn): out once they pause, not after the step.
+        if (this.steps.size) {
+          if (this.quiet) clearTimeout(this.quiet);
+          this.quiet = setTimeout(() => this.flushReply(), QUIET_MS);
+        }
         return;
       }
       case "tool_call": {
         this.flushReply();
+        this.steps.add(String(u.toolCallId));
         const k = asKnownTool(u);
         this.o.onEvent({ type: "tool_start", name: k.name, parentToolUseId: null });
         this.o.onEvent({ type: "tool_use", id: String(u.toolCallId), name: k.name, input: k.input, parentToolUseId: null });
@@ -322,6 +350,7 @@ export class AcpSession implements MainSession {
       }
       case "tool_call_update":
         if (u.status === "completed" || u.status === "failed") {
+          this.steps.delete(String(u.toolCallId));
           this.o.onEvent({ type: "tool_result", toolUseId: String(u.toolCallId), content: textOf(u.content) || (u.rawOutput ? JSON.stringify(u.rawOutput).slice(0, 2000) : ""), isError: u.status === "failed", parentToolUseId: null });
         }
         return;
@@ -433,6 +462,7 @@ export class AcpSession implements MainSession {
   close(): void {
     if (this._closed) return;
     this._closed = true;
+    if (this.quiet) clearTimeout(this.quiet);
     for (const ac of this.aborts) ac.abort();
     this.tools?.close();
     this.peer.kill();
