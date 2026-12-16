@@ -1445,6 +1445,9 @@ enum ComposerFocus {
         note.userInfo?["window"] as? ObjectIdentifier == window && note.userInfo?["tile"] as? String == (tile ?? "")
     }
 
+    /// The last click landed in a web page (an artifact, the file editor, a web tab).
+    static var pageHasClick = false
+
     /// The composer that had the keyboard last (the active tile's, of several).
     static weak var last: UITextView?
 
@@ -1460,7 +1463,11 @@ enum ComposerFocus {
     /// included), the file editor, a web page; or a sheet is up.
     static func othersTyping() -> Bool {
         if keyWindow?.rootViewController?.presentedViewController != nil { return true }
-        guard let responder = HardwareKeyboard.firstResponder else { return false }
+        // The view that has the keyboard, looked for in the window: a web
+        // page's own (WebKit's content view) turns down the responder-chain
+        // question HardwareKeyboard asks, which then lands on what holds the
+        // page (a list's cell).
+        guard let responder = keyWindow.flatMap(focusedView) ?? HardwareKeyboard.firstResponder else { return false }
         if let text = responder as? UITextView { return text.isEditable && !isComposer(text) }
         if responder is UIKeyInput { return true }
         var view = responder as? UIView
@@ -1471,10 +1478,19 @@ enum ComposerFocus {
         return false
     }
 
+    private static func focusedView(in v: UIView) -> UIView? {
+        if v.isFirstResponder { return v }
+        for s in v.subviews { if let f = focusedView(in: s) { return f } }
+        return nil
+    }
+
     /// A key typed with nothing to take it (MacTyping): the key window's
     /// composer takes the keyboard before the key goes on, so the key (an
     /// input method's first letter too) lands in it.
     static func takeTyping() {
+        // A click in a web page last: its keys are the page's (WebKit's
+        // focus doesn't show on UIKit's side on the Mac).
+        if pageHasClick { return }
         // (Every key comes here: a shown composer with the keyboard keeps it, at once.)
         if let t = HardwareKeyboard.firstResponder as? UITextView, isComposer(t), t.window != nil {
             var v: UIView? = t
@@ -1574,6 +1590,23 @@ enum MacTyping {
         guard observers.isEmpty else { return }
         observers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("PaloAllyTyping"), object: nil, queue: nil) { _ in
             MainActor.assumeIsolated { ComposerFocus.takeTyping() }
+        })
+        // Where each click lands (the AppKit bundle's `PaloAllyClick`, before the click goes in).
+        observers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("PaloAllyClick"), object: nil, queue: nil) { note in
+            let x = note.userInfo?["x"] as? Double ?? 0, y = note.userInfo?["y"] as? Double ?? 0
+            MainActor.assumeIsolated {
+                let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                    .flatMap(\.windows).first(where: \.isKeyWindow)
+                var v = window?.hitTest(CGPoint(x: x, y: y), with: nil)
+                var inPage = false
+                while let view = v, !inPage { inPage = view is WKWebView; v = view.superview }
+                ComposerFocus.pageHasClick = inPage
+                // A composer holding the keyboard keeps a click from focusing
+                // the page's own fields (WebKit on the Mac): it lets go first.
+                if inPage, let t = HardwareKeyboard.firstResponder as? UITextView, ComposerFocus.isComposer(t) {
+                    _ = t.resignFirstResponder()
+                }
+            }
         })
         observers.append(NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let view = note.object as? UITextView

@@ -1699,7 +1699,7 @@ public actor DemoHost {
         </head><body><h2>上海出行比价</h2><table><tr><th>航班</th><th>时间</th><th>价格</th></tr>
         <tr><td>东航 MU5100</td><td>周二 07:30</td><td>¥1,280</td></tr><tr><td>国航 CA1501</td><td>周二 09:00</td><td>¥1,460</td></tr>
         <tr><td>春秋 9C8888</td><td>周二 13:10</td><td>¥980（不含行李）</td></tr></table>
-        <h3>酒店</h3><p>静安全季酒店，两晚 ¥960，离会场步行 8 分钟。</p>
+        <h3>酒店</h3><p>静安全季酒店，两晚 ¥960，离会场步行 8 分钟。</p><p><input id="note" placeholder="备注" style="font-size:16px;padding:6px;width:60%"></p>
         <img src="img/hotel.svg" alt="酒店外观" style="width:100%;border-radius:12px">
         <img src="img/gone.jpg" alt="丢了的图"></body></html>
         """
