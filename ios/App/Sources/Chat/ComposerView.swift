@@ -2,6 +2,7 @@ import PaloAllyKit
 import PaloAllyVoice
 import PhotosUI
 import SwiftUI
+import WebKit
 import UniformTypeIdentifiers
 
 /// One Liquid Glass capsule: [+] [message field] [mic / send].
@@ -262,7 +263,8 @@ struct ComposerView: View {
         .animation(.snappy, value: slashQuery)
         .animation(.snappy, value: staged.count)
         .onChange(of: focusToken) { if tile?.isActive != false { focused = true } }
-        // A tile that is no longer the active one lets go of the keyboard.
+        // A tile that is no longer the active one lets go of the keyboard;
+        // the one that becomes active takes it.
         .onChange(of: tile?.isActive) { _, active in
             if active == false {
                 if focused { focused = false }
@@ -270,13 +272,17 @@ struct ComposerView: View {
                 voice.capsuleSize = places.capsuleSize
                 voice.placeCapsule(places.capsuleFrame)
                 voice.placeField(places.fieldFrame)
+                takeKeyboardByDefault("its tile is the active one")
             }
         }
-        // Back from 回到这里重来 with the message's words: straight on to editing them.
         .onAppear {
-            guard model.focusComposerOnAppear else { return }
-            model.focusComposerOnAppear = false
-            focusToken += 1
+            // Back from 回到这里重来 with the message's words: straight on to editing them.
+            if model.focusComposerOnAppear {
+                model.focusComposerOnAppear = false
+                focusToken += 1
+                return
+            }
+            takeKeyboardByDefault("its conversation opened")
         }
         #if DEBUG
         // `-demoKeyboard "4:3"`: type 4 s in (the keyboard rises), stop 3 s later.
@@ -514,6 +520,24 @@ struct ComposerView: View {
         .accessibilityLabel("添加照片或文件")
     }
 
+    /// With a keyboard (the Mac, an iPad with one) the composer has it by
+    /// default: as its conversation opens and as its tile becomes the
+    /// active one. Not while another field is typed in or a sheet is up,
+    /// nor while it talks. A conversation's goes through the window's
+    /// shown composer once the page has changed (the one leaving may still
+    /// hold the keyboard); a tile's is its own.
+    private func takeKeyboardByDefault(_ why: String) {
+        guard model.layout != .phone, HardwareKeyboard.isAttached, tile?.isActive != false,
+              !dictating, !voice.isActive, !voice.isArmed else { return }
+        if tile != nil {
+            guard !focused, !ComposerFocus.othersTyping() else { return }
+            debugLog("[focus] the composer takes the keyboard: \(why)")
+            focusToken += 1
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { ComposerFocus.takeKeyboard(why, again: true) }
+        }
+    }
+
     private var field: some View {
         ZStack(alignment: .leading) {
             // The system text field: the input method (pinyin and friends)
@@ -526,6 +550,9 @@ struct ComposerView: View {
                 .lineLimit(1...(model.layout != .phone && !compact ? 12 : 6))
                 .focused($focused)
                 .accessibilityIdentifier("composerField")
+                .background(ComposerFieldMarker())
+                // Another conversation in the same place (the sidebar's next row): its own draft.
+                .onChange(of: ObjectIdentifier(draftBox)) { takeKeyboardByDefault("its conversation opened") }
                 // The Mac: Esc leaves the field (the text stays); with an
                 // input method composing, Esc is the input method's.
                 .onKeyPress(.escape) {
@@ -1386,14 +1413,13 @@ extension CGRect {
     var isFiniteRect: Bool { origin.x.isFinite && origin.y.isFinite && size.width.isFinite && size.height.isFinite }
 }
 
-/// A single click in a conversation, on a device with a keyboard (the Mac,
-/// an iPad with one): its composer takes the keyboard, so typing can start
-/// right away. Touch-only iPads keep the old way (the click leaves the
-/// field); phones are left alone. Simultaneous: links, buttons, the cards
-/// and selecting text get their click as before.
+/// A click in a conversation on a touch-only iPad leaves the field. With a
+/// keyboard a click doesn't move the keyboard (selecting text, double
+/// clicks, links are the click's own): the composer has it by default, and
+/// typing with nothing else to take it goes there (MacTyping). Phones are
+/// left alone.
 struct ClickFocusesComposer: ViewModifier {
     @Environment(WindowModel.self) private var model
-    @Environment(\.tile) private var tile
 
     func body(content: Content) -> some View {
         #if DEBUG || PERF_HARNESS
@@ -1401,11 +1427,7 @@ struct ClickFocusesComposer: ViewModifier {
         #endif
         if model.layout != .phone {
             content.simultaneousGesture(TapGesture().onEnded {
-                if HardwareKeyboard.isAttached {
-                    ComposerFocus.clicked(window: ObjectIdentifier(model), tile: tile?.id)
-                } else {
-                    model.composerUnfocusRequests += 1
-                }
+                if !HardwareKeyboard.isAttached { model.composerUnfocusRequests += 1 }
             })
         } else {
             content
@@ -1413,69 +1435,152 @@ struct ClickFocusesComposer: ViewModifier {
     }
 }
 
-/// Which composer a click in a conversation asks to take the keyboard, and
-/// whether it should: only after a lone click (not the first of a double
-/// click), with no text selected and no other text field holding the keyboard.
+/// Which composer takes the keyboard, and when another field keeps it.
 @MainActor
 enum ComposerFocus {
+    /// A conversation's composer takes the keyboard (`composerfocus`, tests).
     static let request = Notification.Name("PaloAlly.composerFocusRequest")
-
-    private static var lastClick: TimeInterval = 0
-    private static var clicks = 0
-
-    static func clicked(window: ObjectIdentifier, tile: String?) {
-        let now = ProcessInfo.processInfo.systemUptime
-        let wait = doubleClickInterval
-        let again = now - lastClick < wait
-        lastClick = now
-        clicks += 1
-        guard !again else {
-            debugLog("[focus] a double click in the conversation: the composer is left alone")
-            return
-        }
-        let serial = clicks
-        let keyWindow = Self.keyWindow
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-            // Another click came: a double (or triple) click, selecting.
-            guard serial == clicks else { return }
-            if let why = reasonToLeave(keyWindow: keyWindow) {
-                debugLog("[focus] a click in the conversation: \(why), the composer is left alone")
-                return
-            }
-            NotificationCenter.default.post(name: request, object: nil,
-                                            userInfo: ["window": window, "tile": tile ?? ""])
-        }
-    }
 
     static func isFor(_ note: Notification, window: ObjectIdentifier, tile: String?) -> Bool {
         note.userInfo?["window"] as? ObjectIdentifier == window && note.userInfo?["tile"] as? String == (tile ?? "")
     }
 
-    private static func reasonToLeave(keyWindow: UIWindow?) -> String? {
-        let responder = HardwareKeyboard.firstResponder
-        if let text = responder as? UITextView {
-            if text.isEditable { return "a text field has the keyboard" }
-            if text.selectedRange.length > 0 { return "text is selected" }
-        }
-        if responder is UITextField { return "a text field has the keyboard" }
-        let now = Self.keyWindow
-        if now !== keyWindow { return "another window came up" }
-        if now?.rootViewController?.presentedViewController != nil { return "a sheet came up" }
-        return nil
+    /// The composer that had the keyboard last (the active tile's, of several).
+    static weak var last: UITextView?
+
+    /// The composers' text views (ComposerFieldMarker finds them: SwiftUI
+    /// keeps the field's accessibility identifier off its UIKit view).
+    static let fields = NSHashTable<UITextView>.weakObjects()
+
+    static func isComposer(_ view: UIView) -> Bool {
+        (view as? UITextView).map(fields.contains) ?? false
     }
 
+    /// Something else takes typing: a text field (another composer
+    /// included), the file editor, a web page; or a sheet is up.
+    static func othersTyping() -> Bool {
+        if keyWindow?.rootViewController?.presentedViewController != nil { return true }
+        guard let responder = HardwareKeyboard.firstResponder else { return false }
+        if let text = responder as? UITextView { return text.isEditable && !isComposer(text) }
+        if responder is UIKeyInput { return true }
+        var view = responder as? UIView
+        while let v = view {
+            if v is WKWebView { return true }
+            view = v.superview
+        }
+        return false
+    }
+
+    /// A key typed with nothing to take it (MacTyping): the key window's
+    /// composer takes the keyboard before the key goes on, so the key (an
+    /// input method's first letter too) lands in it.
+    static func takeTyping() {
+        // (Every key comes here: a shown composer with the keyboard keeps it, at once.)
+        if let t = HardwareKeyboard.firstResponder as? UITextView, isComposer(t), t.window != nil {
+            var v: UIView? = t
+            while let x = v, !x.isHidden { v = x.superview }
+            if v == nil { return }
+        }
+        takeKeyboard("typing with nothing to take it")
+    }
+
+    /// The key window's shown composer takes the keyboard (the one typed in
+    /// last, of several), unless another field has it or a sheet is up.
+    static func takeKeyboard(_ why: String, again: Bool = false) {
+        guard !othersTyping(), let window = keyWindow else { return }
+        var found: [UITextView] = []
+        func walk(_ v: UIView) {
+            if v.isHidden || v.alpha < 0.01 { return }
+            if let t = v as? UITextView, t.isEditable, isComposer(t) { found.append(t) }
+            for s in v.subviews { walk(s) }
+        }
+        walk(window)
+        let shown = found.filter { $0.convert($0.bounds, to: window).intersects(window.bounds) }
+        if shown.contains(where: \.isFirstResponder) { return }
+        guard let target = shown.first(where: { $0 === last }) ?? shown.first else {
+            // A page still coming up: once more a moment later.
+            if again {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { takeKeyboard(why) }
+                return
+            }
+            debugLog("[focus] \(why), and no composer here")
+            return
+        }
+        let took = target.becomeFirstResponder()
+        debugLog("[focus] \(why): the composer takes the keyboard\(took ? "" : " (refused)") (\(shown.count) shown)")
+    }
+
+    /// The window the keys go to (each scene has a key window of its own).
     private static var keyWindow: UIWindow? {
         UIApplication.shared.connectedScenes.lazy
-            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first(where: \.isKeyWindow)
+    }
+}
+
+/// Behind a composer's text field: finds the field's text view (the
+/// editable one under the marker's middle) for ComposerFocus.
+private struct ComposerFieldMarker: UIViewRepresentable {
+    func makeUIView(context: Context) -> MarkerView {
+        let v = MarkerView()
+        v.isUserInteractionEnabled = false
+        return v
     }
 
-    /// The system's double-click time on the Mac (AppKit's, no permission
-    /// needed); elsewhere a third of a second.
-    private static var doubleClickInterval: TimeInterval {
-        guard ProcessInfo.processInfo.isMacCatalystApp, let event = NSClassFromString("NSEvent"),
-              let t = ((event as AnyObject).value(forKey: "doubleClickInterval") as? NSNumber)?.doubleValue
-        else { return 0.3 }
-        return min(max(t, 0.2), 0.5)
+    func updateUIView(_ view: MarkerView, context: Context) {}
+
+    final class MarkerView: UIView {
+        private weak var found: UITextView?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            mark()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            mark()
+        }
+
+        private func mark() {
+            guard let window, found?.window !== window || found == nil else { return }
+            let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window)
+            func text(in v: UIView) -> UITextView? {
+                if let t = v as? UITextView, t.isEditable, t.convert(t.bounds, to: window).contains(middle) { return t }
+                for s in v.subviews { if let t = text(in: s) { return t } }
+                return nil
+            }
+            var level = superview
+            for _ in 0..<5 {
+                guard let l = level else { return }
+                if let t = text(in: l) {
+                    found = t
+                    ComposerFocus.fields.add(t)
+                    return
+                }
+                level = l.superview
+            }
+        }
+    }
+}
+
+/// Typing on the Mac (the AppKit bundle's `PaloAllyTyping`, offered before
+/// the key goes anywhere): with nothing that takes text holding the
+/// keyboard, the composer takes it (ComposerFocus.takeTyping).
+@MainActor
+enum MacTyping {
+    private static var observers: [NSObjectProtocol] = []
+
+    static func install() {
+        guard observers.isEmpty else { return }
+        observers.append(NotificationCenter.default.addObserver(forName: NSNotification.Name("PaloAllyTyping"), object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { ComposerFocus.takeTyping() }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let view = note.object as? UITextView
+            MainActor.assumeIsolated {
+                if let view, ComposerFocus.isComposer(view) { ComposerFocus.last = view }
+            }
+        })
     }
 }
 

@@ -250,6 +250,7 @@ final class MacToolbar: NSObject, NSToolbarDelegate {
         MacTextWheel.install()
         MacCopy.install()
         MacSpace.install()
+        MacTyping.install()
     }
 
     /// The model of the window whose toolbar is `id` (MacRightHold).
