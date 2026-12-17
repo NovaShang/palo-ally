@@ -42,9 +42,11 @@ struct RootView: View {
             } else if !onScreen {
                 Color.clear
             } else if let store = model.store {
+                // One for the window whichever computer it is on: the sidebar
+                // (every computer's) stays as it is when the window takes
+                // another; what is that computer's is made again (MainScreen).
                 MainScreen()
                     .environment(store)
-                    .id(ObjectIdentifier(store))
             } else {
                 PairingView(isSheet: false)
             }
@@ -758,7 +760,9 @@ struct MainScreen: View {
                 .navigationSplitViewColumnWidth(min: 260, ideal: 310, max: 400)
                 .modifier(InContentNavigationBar())
         } detail: {
+            // The computer's own: made again with each computer the window takes.
             ConversationDetail()
+                .id(ObjectIdentifier(store))
         }
         // The right pane beside the conversation: on the split view, not in its
         // detail column (see RightPaneHost).
@@ -766,8 +770,14 @@ struct MainScreen: View {
         // Where the Mac's title bar row has its middle.
         .modifier(SidebarCollapse(model: model))
         // The pane's tabs come from the computer (once online, and again on reconnect).
-        .task(id: store.connection.isOnline) {
+        .task(id: [AnyHashable(ObjectIdentifier(store)), AnyHashable(store.connection.isOnline)]) {
             if store.connection.isOnline { await PaneTabsHub.shared(for: store).load() }
+        }
+        // Another computer: a recording or a preview was for the one before,
+        // and what is on screen now counts as seen.
+        .onChange(of: ObjectIdentifier(store)) {
+            voice.abort()
+            model.markSeen()
         }
         .onChange(of: sizeClass, initial: true) { _, c in
             model.shortWindow = heightClass == .compact
@@ -1042,7 +1052,7 @@ private struct RightPaneHost: ViewModifier {
             )) {
                 // Presented outside this hierarchy on some platforms: pass what it reads.
                 RightPane(key: key, activeSessionID: model.paneSessionID)
-                    .id(key)
+                    .id([AnyHashable(ObjectIdentifier(store)), AnyHashable(key)])
                     // Its edge is at the left: held there by the window's.
                     .modifier(FreezesWhileResized(model: model, name: "pane", alignment: .topTrailing,
                                                   ground: Color(.systemGroupedBackground), leadingLine: true))

@@ -57,8 +57,6 @@ struct ConversationList: View {
             guard case .pal(let id)? = c, let ws = store.pal(id: id)?.workspaceId else { return }
             model.sidebarExpanded.insert(WindowModel.SidebarPick.expandKey(host: model.activeHostID, workspace: ws))
         }
-        .animation(.snappy, value: store.pals)
-        .animation(.snappy, value: store.workspaces)
         .animation(.snappy, value: model.sidebarExpanded)
     }
 }
@@ -105,8 +103,8 @@ private struct HostPager: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging)
-        // Made again with each computer the window takes (MainScreen): its
-        // first frame already on that computer's page, nothing sliding in.
+        // The window's first frame already on its computer's page, nothing
+        // sliding in. The pager stays while the window takes another computer.
         .defaultScrollAnchor(startAnchor, for: .initialOffset)
         .scrollPosition(id: $page)
         .scrollIndicators(.hidden)
@@ -201,33 +199,27 @@ private struct HostList: View {
     let hostID: String?
     let actions: SidebarActions
     @Environment(WindowModel.self) private var model
+    /// This list's computer (a page's own, not the window's).
+    @Environment(AppStore.self) private var store
 
     var body: some View {
-        ScrollViewReader { proxy in
-            List(selection: selection) {
-                HostSidebarContent(hostID: hostID, actions: actions)
+        List(selection: selection) {
+            HostSidebarContent(hostID: hostID, actions: actions)
 
-                // How much of the plan is used; the computers and the devices paired with them: quiet, last.
-                Section {
-                    if UsageSummary.of(model, now: .now) != nil {
-                        UsageListRow()
-                            .tag(WindowModel.SidebarPick(host: hostID, conversation: .usage))
-                            .accessibilityIdentifier("row-usage")
-                    }
-                    DevicesListRow()
-                        .tag(WindowModel.SidebarPick(host: hostID, conversation: .devices))
-                        .accessibilityIdentifier("row-devices")
+            // How much of the plan is used; the computers and the devices paired with them: quiet, last.
+            Section {
+                if UsageSummary.of(model, now: .now) != nil {
+                    UsageListRow()
+                        .tag(WindowModel.SidebarPick(host: hostID, conversation: .usage))
+                        .accessibilityIdentifier("row-usage")
                 }
-            }
-            // The list is made again with each computer the window takes
-            // (MainScreen): the row just opened is brought back into view.
-            .task {
-                guard hostID == model.activeHostID, let reveal = model.sidebarReveal else { return }
-                model.sidebarReveal = nil
-                try? await Task.sleep(for: .milliseconds(50))
-                proxy.scrollTo(reveal)
+                DevicesListRow()
+                    .tag(WindowModel.SidebarPick(host: hostID, conversation: .devices))
+                    .accessibilityIdentifier("row-devices")
             }
         }
+        .animation(.snappy, value: store.pals)
+        .animation(.snappy, value: store.workspaces)
     }
 
     /// The list's selection is the window's conversation on the window's

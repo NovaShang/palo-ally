@@ -790,6 +790,7 @@ private struct RightPaneCover: ViewModifier {
                     PhonePane(key: key, activeSessionID: activeSessionID, onClose: close)
                         .environment(model)
                         .environment(store)
+                        .id([AnyHashable(ObjectIdentifier(store)), AnyHashable(key)])
                         .background(Color(.systemBackground).ignoresSafeArea())
                         .overlay(alignment: .leading) { edgeSwipe(width: proxy.size.width) }
                         .offset(x: drag)

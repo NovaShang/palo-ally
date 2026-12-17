@@ -103,16 +103,12 @@ final class WindowModel {
         }
         debugLog("[hosts] window \(traceName) opens \(c.storageKey) on \(host)")
         switchTo(host, showAssistant: false)
-        // The split view is made again for that computer: the list scrolls back to the row.
-        sidebarReveal = SidebarPick(host: host, conversation: c)
         selection = c
         compactColumn = .detail
     }
 
-    /// The sidebar row to bring into view once the list is made again (another computer opened).
-    var sidebarReveal: SidebarPick?
     /// The workspaces opened in the sidebar (`SidebarPick.expandKey`), kept
-    /// while the window is open: the list is made again with each computer.
+    /// while the window is open, per computer.
     var sidebarExpanded: Set<String> = []
 
     /// Unpairs this window's assistant.
