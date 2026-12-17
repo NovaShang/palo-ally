@@ -34,6 +34,9 @@ struct ConversationList: View {
         }
         // The Mac's sidebar has no title of its own; phones and iPads name the app.
         .navigationTitle(Platform.barInWindowToolbar ? "" : "Palo")
+        // Several computers: a plain title. A large one can't follow a list
+        // inside the pages, and its collapsing flickered on phones.
+        .navigationBarTitleDisplayMode(model.hasSeveralHosts ? .inline : .automatic)
         .toolbar(Platform.barInWindowToolbar ? .hidden : .automatic, for: .navigationBar)
         .modifier(MacSidebarToggle())
         .modifier(MacSidebarLook())
@@ -73,50 +76,51 @@ private struct HostPager: View {
     /// The page in view (the window's computer once a swipe settles).
     @State private var page: String?
 
+    /// Where the pages start: the window's computer's (page i of n is the
+    /// content's i/(n-1) point).
+    private var startAnchor: UnitPoint {
+        let ids = model.app.sidebarHostIDs.filter { model.stores[$0] != nil }
+        guard ids.count > 1, let i = ids.firstIndex(of: page ?? model.activeHostID ?? "") else { return .leading }
+        return UnitPoint(x: CGFloat(i) / CGFloat(ids.count - 1), y: 0)
+    }
+
     init(active: String?, actions: SidebarActions) {
         self.actions = actions
         _page = State(initialValue: active)
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                LazyHStack(spacing: 0) {
-                    ForEach(model.app.sidebarHostIDs, id: \.self) { id in
-                        if let s = model.stores[id] {
-                            HostList(hostID: id, actions: actions)
-                                .environment(s)
-                                .environment(\.sidebarHost, id)
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .id(id)
-                        }
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(model.app.sidebarHostIDs, id: \.self) { id in
+                    if let s = model.stores[id] {
+                        HostList(hostID: id, actions: actions)
+                            .environment(s)
+                            .environment(\.sidebarHost, id)
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(id)
                     }
                 }
-                .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $page)
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            // A swipe that settled on another computer: the window takes it.
-            .onScrollPhaseChange { _, phase in
-                guard phase == .idle, let page, page != model.activeHostID else { return }
-                model.turnTo(page)
-            }
-            // Made again with each computer the window takes (MainScreen): on its page from the start.
-            .task {
-                guard let id = model.activeHostID else { return }
-                await Task.yield()
-                proxy.scrollTo(id, anchor: .leading)
-                page = id
-            }
-            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        // Made again with each computer the window takes (MainScreen): its
+        // first frame already on that computer's page, nothing sliding in.
+        .defaultScrollAnchor(startAnchor, for: .initialOffset)
+        .scrollPosition(id: $page)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        // A swipe that settled on another computer: the window takes it.
+        .onScrollPhaseChange { _, phase in
+            guard phase == .idle, let page, page != model.activeHostID else { return }
+            model.turnTo(page)
         }
         .onChange(of: model.activeHostID) { _, id in
             if page != id { withAnimation(.snappy) { page = id } }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // A bar the lists scroll under (their edge softened), not an inset over them.
+        .safeAreaBar(edge: .top, spacing: 0) {
             HostTabs(current: page ?? model.activeHostID) { id in
                 withAnimation(.snappy) { page = id }
                 model.turnTo(id)
