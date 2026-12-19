@@ -104,6 +104,104 @@ const md = window.markdownit({
     return "";
   },
 });
+// Math: $…$ in a line, $$…$$ in a line or on lines of its own. The rules
+// only mark where a formula is (its TeX escaped into data-tex, shown as is
+// until drawn); KaTeX draws them once the page is sanitized (renderMath),
+// so DOMPurify never has to let KaTeX's markup through. A $ before a space,
+// or a closing $ before a digit, is money, not math ("$5 and $10").
+function mathInline(state, silent) {
+  const src = state.src, start = state.pos;
+  if (src.charCodeAt(start) !== 0x24 /* $ */) { return false; }
+  const display = src.charCodeAt(start + 1) === 0x24;
+  const mark = display ? "$$" : "$";
+  if (!display && /\s/.test(src.charAt(start + 1) || " ")) { return false; }
+  let from = start + mark.length;
+  for (;;) {
+    const end = src.indexOf(mark, from);
+    if (end < 0) { return false; }
+    if (src.charCodeAt(end - 1) === 0x5c /* \ */) { from = end + 1; continue; }
+    if (!display) {
+      if (/\s/.test(src.charAt(end - 1))) { return false; }
+      if (/[0-9]/.test(src.charAt(end + 1))) { return false; }
+    }
+    const tex = src.slice(start + mark.length, end);
+    if (!tex.trim()) { return false; }
+    if (!silent) {
+      const token = state.push(display ? "math_display" : "math_inline", "math", 0);
+      token.markup = mark;
+      token.content = tex;
+    }
+    state.pos = end + mark.length;
+    return true;
+  }
+}
+
+function mathBlock(state, startLine, endLine, silent) {
+  const start = state.bMarks[startLine] + state.tShift[startLine];
+  const max = state.eMarks[startLine];
+  if (state.sCount[startLine] - state.blkIndent >= 4) { return false; }
+  if (state.src.slice(start, start + 2) !== "$$") { return false; }
+  const first = state.src.slice(start + 2, max).trim();
+  let tex, last = startLine;
+  if (first.length > 2 && first.endsWith("$$")) {
+    tex = first.slice(0, -2);
+  } else if (first.length === 0 || !first.includes("$$")) {
+    const lines = first ? [first] : [];
+    let closed = false;
+    for (last = startLine + 1; last < endLine; last++) {
+      const s = state.bMarks[last] + state.tShift[last], e = state.eMarks[last];
+      if (s < e && state.sCount[last] < state.blkIndent) { break; }
+      const line = state.src.slice(s, e).trim();
+      if (line.endsWith("$$")) {
+        if (line.length > 2) { lines.push(line.slice(0, -2)); }
+        closed = true;
+        break;
+      }
+      lines.push(line);
+    }
+    if (!closed) { return false; }
+    tex = lines.join("\n");
+  } else {
+    return false;
+  }
+  if (!tex.trim()) { return false; }
+  if (silent) { return true; }
+  state.line = last + 1;
+  const token = state.push("math_block", "math", 0);
+  token.block = true;
+  token.content = tex;
+  token.markup = "$$";
+  token.map = [startLine, state.line];
+  return true;
+}
+
+function mathPlaceholder(tag, tex, display, mark) {
+  return "<" + tag + ' class="md-math' + (display ? " md-math-display" : "") +
+    '" data-tex="' + escapeAttr(tex) + '">' + escapeHtml(mark + tex + mark) + "</" + tag + ">";
+}
+
+md.inline.ruler.before("escape", "math_inline", mathInline);
+md.block.ruler.before("fence", "math_block", mathBlock,
+  { alt: ["paragraph", "reference", "blockquote", "list"] });
+md.renderer.rules.math_inline = function (t, i) { return mathPlaceholder("span", t[i].content, false, "$"); };
+md.renderer.rules.math_display = function (t, i) { return mathPlaceholder("span", t[i].content, true, "$$"); };
+md.renderer.rules.math_block = function (t, i) { return mathPlaceholder("div", t[i].content, true, "$$") + "\n"; };
+
+// Draws the formulas marked in `root`. A formula KaTeX can't read stays as
+// its source, in the error color (throwOnError: false); \href, \includegraphics
+// and the like stay off (trust: false).
+function renderMath(root) {
+  if (!window.katex) { return; }
+  root.querySelectorAll(".md-math").forEach(function (el) {
+    try {
+      katex.render(el.getAttribute("data-tex") || "", el, {
+        displayMode: el.classList.contains("md-math-display"),
+        throwOnError: false, trust: false, strict: "ignore", output: "html",
+      });
+    } catch (e) { /* the source stays */ }
+  });
+}
+
 // A bare address ends where address characters end. linkify runs one on
 // through letters and punctuation of any script, so in Chinese, where nothing
 // separates it from the sentence, `装：https://a.b/ota/，然后打开` linked
@@ -315,6 +413,7 @@ function bentoSanitize(html) {
 
 function renderMarkdown(root, payload) {
   root.innerHTML = '<div class="markdown">' + bentoSanitize(md.render(payload.text)) + "</div>";
+  renderMath(root);
 }
 
 // A Markdown file's source: highlighted as Markdown, lines wrapped to the

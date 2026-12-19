@@ -1688,6 +1688,13 @@ public actor DemoHost {
         ## 天气
         下午有雨，*记得带伞*。
 
+        ## 理财
+        定投按月复利，年化 $r = 3.5\\%$：
+
+        $$
+        A = P\\left(1 + \\frac{r}{12}\\right)^{12t}
+        $$
+
         > 今天也辛苦啦。
 
         ![天气图](img/weather.svg)

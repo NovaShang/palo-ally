@@ -14,6 +14,7 @@ import Testing
     @Test func bundledAssetsPresent() {
         for name in ["preview.html", "preview.css", "preview.js",
                      "highlight.min.js", "markdown-it.min.js", "purify.min.js",
+                     "katex.min.js", "katex.min.css", "fonts/KaTeX_Main-Regular.woff2",
                      "hljs-github.min.css", "hljs-github-dark.min.css", "LICENSES.txt"] {
             let url = resourceURL(name)
             #expect(url.map { FileManager.default.fileExists(atPath: $0.path) } == true, "missing \(name)")
@@ -43,6 +44,34 @@ import Testing
     private func render(_ ctx: JSContext, _ markdown: String) -> String {
         ctx.setObject(markdown, forKeyedSubscript: "src" as NSString)
         return ctx.evaluateScript("md.render(src)")?.toString() ?? ""
+    }
+
+    @Test func formulasAreMarkedForKaTeX() throws {
+        let ctx = try pipelineContext()
+        let inline = render(ctx, "能量 $E = mc^2$ 守恒")
+        #expect(inline.contains(#"<span class="md-math" data-tex="E = mc^2">"#))
+        let block = render(ctx, "前面\n\n$$\n\\frac{a}{b} < 1\n$$\n\n后面")
+        #expect(block.contains(#"<div class="md-math md-math-display" data-tex="\frac{a}{b} &lt; 1">"#))
+        #expect(block.contains("<p>后面</p>"))
+        let oneLine = render(ctx, "$$x^2$$")
+        #expect(oneLine.contains(#"md-math-display" data-tex="x^2""#))
+        let inParagraph = render(ctx, "见 $$\\sum_i x_i$$ 一式")
+        #expect(inParagraph.contains(#"<span class="md-math md-math-display" data-tex="\sum_i x_i">"#))
+        // Money is not math; nor is anything in code.
+        #expect(!render(ctx, "花了 $5 和 $10").contains("md-math"))
+        #expect(!render(ctx, "`$x$`").contains("md-math"))
+        #expect(!render(ctx, "a \\$x$ b").contains("data-tex=\"x\""))
+    }
+
+    @Test func kaTeXDraws() throws {
+        let ctx = try #require(JSContext())
+        var jsError: String?
+        ctx.exceptionHandler = { _, exc in jsError = exc?.toString() }
+        ctx.evaluateScript("var window = this; var self = this;")
+        ctx.evaluateScript(try String(contentsOf: try #require(resourceURL("katex.min.js")), encoding: .utf8))
+        #expect(jsError == nil, "\(jsError ?? "")")
+        let html = ctx.evaluateScript(#"katex.renderToString("\\frac{a}{b}", {output: "html", throwOnError: false})"#)?.toString() ?? ""
+        #expect(html.contains("mfrac"))
     }
 
     @Test func markdownRenders() throws {

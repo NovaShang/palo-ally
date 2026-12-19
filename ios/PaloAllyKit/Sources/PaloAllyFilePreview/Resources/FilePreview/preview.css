@@ -154,3 +154,8 @@ img.md-img:not([src]) {
 /* PaloAlly: the page sits on the app's own surface (the sheet, the 成果
    panel), so in both appearances the document reads as part of the app. */
 html, body { background: transparent; }
+
+/* Formulas: a wide one scrolls sideways instead of widening the page. */
+.markdown .md-math-display { display: block; overflow-x: auto; overflow-y: hidden; }
+.markdown .katex-display { margin: 0.8em 0; }
+.markdown .katex { font-size: 1.1em; }
