@@ -257,6 +257,26 @@ struct AppStoreTests {
         #expect(page.messages.isEmpty)
     }
 
+    /// A reply comes once per text block it has so far; an earlier copy
+    /// landing after the whole one (live or in a page of history) keeps the
+    /// whole text.
+    @Test func anEarlierCopyOfAReplyDoesNotCutItShort() {
+        let store = AppStore(transport: InMemoryTransport(autoConnect: false))
+        let short = ChatMessage(seq: 3, id: "r1", role: .assistant, text: "这里是要点：", ts: 1)
+        let whole = ChatMessage(seq: 3, id: "r1", role: .assistant, text: "这里是要点：\n\n- 一\n- 二", ts: 1)
+        store.receive(short)
+        store.receive(whole)
+        store.applySync(SyncResult(seq: 3, messages: [short]), since: 2)
+        #expect(store.messages.first?.text == whole.text)
+        store.applySync(SyncResult(seq: 3, messages: [short]), since: nil)
+        #expect(store.messages.first?.text == whole.text)
+        store.receive(short)
+        #expect(store.messages.first?.text == whole.text)
+        // A reply that really changed (not its start) is taken as it comes.
+        store.receive(ChatMessage(seq: 3, id: "r1", role: .assistant, text: "改过了", ts: 1))
+        #expect(store.messages.first?.text == "改过了")
+    }
+
     /// A reply and the host's next status are separate events: in between,
     /// the status still says it's working.
     @Test func aReplyThatCameIsNotStillBeingWorkedOn() async throws {

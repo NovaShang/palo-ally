@@ -622,7 +622,8 @@ public final class AppStore {
             let local = messages.filter {
                 $0.seq == 0 && $0.delivery != .sent && !($0.clientMsgId.map(serverCIDs.contains) ?? false)
             }
-            messages = r.messages
+            let held = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            messages = r.messages.map { Self.grown($0, held: held[$0.id]) }
             for m in local { messages.append(m) }
             sortMessages()
             lastSeq = max(r.seq, maxSeq)
@@ -813,13 +814,26 @@ public final class AppStore {
         var m = incoming
         m.delivery = .sent
         if let i = messages.firstIndex(where: { $0.id == m.id }) {
-            messages[i] = m
+            messages[i] = Self.grown(m, held: messages[i])
         } else if m.role == .user, let i = echoIndex(for: m) {
             messages[i] = m
         } else {
             messages.append(m)
         }
         sortMessages()
+    }
+
+    /// A reply's text only grows: a Pal's reply comes once per text block
+    /// it has so far (the same id, longer each time), and a page of history
+    /// read while it was being written can land after the whole of it. A
+    /// copy whose text is the start of the one held is an earlier one, and
+    /// keeps the longer text.
+    static func grown(_ incoming: ChatMessage, held: ChatMessage?) -> ChatMessage {
+        guard let held, incoming.role != .user,
+              held.text.count > incoming.text.count, held.text.hasPrefix(incoming.text) else { return incoming }
+        var m = incoming
+        m.text = held.text
+        return m
     }
 
     /// 回到这里重来: message `id` and every one after it leave the list, and
