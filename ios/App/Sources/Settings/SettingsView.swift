@@ -33,14 +33,19 @@ struct SettingsView: View {
                 #endif
                 // The assistant's color and language live on its 关于 page
                 // (AssistantView): they belong to it, not to the app.
-                Section("字号") {
-                    Picker("字号", selection: $textSize) {
-                        ForEach(TextSize.allCases) { Text($0.label).tag($0.rawValue) }
+                // Phones and iPads: the Mac's windows keep macOS's own sizes
+                // (the Mac idiom has no content size categories); its 显示器
+                // settings make everything larger there.
+                if !Platform.isMac {
+                    Section("字号") {
+                        Picker("字号", selection: $textSize) {
+                            ForEach(TextSize.allCases) { Text($0.label).tag($0.rawValue) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .accessibilityIdentifier("settings-text-size")
+                        .onChange(of: textSize) { TextSize.apply() }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityIdentifier("settings-text-size")
-                    .onChange(of: textSize) { TextSize.apply() }
                 }
 
                 Section {

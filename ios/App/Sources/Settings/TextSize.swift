@@ -4,7 +4,7 @@ import UIKit
 /// The app's own text size (设置 › 字号), kept on this device: the system's,
 /// or one or three steps larger than it. Set on every window as its content
 /// size category, so SwiftUI's text styles and UIKit's preferred fonts (the
-/// replies' text) follow, the Mac's windows too.
+/// replies' text) follow. Not on the Mac: its idiom keeps macOS's sizes.
 enum TextSize: Int, CaseIterable, Identifiable {
     case standard = 0
     case large = 1
@@ -51,6 +51,7 @@ enum TextSize: Int, CaseIterable, Identifiable {
     /// Windows as they come (a new Mac window, a sheet's or an alert's own)
     /// and the system's size as it changes.
     @MainActor static func start() {
+        guard !Platform.isMac else { return }
         let center = NotificationCenter.default
         for name in [UIWindow.didBecomeVisibleNotification, UIContentSizeCategory.didChangeNotification, UIScene.didActivateNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { _ in
