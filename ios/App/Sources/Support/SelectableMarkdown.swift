@@ -194,7 +194,7 @@ final class MarkdownTextView: UITextView, UITextViewDelegate {
         measured.removeAll()
         let began = CACurrentMediaTime()
         defer { Self.noteRender(chars: source.count, since: began) }
-        attributedText = MarkdownRenderer.render(source)
+        attributedText = MarkdownRenderer.render(source, traits: traitCollection)
         linkTextAttributes = [.foregroundColor: linkColor]
         // A code block / table background reaches 6 pt past its text; make
         // room when one is first or last so it isn't clipped.
@@ -284,7 +284,7 @@ final class MarkdownTextView: UITextView, UITextViewDelegate {
         lastSource = key
         lastLinkColor = linkColor
         measured.removeAll()
-        attributedText = MarkdownRenderer.cell(text, header: header, alignment: alignment)
+        attributedText = MarkdownRenderer.cell(text, header: header, alignment: alignment, traits: traitCollection)
         linkTextAttributes = [.foregroundColor: linkColor]
         if textContainerInset != .zero { textContainerInset = .zero }
         settleSelectable()
@@ -429,8 +429,9 @@ enum MarkdownRenderer {
         case rule
     }
 
-    static func render(_ source: String) -> NSAttributedString {
-        let body = UIFont.preferredFont(forTextStyle: .body)
+    /// In the size of the view's own window (设置 › 字号 sets it there, not app-wide).
+    static func render(_ source: String, traits: UITraitCollection) -> NSAttributedString {
+        let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
         let out = NSMutableAttributedString()
         let blocks = parse(source)
         for (i, b) in blocks.enumerated() {
@@ -501,8 +502,8 @@ enum MarkdownRenderer {
     }
 
     /// A table cell's text (MarkdownTableView): inline Markdown in the table's type.
-    static func cell(_ text: String, header: Bool, alignment: NSTextAlignment) -> NSAttributedString {
-        let base = UIFont.preferredFont(forTextStyle: .subheadline)
+    static func cell(_ text: String, header: Bool, alignment: NSTextAlignment, traits: UITraitCollection) -> NSAttributedString {
+        let base = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
         let font = header ? UIFont.systemFont(ofSize: base.pointSize, weight: .semibold) : base
         let style = NSMutableParagraphStyle()
         style.alignment = alignment

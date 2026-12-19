@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
         TraitLog.start()
         AwayAppearance.start()
+        TextSize.start()
         DiagnosticsCollector.shared.start()
         #if DEBUG || PERF_HARNESS
         PerfProbe.start()

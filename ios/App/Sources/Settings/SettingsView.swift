@@ -21,6 +21,8 @@ struct SettingsView: View {
     /// Voice input: bias recognition toward the conversation and the owner's own words.
     @AppStorage("asr_auto_context") private var voiceUsesContext = true
     @AppStorage("asr_vocab") private var voiceVocab = ""
+    /// 设置 › 字号, on this device (TextSize).
+    @AppStorage(TextSize.key) private var textSize = TextSize.standard.rawValue
     var body: some View {
         ScrollViewReader { proxy in
             Form {
@@ -31,6 +33,16 @@ struct SettingsView: View {
                 #endif
                 // The assistant's color and language live on its 关于 page
                 // (AssistantView): they belong to it, not to the app.
+                Section("字号") {
+                    Picker("字号", selection: $textSize) {
+                        ForEach(TextSize.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityIdentifier("settings-text-size")
+                    .onChange(of: textSize) { TextSize.apply() }
+                }
+
                 Section {
                     Toggle("免打扰", isOn: $quietOn)
                     if quietOn {

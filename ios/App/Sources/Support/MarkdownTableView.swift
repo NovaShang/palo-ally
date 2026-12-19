@@ -267,7 +267,7 @@ final class TableCellView: UIView {
         shown = (text, header, alignment)
         self.linkColor = linkColor
         measured.removeAll()
-        storage.setAttributedString(MarkdownRenderer.cell(text, header: header, alignment: alignment))
+        storage.setAttributedString(MarkdownRenderer.cell(text, header: header, alignment: alignment, traits: traitCollection))
         linkFiles()
         live?.fileLinks = links
         live?.renderCell(text, header: header, alignment: alignment, linkColor: linkColor)
