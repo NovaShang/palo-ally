@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { AwayDetector } from "../src/away.ts";
 import { handleRpc } from "../src/rpc.ts";
 import type { HarnessEvent } from "../src/harness/types.ts";
+import { toPalMessages, transcriptLastLine } from "../src/harness/claude/history.ts";
 import type { FakeScript } from "./fakeDriver.ts";
 import { FakeClaudeDir, FakeCli } from "./fakeClaude.ts";
 import { makeHub, tick } from "./helpers.ts";
@@ -302,6 +303,31 @@ describe("an agent's turns", () => {
       ["msg_j1", "第一块\n\n第二块"],
       ["msg_j2", "另一条"],
     ]);
+    await t.hub.pals.stopAndWait();
+  });
+
+  test("a reply of only [skip] (a schedule of its own that found nothing new) isn't shown, live or read back, nor is it the last line", async () => {
+    const t = setup({
+      palScript: async (_text, ctx) => {
+        ctx.emit({ type: "assistant_text", text: "[skip]", parentToolUseId: null, messageId: "msg_s1" });
+        ctx.emit({ type: "assistant_text", text: "Slack 有一条新消息", parentToolUseId: null, messageId: "msg_s2" });
+      },
+    });
+    const pal = await t.agent();
+    await t.call("pals.send", { id: pal.id, text: "查一下" });
+    await waitFor(() => t.statusOf(pal.id) === "idle");
+    const out = t.palEvents("chat.message", pal.id).filter((m) => m.role === "assistant");
+    expect(out.map((m) => [m.id, m.text])).toEqual([["msg_s2", "Slack 有一条新消息"]]);
+    const reply = (id: string, text: string, at: string) =>
+      ({ type: "assistant", uuid: `a-${id}`, timestamp: at, message: { id, role: "assistant", content: [{ type: "text", text }] } });
+    const entries = [
+      reply("msg_s1", "[skip]", "2026-12-17T09:07:00Z"),
+      reply("msg_s2", "Slack 有一条新消息", "2026-12-17T09:27:00Z"),
+      reply("msg_s3", "[skip]", "2026-12-17T09:47:00Z"),
+    ];
+    const read = toPalMessages(entries as any, { pal: pal.id, assistantName: "Palo", paloName: "Palo" });
+    expect(read.map((m) => m.text)).toEqual(["Slack 有一条新消息"]);
+    expect(transcriptLastLine(entries)).toBe("Slack 有一条新消息");
     await t.hub.pals.stopAndWait();
   });
 

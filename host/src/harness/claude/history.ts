@@ -4,6 +4,7 @@ import { type RawSessionMessage, firstLine, isCompactSummaryText, peerBody, user
 import { PALO_SEND_TOOL } from "../types.ts";
 import { stripTldrMarker } from "../../tldr.ts";
 import type { Attachment, ChatMessage } from "../../types.ts";
+import { stripSkip } from "../../agent/skip.ts";
 
 // A Pal's conversation as the app shows it (docs/pals-prd.md §4, §8): the
 // same ChatMessage shape as the assistant's own, read from the session's
@@ -137,7 +138,9 @@ export function toPalMessages(raw: RawSessionMessage[], o: PalMapOptions): ChatM
     first = false;
     out.push(u);
   }
-  return out;
+  // A reply of only [skip] (a schedule of its own that found nothing new) isn't shown.
+  for (const r of replies.values()) r.text = stripSkip(r.text);
+  return out.filter((m) => m.text || replies.get(m.id) !== m);
 }
 
 /**
@@ -169,7 +172,8 @@ export function transcriptLastLine(entries: any[]): string | undefined {
     const blocks = Array.isArray(e.message?.content) ? e.message.content : [];
     for (let j = blocks.length - 1; j >= 0; j--) {
       const b = blocks[j];
-      if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) return firstLine(b.text);
+      const said = b?.type === "text" && typeof b.text === "string" ? stripSkip(b.text) : "";
+      if (said) return firstLine(said);
     }
   }
   return undefined;

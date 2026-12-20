@@ -32,6 +32,7 @@ import { ProcessHost, type ProcessHostDeps, type ProcessRecord } from "./process
 import type { TaskProjection } from "./taskProjection.ts";
 import { type Turn, type TurnEnd, timing } from "./turn.ts";
 import { TurnLedger } from "./turnLedger.ts";
+import { stripSkip } from "./skip.ts";
 
 /** The harness session it goes on in, as its record keeps it (the assistant's runtime.json, an agent's pals.json). */
 export interface KeptSession {
@@ -730,7 +731,9 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
             if (this.replies.size > 50) this.replies.delete(this.replies.keys().next().value!);
           }
           if (id && this.flags.followTranscript) this.emitted.add(id);
-          this.out.message({ id, role: "assistant", kind: "text", text, ...this.channelOf(turn) });
+          // A reply of only [skip] (a schedule of its own that found nothing new) isn't shown.
+          const shown = stripSkip(text);
+          if (shown) this.out.message({ id, role: "assistant", kind: "text", text: shown, ...this.channelOf(turn) });
         }
         this.said(turn, e.text);
         break;

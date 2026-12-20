@@ -1,4 +1,5 @@
-// "[skip]": the marker a host-initiated turn of the assistant's answers with to stay silent.
+// "[skip]": the marker a turn nobody asked for answers with to stay silent: a
+// host-initiated turn of the assistant's, or a schedule a Pal set itself.
 const SKIP = /^\s*\[skip\]\s*$/i;
 
 /** The words without the "[skip]" paragraphs. */
