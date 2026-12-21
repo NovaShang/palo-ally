@@ -286,14 +286,21 @@ final class WindowModel {
     var compactColumn: NavigationSplitViewColumn = .detail
     /// iPads and the Mac: the sidebar shown or put away (the system toggle).
     var columnVisibility: NavigationSplitViewVisibility = .all
-    /// The Mac: the columns are moving in an animation we started (the
-    /// sidebar shown or put away), and what is in them keeps its size until
-    /// it ends (`FreezesWhileResized`).
+    /// The Mac and iPads: the columns are moving in an animation we started
+    /// (the sidebar or the right pane shown or put away), and what is in
+    /// them keeps its size until it ends (`FreezesWhileResized`).
     var columnsMoving = false
     @ObservationIgnored private var columnsMovingRun = 0
     /// The columns move for about `seconds` from now.
+    /// The columns have their new sizes before the time given was up.
+    func columnsSettled() {
+        guard columnsMoving else { return }
+        columnsMovingRun += 1
+        columnsMoving = false
+    }
+
     func columnsMove(for seconds: Double) {
-        guard Platform.isMac else { return }
+        guard Platform.holdsColumns else { return }
         columnsMovingRun += 1
         let run = columnsMovingRun
         columnsMoving = true

@@ -13,6 +13,11 @@ enum Platform {
         #endif
     }()
 
+    /// Columns side by side that move and resize (the Mac, iPads): what is
+    /// in them is laid out once a move ends, not at every step of it
+    /// (`FreezesWhileResized`).
+    @MainActor static let holdsColumns: Bool = isMac || UIDevice.current.userInterfaceIdiom == .pad
+
     /// The Mac keeps the sidebar toggle and 成果 in the window toolbar and
     /// floats the assistant's orb in its conversation itself.
     /// DEBUG `-phoneBar YES` shows the phone's bar there instead, to look at

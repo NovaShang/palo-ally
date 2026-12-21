@@ -102,11 +102,15 @@ extension WindowModel {
     func editPane(_ key: String, _ edit: (PaneTabsHub) -> Void) {
         guard let hub = paneHub else { return }
         let before = hub.state(for: key).open
+        let wasOpen = paneIsOpen
         for w in app.windows where w !== self && w.paneOpenHere[key] == nil && w.paneKey == key && w.paneHub === hub {
             w.paneOpenHere[key] = before
         }
         edit(hub)
         paneOpenHere[key] = hub.state(for: key).open
+        // The pane slides in or out: the conversation beside it is laid out
+        // once it has, not at every step (the owner, 12-21).
+        if libraryBeside, paneIsOpen != wasOpen { columnsMove(for: 0.55) }
     }
 
     /// The pane's button (and ⌘2).

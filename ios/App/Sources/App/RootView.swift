@@ -1098,7 +1098,7 @@ private struct RightPaneHost: ViewModifier {
     }
 }
 
-/// The Mac (11-05, the owner: nothing should update while things move): a
+/// The Mac and iPads (11-05, the owner: nothing should update while things move): a
 /// column's content keeps the size it had while the column is resized, the
 /// sidebar's or the right pane's edge or the window's dragged (a second new
 /// size within 0.1 s of the last), or the columns move in an animation we
@@ -1139,7 +1139,7 @@ struct FreezesWhileResized: ViewModifier {
         #if DEBUG
         if Self.off { return nil }
         #endif
-        guard Platform.isMac else { return nil }
+        guard Platform.holdsColumns else { return nil }
         if let held { return held }
         return model.columnsMoving && size.width > 0 && size.height > 0 ? size : nil
     }
@@ -1176,7 +1176,7 @@ struct FreezesWhileResized: ViewModifier {
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { new in resized(to: new) }
             .onChange(of: model.columnsMoving) { _, moving in
-                guard Platform.isMac else { return }
+                guard Platform.holdsColumns else { return }
                 if moving {
                     debugLog("[freeze] \(name) held at \(Int(size.width))x\(Int(size.height)) while the columns move")
                 } else {
@@ -1188,7 +1188,7 @@ struct FreezesWhileResized: ViewModifier {
 
     private func resized(to new: CGSize) {
         track.container = new
-        guard Platform.isMac else { size = new; return }
+        guard Platform.holdsColumns else { size = new; return }
         #if DEBUG
         if Self.off { size = new; return }
         #endif
@@ -1198,6 +1198,15 @@ struct FreezesWhileResized: ViewModifier {
             #if DEBUG || PERF_HARNESS
             PerfProbe.count("held \(name)")
             #endif
+            // Done once its column has kept a size for 0.15 s (the Mac's
+            // pane is in place in a few frames), not only when the move's
+            // time is up.
+            track.run += 1
+            let mine = track.run
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [track, model] in
+                guard mine == track.run else { return }
+                model.columnsSettled()
+            }
             return
         }
         if held == nil {
