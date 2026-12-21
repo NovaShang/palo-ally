@@ -88,31 +88,49 @@ private struct HostPager: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(model.app.sidebarHostIDs, id: \.self) { id in
-                    if let s = model.stores[id] {
-                        HostList(hostID: id, actions: actions)
-                            .environment(s)
-                            .environment(\.sidebarHost, id)
-                            .containerRelativeFrame([.horizontal, .vertical])
-                            .id(id)
+        // Each page is the column's whole height, under its bars (the tabs,
+        // the navigation bar, the foot), with those as its own margins: it
+        // scrolls under the tabs and up to its last row. Sized by the scroll
+        // view itself (containerRelativeFrame) a page reached below the
+        // column's end by the bars' height with none of it as a margin: a
+        // list only a little longer than the column (an iPad mini's) didn't
+        // scroll at all, its last rows under the foot.
+        GeometryReader { proxy in
+            let insets = proxy.safeAreaInsets
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(model.app.sidebarHostIDs, id: \.self) { id in
+                        if let s = model.stores[id] {
+                            HostList(hostID: id, actions: actions)
+                                .environment(s)
+                                .environment(\.sidebarHost, id)
+                                .contentMargins(.top, insets.top, for: .scrollContent)
+                                .contentMargins(.bottom, insets.bottom, for: .scrollContent)
+                                .contentMargins(.top, insets.top, for: .scrollIndicators)
+                                .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+                                .frame(width: proxy.size.width, height: proxy.size.height + insets.top + insets.bottom)
+                                #if DEBUG
+                                .background(ListGeometryProbe(name: id))
+                                #endif
+                                .id(id)
+                        }
                     }
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        // The window's first frame already on its computer's page, nothing
-        // sliding in. The pager stays while the window takes another computer.
-        .defaultScrollAnchor(startAnchor, for: .initialOffset)
-        .scrollPosition(id: $page)
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // A swipe that settled on another computer: the window takes it.
-        .onScrollPhaseChange { _, phase in
-            guard phase == .idle, let page, page != model.activeHostID else { return }
-            model.turnTo(page)
+            .ignoresSafeArea(.container, edges: .vertical)
+            .scrollTargetBehavior(.paging)
+            // The window's first frame already on its computer's page, nothing
+            // sliding in. The pager stays while the window takes another computer.
+            .defaultScrollAnchor(startAnchor, for: .initialOffset)
+            .scrollPosition(id: $page)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // A swipe that settled on another computer: the window takes it.
+            .onScrollPhaseChange { _, phase in
+                guard phase == .idle, let page, page != model.activeHostID else { return }
+                model.turnTo(page)
+            }
         }
         .onChange(of: model.activeHostID) { _, id in
             if page != id { withAnimation(.snappy) { page = id } }
@@ -1039,3 +1057,41 @@ private struct AllyListRow: View {
         .accessibilityValue(Copy.allyPresence(ally))
     }
 }
+
+#if DEBUG
+/// The debug log: a page's list as UIKit has it (its frame, margins and
+/// insets), once it is laid out and when that changes.
+private struct ListGeometryProbe: UIViewRepresentable {
+    let name: String
+    func makeUIView(context: Context) -> Probe { Probe(name: name) }
+    func updateUIView(_ v: Probe, context: Context) {}
+    final class Probe: UIView {
+        let name: String
+        private var last = ""
+        init(name: String) { self.name = name; super.init(frame: .zero); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { fatalError() }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            DispatchQueue.main.async { [weak self] in self?.report() }
+        }
+        private func report() {
+            var v: UIView? = superview
+            var list: UIScrollView?
+            while let x = v, list == nil {
+                list = Self.find(in: x)
+                v = x.superview
+            }
+            guard let list else { return }
+            let line = "\(name): frame \(list.frame.size) margins \(list.directionalLayoutMargins) safe \(list.safeAreaInsets) content \(list.adjustedContentInset) size \(list.contentSize)"
+            guard line != last else { return }
+            last = line
+            debugLog("[sidebar] page \(line)")
+        }
+        private static func find(in v: UIView) -> UIScrollView? {
+            if let c = v as? UICollectionView { return c }
+            for s in v.subviews { if let c = find(in: s) { return c } }
+            return nil
+        }
+    }
+}
+#endif
