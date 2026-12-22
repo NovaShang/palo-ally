@@ -37,7 +37,7 @@ extension AppStore {
 
     /// The Ally an exchange belongs to.
     public func allyID(ofEntry id: String) -> String? {
-        allyLogs.first { $0.value.contains { $0.id == id } }?.key
+        allyLogs.first { $0.value.contains { $0.id == id } }?.key ?? looseAllyEntries[id]?.allyId
     }
 
     // MARK: loading
@@ -65,11 +65,31 @@ extension AppStore {
 
     /// One page of an Ally's exchanges (the newest, or those before
     /// `before`), merged into what's held.
+    ///
+    /// What's held is one unbroken run of the exchanges, up to the newest:
+    /// 看看更早的 asks for those before its first. A newest page (each
+    /// catch-up reads one) that is full and doesn't reach what's held means
+    /// more than a page came while the app was away: what's held below it is
+    /// cut off from it, and paging on from its first skipped the ones in
+    /// between (or found nothing at all, the history's start already held).
+    /// It starts again from that page; the older ones come back page by page.
     @discardableResult
     public func loadAllyLog(id: String, before: Int64? = nil, limit: Int = 50) async throws -> [AllyEntry] {
         let r: AllyEntriesResult = try await rpc.call(RPCMethod.allyLog,
                                                       params: AllyLogParams(id: id, beforeTs: before, limit: limit))
         var log = allyLogs[id] ?? []
+        let full = r.entries.count >= limit
+        var more = full
+        if before == nil, !log.isEmpty, let first = r.entries.min(by: { $0.ts < $1.ts }) {
+            if full && !log.contains(where: { $0.id == first.id }) {
+                // Not lost: a draft among them still waits on the owner.
+                for e in log where e.ts < first.ts { looseAllyEntries[e.id] = e }
+                log.removeAll { $0.ts < first.ts }
+            } else if allyLogHasMore[id] == false {
+                // Joined to what's held, which already goes back to the start.
+                more = false
+            }
+        }
         for var e in r.entries {
             e.allyId = id
             looseAllyEntries[e.id] = nil
@@ -77,7 +97,7 @@ extension AppStore {
         }
         log.sort { $0.ts < $1.ts }
         allyLogs[id] = log
-        allyLogHasMore[id] = r.entries.count >= limit
+        allyLogHasMore[id] = more
         return r.entries
     }
 
@@ -107,15 +127,22 @@ extension AppStore {
             return
         }
         e.allyId = owner
-        looseAllyEntries[e.id] = nil
         var log = allyLogs[owner] ?? []
         if let i = log.firstIndex(where: { $0.id == e.id }) {
+            looseAllyEntries[e.id] = nil
             log[i] = e
+            allyLogs[owner] = log
+        } else if allyLogHasMore[owner] == true, let first = log.first, e.ts < first.ts {
+            // Older than what's held, with ones not read yet in between (a
+            // receipt or a draft's state for an earlier exchange): held aside,
+            // so the held run stays unbroken and 看看更早的 goes on from its first.
+            looseAllyEntries[e.id] = e
         } else {
+            looseAllyEntries[e.id] = nil
             log.append(e)
             log.sort { $0.ts < $1.ts }
+            allyLogs[owner] = log
         }
-        allyLogs[owner] = log
         if let i = allies.firstIndex(where: { $0.id == owner }) {
             let last = allies[i].lastEntry
             if last?.id == e.id || e.ts >= (last?.ts ?? 0) { allies[i].lastEntry = e }
@@ -129,6 +156,7 @@ extension AppStore {
             for i in log.indices where log[i].isPendingDraft { log[i].status = .rejected }
             allyLogs[id] = log
         }
+        for (k, e) in looseAllyEntries where e.allyId == id && e.isPendingDraft { looseAllyEntries[k]?.status = .rejected }
     }
 
     // MARK: actions
