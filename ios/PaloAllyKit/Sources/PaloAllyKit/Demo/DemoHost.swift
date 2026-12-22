@@ -1304,6 +1304,15 @@ public actor DemoHost {
         }
     }
 
+    /// Exchanges the app didn't hear about (it was away): into the log, no event.
+    func addAllyHistory(_ entries: [AllyEntry]) {
+        for e in entries { if let a = e.allyId { allyLogs[a, default: []].append(e) } }
+        for a in allyLogs.keys { allyLogs[a]?.sort { $0.ts < $1.ts } }
+    }
+
+    /// An exchange changed (a receipt, a draft's state): as the host tells it.
+    func changeAllyEntry(_ e: AllyEntry) { updateEntry(e) }
+
     /// Their assistant passed something on: into the log and the conversation.
     public func receiveAllyMessage(from allyId: String, text: String, urgent: Bool = false, author: AllyAuthor = .assistant) {
         guard let ally = allies.first(where: { $0.id == allyId }) else { return }

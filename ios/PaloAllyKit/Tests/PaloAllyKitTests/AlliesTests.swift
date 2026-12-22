@@ -193,6 +193,64 @@ struct AlliesStoreTests {
         #expect(store.ally(id: "al-family")?.lastEntry?.id == draft.id)
     }
 
+    /// Exchanges with 家人 the app never heard of, `count` of them, each a minute
+    /// apart, the last `endingAt`.
+    private func history(_ prefix: String, _ count: Int, endingAt end: Int64) -> [AllyEntry] {
+        (0..<count).map { i in
+            AllyEntry(id: "\(prefix)-\(i)", allyId: "al-family", dir: i % 2 == 0 ? .incoming : .outgoing,
+                      ts: end - Int64(count - 1 - i) * 60_000, text: "\(i)", status: .delivered, author: .assistant)
+        }
+    }
+
+    /// 看看更早的 until there's no more, as the Ally's page does it.
+    private func readBack(_ store: AppStore) async throws {
+        for _ in 0..<10 where store.allyLogHasMore["al-family"] == true {
+            try await store.loadAllyLog(id: "al-family", before: store.allyLog("al-family").first?.ts)
+        }
+    }
+
+    @Test func earlierPagesFollowOnAfterMoreThanAPageCameWhileAway() async throws {
+        let (store, host) = await demoStore()
+        #expect(store.allyLog("al-family").count == 4 && store.allyLogHasMore["al-family"] == false)
+        // 60 while the app was away, then the catch-up's newest page: 50 of them.
+        await host.addAllyHistory(history("away", 60, endingAt: Date().epochMillis - 60_000))
+        try await store.loadAllyLog(id: "al-family")
+        #expect(store.allyLogHasMore["al-family"] == true)
+        // Paged from the held ones below them, the first 10 were skipped.
+        try await readBack(store)
+        #expect(store.allyLog("al-family").map(\.id) == (await host.allyLogs["al-family"] ?? []).map(\.id))
+    }
+
+    @Test func aCatchUpWithTheStartHeldOffersNothingEarlier() async throws {
+        let (store, host) = await demoStore()
+        let older = history("old", 60, endingAt: Date().epochMillis - 3 * 86_400_000)
+        await host.addAllyHistory(older)
+        try await store.loadAllyLog(id: "al-family")
+        try await readBack(store)
+        #expect(store.allyLog("al-family").count == 64 && store.allyLogHasMore["al-family"] == false)
+        // The next catch-up's page joins what's held: still nothing earlier to ask for.
+        try await store.loadAllyLog(id: "al-family")
+        #expect(store.allyLogHasMore["al-family"] == false)
+    }
+
+    @Test func aChangeToAnEarlierExchangeLeavesPagingWhereItWas() async throws {
+        let (store, host) = await demoStore()
+        let older = history("old", 60, endingAt: Date().epochMillis - 3 * 86_400_000)
+        await host.addAllyHistory(older)
+        try await store.loadAllyLog(id: "al-family")
+        let first = store.allyLog("al-family").first?.id
+        #expect(first == "old-14")
+        // One not read yet changes (seen): its state is known, the held run unbroken.
+        var seen = older[3]
+        seen.status = .seen
+        await host.changeAllyEntry(seen)
+        #expect(await until { store.allyEntry(id: "old-3")?.status == .seen })
+        #expect(store.allyLog("al-family").first?.id == first)
+        try await readBack(store)
+        #expect(store.allyLog("al-family").map(\.id) == (await host.allyLogs["al-family"] ?? []).map(\.id))
+        #expect(store.allyLog("al-family")[3].status == .seen)
+    }
+
     @Test func sendingADraftGoesQueuedThenDeliveredThenSeen() async throws {
         let (store, host) = await demoStore()
         await host.makeDraft(to: "al-family", text: "今晚我晚点回，大概九点。")
