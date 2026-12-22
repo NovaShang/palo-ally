@@ -110,7 +110,7 @@ extension WindowModel {
         paneOpenHere[key] = hub.state(for: key).open
         // The pane slides in or out: the conversation beside it is laid out
         // once it has, not at every step (the owner, 12-21).
-        if libraryBeside, paneIsOpen != wasOpen { columnsMove(for: 0.55) }
+        if libraryBeside, paneIsOpen != wasOpen { columnsMove(for: 0.55, paneIsOpen ? "pane opens" : "pane closes") }
     }
 
     /// The pane's button (and ⌘2).

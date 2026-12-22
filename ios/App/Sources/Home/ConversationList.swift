@@ -73,6 +73,10 @@ private struct HostPager: View {
     let actions: SidebarActions
     /// The page in view (the window's computer once a swipe settles).
     @State private var page: String?
+    /// iPads (12-21, the iPad mini): the side margin a page's grouped
+    /// sections are given, once one was laid out with none, its rounded
+    /// groups against the column's edges. nil: the list's own.
+    @State private var sideMargin: CGFloat?
 
     /// Where the pages start: the window's computer's (page i of n is the
     /// content's i/(n-1) point).
@@ -108,10 +112,18 @@ private struct HostPager: View {
                                 .contentMargins(.bottom, insets.bottom, for: .scrollContent)
                                 .contentMargins(.top, insets.top, for: .scrollIndicators)
                                 .contentMargins(.bottom, insets.bottom, for: .scrollIndicators)
+                                // iPads: sides a page was found without (see PageListProbe).
+                                .environment(\.sidebarSideMargin, Platform.isMac ? nil : sideMargin)
                                 .frame(width: proxy.size.width, height: proxy.size.height + insets.top + insets.bottom)
-                                #if DEBUG
-                                .background(ListGeometryProbe(name: id))
-                                #endif
+                                .background {
+                                    if PageListProbe.on {
+                                        PageListProbe(name: id, bare: { margin in
+                                            guard !Platform.isMac, model.layout == .split, sideMargin == nil else { return }
+                                            sideMargin = margin
+                                            debugLog("[sidebar] page \(id): its groups had no sides; now \(Int(margin)) pt each")
+                                        })
+                                    }
+                                }
                                 .id(id)
                         }
                     }
@@ -220,21 +232,28 @@ private struct HostList: View {
     /// This list's computer (a page's own, not the window's).
     @Environment(AppStore.self) private var store
 
+    /// The side margin its sections are given (nil: the list's own).
+    @Environment(\.sidebarSideMargin) private var sideMargin
+
     var body: some View {
         List(selection: selection) {
-            HostSidebarContent(hostID: hostID, actions: actions)
+            Group {
+                HostSidebarContent(hostID: hostID, actions: actions)
 
-            // How much of the plan is used; the computers and the devices paired with them: quiet, last.
-            Section {
-                if UsageSummary.of(model, now: .now) != nil {
-                    UsageListRow()
-                        .tag(WindowModel.SidebarPick(host: hostID, conversation: .usage))
-                        .accessibilityIdentifier("row-usage")
+                // How much of the plan is used; the computers and the devices paired with them: quiet, last.
+                Section {
+                    if UsageSummary.of(model, now: .now) != nil {
+                        UsageListRow()
+                            .tag(WindowModel.SidebarPick(host: hostID, conversation: .usage))
+                            .accessibilityIdentifier("row-usage")
+                    }
+                    DevicesListRow()
+                        .tag(WindowModel.SidebarPick(host: hostID, conversation: .devices))
+                        .accessibilityIdentifier("row-devices")
                 }
-                DevicesListRow()
-                    .tag(WindowModel.SidebarPick(host: hostID, conversation: .devices))
-                    .accessibilityIdentifier("row-devices")
             }
+            // On each section (and what it reads from around it).
+            .modifier(SideMargins(length: sideMargin))
         }
         .animation(.snappy, value: store.pals)
         .animation(.snappy, value: store.workspaces)
@@ -252,6 +271,14 @@ private struct HostList: View {
                 }
                 model.open(pick.conversation, on: pick.host)
             })
+    }
+}
+
+/// Sections given this side margin; none (nil): left as the list has them.
+private struct SideMargins: ViewModifier {
+    let length: CGFloat?
+    func body(content: Content) -> some View {
+        if let length { content.listSectionMargins(.horizontal, length) } else { content }
     }
 }
 
@@ -624,6 +651,8 @@ extension View {
 extension EnvironmentValues {
     /// The computer of the sidebar section a row is in (nil: the window's own).
     @Entry var sidebarHost: String? = nil
+    /// The side margin a sidebar page's sections are given (nil: the list's own).
+    @Entry var sidebarSideMargin: CGFloat? = nil
 }
 
 /// The Mac: the window toolbar has the system sidebar toggle (MacToolbar);
@@ -1058,16 +1087,34 @@ private struct AllyListRow: View {
     }
 }
 
-#if DEBUG
-/// The debug log: a page's list as UIKit has it (its frame, margins and
-/// insets), once it is laid out and when that changes.
-private struct ListGeometryProbe: UIViewRepresentable {
+/// A page's list as UIKit has it, in the debug log (its frame, margins,
+/// insets, and how far its rows are from its sides), once it is laid out and
+/// when that changes. iPads (12-21): on the iPad mini a page's grouped
+/// sections were laid out against the column's edges, no side margin at
+/// all, where a list straight in the column has its margins; a page's list
+/// sits in the pager's horizontal scroll view instead, and its sides came
+/// out bare there. A list whose rows reach both of its sides is said to
+/// `bare`, with the margin the column's own view controller has (at least
+/// 16 pt), for the page to give its sections.
+private struct PageListProbe: UIViewRepresentable {
+    /// iPads and phones; the Mac's sidebar list (its own style) in DEBUG only, for the log.
+    static let on: Bool = {
+        #if DEBUG
+        true
+        #else
+        !Platform.isMac
+        #endif
+    }()
     let name: String
+    let bare: (CGFloat) -> Void
     func makeUIView(context: Context) -> Probe { Probe(name: name) }
-    func updateUIView(_ v: Probe, context: Context) {}
+    func updateUIView(_ v: Probe, context: Context) { v.bare = bare }
     final class Probe: UIView {
         let name: String
+        var bare: ((CGFloat) -> Void)?
         private var last = ""
+        private var watched: UICollectionView?
+        private var sizeWatch: NSKeyValueObservation?
         init(name: String) { self.name = name; super.init(frame: .zero); isUserInteractionEnabled = false }
         required init?(coder: NSCoder) { fatalError() }
         override func layoutSubviews() {
@@ -1075,23 +1122,57 @@ private struct ListGeometryProbe: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.report() }
         }
         private func report() {
+            guard let list = findList() else { return }
+            if watched !== list {
+                watched = list
+                // Its rows come after the page is laid out: looked at again when they do.
+                sizeWatch = list.observe(\.contentSize) { [weak self] _, _ in
+                    DispatchQueue.main.async { self?.report() }
+                }
+            }
+            let width = list.bounds.width
+            let cells = list.visibleCells.filter { !$0.isHidden && $0.frame.width > 0 }
+            let leading = cells.map(\.frame.minX).min()
+            let trailing = cells.map(\.frame.maxX).max().map { width - $0 }
+            let vc = viewController
+            let column = vc?.systemMinimumLayoutMargins
+            let sides = leading.map { l in "rows \(Int(l)) from the leading side, \(Int(trailing ?? 0)) from the trailing" } ?? "no rows yet"
+            let line = "\(name): frame \(list.frame.size) margins \(list.directionalLayoutMargins) safe \(list.safeAreaInsets) content \(list.adjustedContentInset) size \(list.contentSize); \(sides); column margins \(column.map { "\(Int($0.leading)), \(Int($0.trailing))" } ?? "-") (\(vc.map { "\(type(of: $0))" } ?? "no controller")), width \(Int(width))"
+            if line != last {
+                last = line
+                debugLog("[sidebar] page \(line)")
+            }
+            guard let leading, let trailing, width > 0, leading < 1, trailing < 1 else { return }
+            bare?(max(16, column?.leading ?? 0))
+        }
+        /// The page's own list: of the lists around the probe (the pager's
+        /// pages are side by side), the one where the probe is.
+        private func findList() -> UICollectionView? {
+            guard let window else { return nil }
+            let mine = convert(bounds, to: window)
             var v: UIView? = superview
-            var list: UIScrollView?
-            while let x = v, list == nil {
-                list = Self.find(in: x)
+            while let x = v {
+                let lists = Self.lists(in: x)
+                if !lists.isEmpty {
+                    return lists.min { a, b in
+                        abs(a.convert(a.bounds, to: window).midX - mine.midX) < abs(b.convert(b.bounds, to: window).midX - mine.midX)
+                    }
+                }
                 v = x.superview
             }
-            guard let list else { return }
-            let line = "\(name): frame \(list.frame.size) margins \(list.directionalLayoutMargins) safe \(list.safeAreaInsets) content \(list.adjustedContentInset) size \(list.contentSize)"
-            guard line != last else { return }
-            last = line
-            debugLog("[sidebar] page \(line)")
+            return nil
         }
-        private static func find(in v: UIView) -> UIScrollView? {
-            if let c = v as? UICollectionView { return c }
-            for s in v.subviews { if let c = find(in: s) { return c } }
+        private static func lists(in v: UIView) -> [UICollectionView] {
+            if let c = v as? UICollectionView { return [c] }
+            return v.subviews.flatMap { lists(in: $0) }
+        }
+        private var viewController: UIViewController? {
+            var r: UIResponder? = self
+            while let x = r {
+                if let vc = x as? UIViewController { return vc }
+                r = x.next
+            }
             return nil
         }
     }
 }
-#endif

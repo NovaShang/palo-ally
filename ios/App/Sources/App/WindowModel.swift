@@ -291,24 +291,70 @@ final class WindowModel {
     /// them keeps its size until it ends (`FreezesWhileResized`).
     var columnsMoving = false
     @ObservationIgnored private var columnsMovingRun = 0
-    /// The columns move for about `seconds` from now.
-    /// The columns have their new sizes before the time given was up.
+    /// iPads: a view in the conversation column, whose column (and the
+    /// split view around it) is watched for the system's slide still
+    /// running (`ColumnsAnchor`).
+    @ObservationIgnored weak var columnsAnchor: UIView?
+    /// When the move began, and when a held column last got a new size.
+    @ObservationIgnored private var columnsMoveStart: CFTimeInterval = 0
+    @ObservationIgnored var lastColumnResize: CFTimeInterval = 0
+    /// What the move is waiting on, logged once per move.
+    @ObservationIgnored private var columnsWaitLogged = false
+
+    /// The columns have their new sizes before the time given was up (a
+    /// held column kept one size for 0.15 s).
     func columnsSettled() {
         guard columnsMoving else { return }
-        columnsMovingRun += 1
-        columnsMoving = false
+        settleColumns(run: columnsMovingRun, why: "column kept its size")
     }
 
-    func columnsMove(for seconds: Double) {
+    /// The columns move for about `seconds` from now.
+    func columnsMove(for seconds: Double, _ what: String = "") {
         guard Platform.holdsColumns else { return }
         columnsMovingRun += 1
         let run = columnsMovingRun
         columnsMoving = true
+        columnsMoveStart = CACurrentMediaTime()
+        columnsWaitLogged = false
+        debugLog("[freeze] \(traceName): columns move\(what.isEmpty ? "" : " (\(what))"), \(Platform.isMac ? "Mac" : "iPad"), window \(windowWidth) pt")
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
-            guard let self, run == self.columnsMovingRun else { return }
-            self.columnsMoving = false
+            self?.settleColumns(run: run, why: "time up")
         }
     }
+
+    /// The Mac: the move is over when its column kept one size for 0.15 s or
+    /// the time is up, as before. iPads (12-22, the iPad mini): the split
+    /// view slides the right pane for about 0.6 s, longer than the time
+    /// given (0.55 s); and where the system sets the columns' new frames at
+    /// the slide's first step and animates their layers from there, the
+    /// column kept one size for 0.15 s long before the slide was over. Either
+    /// way the conversation was laid out at its new width while the pane was
+    /// still moving. There the move ends only once nothing in the split view
+    /// around the conversation is animating and no held column has had a new
+    /// size for 0.1 s, at most 1.5 s after it began.
+    private func settleColumns(run: Int, why: String) {
+        guard run == columnsMovingRun, columnsMoving else { return }
+        let now = CACurrentMediaTime()
+        let elapsed = now - columnsMoveStart
+        if !Platform.isMac, elapsed < 1.5 {
+            let resizedLately = now - lastColumnResize < 0.1
+            let animating = ColumnsAnchor.animation(around: columnsAnchor)
+            if resizedLately || animating != nil {
+                if !columnsWaitLogged {
+                    columnsWaitLogged = true
+                    debugLog("[freeze] \(traceName): \(why) at \(Int(elapsed * 1000)) ms, still moving: \(animating ?? "a column resized \(Int((now - lastColumnResize) * 1000)) ms ago")")
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
+                    self?.settleColumns(run: run, why: why)
+                }
+                return
+            }
+        }
+        columnsMovingRun += 1
+        columnsMoving = false
+        debugLog("[freeze] \(traceName): columns in place after \(Int(elapsed * 1000)) ms (\(why)\(!Platform.isMac && elapsed >= 1.5 ? ", gave up waiting" : ""))")
+    }
+
     /// What's pushed over the conversation (phones: the assistant's
     /// management, 成果, an item opened from the conversation).
     var detailPath = NavigationPath()

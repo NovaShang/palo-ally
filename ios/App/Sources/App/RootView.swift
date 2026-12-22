@@ -748,7 +748,7 @@ struct MainScreen: View {
         NavigationSplitView(columnVisibility: Binding(get: { model.columnVisibility }, set: { v in
             // The system's own toggle (the toolbar's button) too: what is in
             // the columns keeps its size while they move.
-            if v != model.columnVisibility { model.columnsMove(for: 0.55) }
+            if v != model.columnVisibility { model.columnsMove(for: 0.55, "system sidebar toggle") }
             model.columnVisibility = v
         }), preferredCompactColumn: $model.compactColumn) {
             ConversationList()
@@ -1005,6 +1005,8 @@ private struct ConversationDetail: View {
         // pictures that follow the edge (cheap native views), where a held
         // column left a bare band beside them.
         .modifier(FreezesWhileResized(model: model, name: "detail", enabled: !model.selectionIsWorkspace))
+        // iPads: what tells the window whether the split view still slides its columns.
+        .background { if !Platform.isMac { ColumnsAnchor(model: model) } }
         // Each window's conversation column as it changes, in the debug log
         // the owner can export (a width gone wrong without a known cause).
         .onGeometryChange(for: Int.self) { Int($0.size.width.rounded()) } action: { width in
@@ -1124,6 +1126,10 @@ struct FreezesWhileResized: ViewModifier {
         var container: CGSize = .zero
         var lastChange: CFTimeInterval = 0
         var run = 0
+        /// New sizes seen during the columns' move.
+        var steps = 0
+        var insets = EdgeInsets()
+        var insetSteps = 0
     }
     /// Held at this size since a resize was seen.
     @State private var held: CGSize?
@@ -1170,14 +1176,30 @@ struct FreezesWhileResized: ViewModifier {
                     .allowsHitTesting(false)
             }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { new in resized(to: new) }
+            // The column's insets (what is beside it, over it), for the debug
+            // log: a column a pane or the sidebar slides over rather than
+            // beside keeps its size and gets new insets, which a hold by size
+            // doesn't keep.
+            .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+                if model.columnsMoving, Platform.holdsColumns, insets != track.insets {
+                    track.insetSteps += 1
+                    model.lastColumnResize = CACurrentMediaTime()
+                    if track.insetSteps == 1 {
+                        debugLog("[freeze] \(name) insets now leading \(Int(insets.leading)) trailing \(Int(insets.trailing)) (were \(Int(track.insets.leading)), \(Int(track.insets.trailing))) while the columns move")
+                    }
+                }
+                track.insets = insets
+            }
             .onChange(of: model.columnsMoving) { _, moving in
                 guard Platform.holdsColumns else { return }
                 if moving {
-                    debugLog("[freeze] \(name) held at \(Int(size.width))x\(Int(size.height)) while the columns move")
+                    debugLog("[freeze] \(name) held at \(Int(size.width))x\(Int(size.height)) while the columns move (insets leading \(Int(track.insets.leading)) trailing \(Int(track.insets.trailing)))")
                 } else {
                     size = track.container
-                    debugLog("[freeze] \(name) laid out at \(Int(track.container.width))x\(Int(track.container.height))")
+                    debugLog("[freeze] \(name) laid out at \(Int(track.container.width))x\(Int(track.container.height)) after \(track.steps) new sizes, \(track.insetSteps) new insets")
                 }
+                track.steps = 0
+                track.insetSteps = 0
             }
     }
 
@@ -1190,6 +1212,14 @@ struct FreezesWhileResized: ViewModifier {
         let now = CACurrentMediaTime()
         defer { track.lastChange = now }
         if model.columnsMoving, size.width > 0, size.height > 0 {
+            model.lastColumnResize = now
+            // The first new size of a move, and how many came (when it ends):
+            // one for a slide whose frames are set at once, many for one set
+            // at every step.
+            track.steps += 1
+            if track.steps == 1 {
+                debugLog("[freeze] \(name) column now \(Int(new.width))x\(Int(new.height)), held at \(Int(size.width))x\(Int(size.height))")
+            }
             #if DEBUG || PERF_HARNESS
             PerfProbe.count("held \(name)")
             #endif
@@ -1222,6 +1252,44 @@ struct FreezesWhileResized: ViewModifier {
             size = track.container
             debugLog("[freeze] \(name) laid out at \(Int(track.container.width))x\(Int(track.container.height))")
         }
+    }
+}
+
+/// iPads: a view in the conversation column, through which the window's
+/// model sees whether the split view is still sliding its columns
+/// (`WindowModel.settleColumns`).
+struct ColumnsAnchor: UIViewRepresentable {
+    let model: WindowModel
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.isUserInteractionEnabled = false
+        model.columnsAnchor = v
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) {
+        if model.columnsAnchor !== v { model.columnsAnchor = v }
+    }
+
+    /// An animation running on the anchor's column (its superviews) or on
+    /// the split view's other columns (the split view's own subviews), said
+    /// for the debug log: "position on UIView 0.62 s". nil: none, the
+    /// columns are where they go. Not the conversation's own views (a
+    /// spinner's endless turn would hold it until the limit).
+    static func animation(around anchor: UIView?) -> String? {
+        var v = anchor?.superview
+        while let view = v, !(view is UIWindow) {
+            let columns = view.next is UISplitViewController ? view.subviews : []
+            for candidate in [view] + columns {
+                if let keys = candidate.layer.animationKeys(), let key = keys.first {
+                    let duration = candidate.layer.animation(forKey: key).map { String(format: " %.2f s", $0.duration) } ?? ""
+                    return "\(key) on \(type(of: candidate))\(duration)"
+                }
+            }
+            v = view.superview
+        }
+        return nil
     }
 }
 

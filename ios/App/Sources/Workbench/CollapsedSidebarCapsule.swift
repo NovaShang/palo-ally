@@ -9,7 +9,7 @@ extension WindowModel {
         debugLog("[sidebar] \(columnVisibility == .detailOnly ? "shown" : "put away") in \(traceName)")
         // The split view's own animation is half a second; nothing in the
         // columns is laid out again until it is over.
-        columnsMove(for: 0.55)
+        columnsMove(for: 0.55, "sidebar toggle")
         withAnimation(.snappy) {
             columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
         }
