@@ -43,7 +43,6 @@ struct TiledWorkspaceView: View {
     let makePane: (String) -> UIViewController
     var onLayoutChange: (LayoutTree.Node) -> Void = { _ in }
     var onActivate: (String) -> Void = { _ in }
-    var onMoveFocus: (Bool) -> Void = { _ in }
     var onCornerPane: (String?) -> Void = { _ in }
     /// The panes that don't fit (shown as tabs in the title bar row).
     var onFolded: ([String]) -> Void = { _ in }
@@ -62,7 +61,7 @@ struct TiledWorkspaceView: View {
                 ? LayoutTree.evenColumns(folded.shown) : folded.shown
             PaneCanvas(tree: shown, interactive: !folded.tiling.isNarrow, accent: accent, handle: handle,
                        makePane: makePane, onLayoutChange: onLayoutChange, onActivate: onActivate,
-                       onMoveFocus: onMoveFocus, paneInfo: info, onCornerPane: onCornerPane)
+                       paneInfo: info, onCornerPane: onCornerPane)
                 .onChange(of: folded.tiling.switcher, initial: true) { _, ids in onFolded(ids) }
         }
     }

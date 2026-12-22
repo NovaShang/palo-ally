@@ -264,8 +264,7 @@ struct WordsInputBar: View {
         return finishing ? String(localized: "识别中…") : String(localized: "在听…再点一下麦克风结束")
     }
 
-    /// Tap: listen; tap again: the words land at the end of what's written,
-    /// and the field takes the keyboard to check them.
+    /// Tap: listen; tap again: the words land at the end of what's written.
     private func toggleDictation() {
         if dictating {
             finishing = true
@@ -274,9 +273,9 @@ struct WordsInputBar: View {
                 finishing = false
                 dictating = false
                 if !words.isEmpty { text = text.isEmpty ? words : text + words }
-                focused = true
             }
         } else {
+            // The field is out of sight while it listens: it lets go of the keyboard.
             focused = false
             voice.dictation.prewarm()
             voice.dictation.start()

@@ -48,7 +48,6 @@ struct WorkspaceTilesPage: View {
                     makePane: makePane,
                     onLayoutChange: save,
                     onActivate: { model.activate(tile: $0, in: workspaceID) },
-                    onMoveFocus: moveFocus,
                     onCornerPane: { bridge.cornerPane = $0 },
                     onFolded: { ids in
                         if model.foldedTiles[workspaceID, default: []] != ids { model.foldedTiles[workspaceID] = ids }
@@ -77,8 +76,6 @@ struct WorkspaceTilesPage: View {
         .onDisappear { if model.documentDrop === documentDrop { model.documentDrop = nil } }
         .onChange(of: scenePhase, initial: true) { _, phase in bridge.scenePhase = phase }
         .animation(.snappy, value: closing)
-        // ⌘⌥→ / ⌘⌥←: the next and the previous tile.
-        .background { focusKeys }
         // The title reads every session's name: in a modifier of its own, so
         // a session ticking doesn't re-render the page and all its tiles.
         .modifier(WorkspaceBar(workspaceID: workspaceID, actions: actions, info: info))
@@ -215,31 +212,6 @@ struct WorkspaceTilesPage: View {
             _ = try? await store.updateWorkspace(id: id, layout: json)
             pending = nil
         }
-    }
-
-    // MARK: focus
-
-    @ViewBuilder private var focusKeys: some View {
-        Group {
-            Button("") { moveFocus(previous: false) }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-            Button("") { moveFocus(previous: true) }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-        }
-        .frame(width: 0, height: 0)
-        .opacity(0)
-        .accessibilityHidden(true)
-    }
-
-    private func moveFocus(previous: Bool) {
-        // Documents' cards are passed over: the caret goes to a conversation.
-        guard let workspace, let full = model.tree(of: workspace), let active = model.activeTile(in: workspaceID) else { return }
-        let conversations = LayoutTree.leafOrder(of: full).filter { !DocumentLeaf.isDocument($0) }
-        guard let tree = LayoutTree.keeping(conversations, in: full),
-              let next = LayoutTree.neighbor(of: active, previous: previous, in: tree) else { return }
-        model.activate(tile: next, in: workspaceID)
-        // No mark shows the current pane: the caret goes there.
-        canvas.controller?.focusComposer(of: next)
     }
 
     // MARK: close

@@ -349,6 +349,5 @@ struct PhonePane: View {
     private func endSearch() {
         chrome.query = ""
         searching = false
-        searchFocused = false
     }
 }

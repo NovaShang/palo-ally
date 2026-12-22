@@ -30,7 +30,6 @@ struct NewSessionPanel: View {
     @State private var browsing = false
     /// The harness it starts on, on that harness' default model; nil: the assistant's.
     @State private var chosenHarness: String?
-    @FocusState private var searching: Bool
 
     /// The workspace of the page that's open: ⌘↩ puts the new session in it.
     private var workspace: Workspace? {
@@ -61,7 +60,6 @@ struct NewSessionPanel: View {
                     .glassEffect(.regular, in: .capsule)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .focused($searching)
                     .submitLabel(.go)
                     .onSubmit { startHighlighted(into: nil) }
                     .autocorrectionDisabled()
@@ -84,7 +82,6 @@ struct NewSessionPanel: View {
                 folders = (try? await store.sessionFolders()) ?? folders ?? []
                 highlighted = highlighted ?? shown.first?.path
             }
-            .onAppear { searching = true }
             .onChange(of: query) { _, _ in highlighted = shown.first?.path }
             // ↑ ↓ move the highlight; ⌘↩ adds to the workspace you're in.
             .onKeyPress(.downArrow) { move(1); return .handled }

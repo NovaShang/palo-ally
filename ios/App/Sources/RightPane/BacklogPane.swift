@@ -431,8 +431,6 @@ struct BacklogView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draft = ""
-        // Typing on: the next one.
-        adding = true
         Task {
             do {
                 added = try await store.addBacklog(text, forPal: palID)?.id

@@ -53,13 +53,11 @@ private struct AskForGoal: View {
     @Environment(AppStore.self) private var store
     @State private var text = ""
     @State private var sent = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             TextField("想让它帮你盯着什么？", text: $text, axis: .vertical)
                 .lineLimit(1...4)
-                .focused($focused)
                 .submitLabel(.send)
                 .onSubmit(send)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -81,7 +79,6 @@ private struct AskForGoal: View {
         guard !t.isEmpty else { return }
         store.send(String(localized: "帮我把这件事设成一个目标，长期帮我盯着或推进：\(t)"))
         text = ""
-        focused = false
         sent = true
     }
 }
