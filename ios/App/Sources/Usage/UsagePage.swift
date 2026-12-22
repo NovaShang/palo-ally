@@ -4,8 +4,8 @@ import SwiftUI
 /// 「Claude 用量」 (docs/workbench-design/usage.html §2): what's left of each
 /// limit of the plan, when it resets and whether it lasts, as the computer
 /// says; under it the account the agents run on. Login expired: that first,
-/// with the way back. Several accounts: one after the other, the tightest
-/// first; the same one on several computers, once.
+/// with the way back. The computer shown (its tab in the sidebar) only;
+/// under its limits the credit it spent this month, and whether it may.
 struct UsagePage: View {
     @Environment(WindowModel.self) private var model
     @Environment(AppStore.self) private var store
@@ -24,6 +24,8 @@ struct UsagePage: View {
     @State private var asking: Asking?
     @State private var leaving = false
     @State private var problem: (host: String, why: String)?
+    /// 用 credit as just set, till the computer says so.
+    @State private var settingCredit: Bool?
 
     /// As wide as 设置, whatever the window: a bar across all of it doesn't read.
     private static let widest: CGFloat = 664
@@ -86,16 +88,15 @@ struct UsagePage: View {
     }
 
     private func load() async {
-        for s in model.stores.values where s.usageSupported != false && s.connection.isOnline { await s.loadUsage(refresh: true) }
+        guard let s = model.store, s.usageSupported != false, s.connection.isOnline else { return }
+        await s.loadUsage(refresh: true)
     }
 
     // MARK: the page
 
     private var hosts: [(host: String, usage: UsageStatus)] {
-        model.app.sidebarHostIDs.compactMap { id in
-            guard let s = model.stores[id], s.usageSupported == true, let u = s.usage else { return nil }
-            return (id, u)
-        }
+        guard let id = model.activeHostID, let s = model.stores[id], s.usageSupported == true, let u = s.usage else { return [] }
+        return [(id, u)]
     }
 
     @ViewBuilder private func content(now: Date) -> some View {
@@ -106,6 +107,7 @@ struct UsagePage: View {
                 // (as much room above it as above a section's header)
                 .listSectionMargins(.top, g.hosts == groups.first?.hosts && Platform.isMac ? 10 : nil)
             limits(g, apart: apart, now: now)
+            credit(g)
             ForEach(g.hosts, id: \.self) { account(g, host: $0, apart: apart) }
         }
     }
@@ -146,14 +148,17 @@ struct UsagePage: View {
                 Section { Notice(title: String(localized: "连不上主机"), text: UsageText.tidy(String(localized: "\(at) 的数"))) }
             } else if g.usage.stale {
                 Section { Notice(title: String(localized: "没拿到新的数"), text: UsageText.tidy(String(localized: "\(at) 的数"))) }
-            } else if let l = usedUp(g.usage, now: now) {
+            } else if let l = usedUp(g.usage, now: now), g.usage.useCredit != false || g.usage.extraUsage != true {
                 let extra = g.usage.extraUsage == true
                 // (one model's: the others go on; on extra usage nothing stops)
                 hit(g, title: hitTitle(l, extra: extra, now: now), note: hitText(l, extra: extra), now: now)
+            } else if let s = g.usage.guardStop {
+                hit(g, title: guardTitle(s, now: now), note: nil, now: now)
             }
         }
         // Stopped, and no numbers that say by what.
-        if !g.hosts.contains(where: expired), g.hosts.contains(where: model.isOnline), usedUp(g.usage, now: now) == nil || g.usage.state != .limits || g.usage.stale,
+        if !g.hosts.contains(where: expired), g.hosts.contains(where: model.isOnline), g.usage.guardStop == nil,
+           usedUp(g.usage, now: now) == nil || g.usage.state != .limits || g.usage.stale,
            g.hosts.contains(where: { model.stores[$0]?.usage?.stopped != nil }) {
             hit(g, title: String(localized: "额度用完了"), note: nil, now: now)
         }
@@ -186,6 +191,13 @@ struct UsagePage: View {
         if extra { return Copy.spaced(String(localized: "\(name)额度用完了，现在按量计费")) }
         guard let at = l.resetsAt else { return Copy.spaced(String(localized: "\(name)额度用完了")) }
         return UsageText.tidy(String(localized: "\(name)额度用完了，\(UsageText.when(at, now: now)) 恢复"))
+    }
+
+    /// Credit off, a limit near its end: 「5 小时额度用到 95%，18:40 恢复」.
+    private func guardTitle(_ s: CreditStop, now: Date) -> String {
+        let name = UsageText.name(s.limit), used = "\(s.used)%"
+        guard let at = s.resetsAt else { return Copy.spaced(String(localized: "\(name)额度用到 \(used)")) }
+        return UsageText.tidy(String(localized: "\(name)额度用到 \(used)，\(UsageText.when(at, now: now)) 恢复"))
     }
 
     private func hitText(_ l: UsageLimit, extra: Bool) -> String? {
@@ -247,7 +259,7 @@ struct UsagePage: View {
                     LimitRow(limit: l, old: old, spans: !repeated, now: now)
                 }
                 // Near the end: what happens then (used up, the title says what did).
-                if !old, let extra = u.extraUsage, usedUp(u, now: now) == nil,
+                if !old, let extra = u.extraUsage, u.useCredit == nil, u.credit == nil, usedUp(u, now: now) == nil,
                    u.limits.contains(where: { $0.tone != .normal && !$0.hasReset(now) }) {
                     ViewThatFits(in: .horizontal) {
                         HStack {
@@ -282,6 +294,39 @@ struct UsagePage: View {
         default:
             EmptyView()
         }
+    }
+
+    // MARK: credit
+
+    /// What it spent this month past the limits, and whether it may.
+    @ViewBuilder private func credit(_ g: UsageGroup) -> some View {
+        let u = g.usage
+        if let id = g.hosts.first, u.state == .limits, u.credit != nil || (u.extraUsage == true && u.useCredit != nil) {
+            Section {
+                if let c = u.credit {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("本月已用")
+                        Spacer(minLength: 12)
+                        Text(verbatim: UsageText.money(c)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if let on = u.useCredit {
+                    Toggle("用 credit", isOn: Binding(get: { settingCredit ?? on }, set: { v in Task { await setCredit(id, v) } }))
+                        .disabled(!model.isOnline(id))
+                        .accessibilityIdentifier("usage-credit")
+                }
+            } header: {
+                Text(verbatim: "Credit").textCase(nil)
+            }
+            .onChange(of: u.useCredit) { _, _ in settingCredit = nil }
+        }
+    }
+
+    private func setCredit(_ id: String, _ on: Bool) async {
+        guard let s = model.stores[id] else { return }
+        settingCredit = on
+        do { try await s.updateSettings(patch: .object(["useCredit": .bool(on)])) } catch { settingCredit = nil }
     }
 
     private func extraText(_ on: Bool) -> Text {

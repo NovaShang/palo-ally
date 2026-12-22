@@ -15,6 +15,7 @@ import { readJson, writeJson } from "./util.ts";
 interface Held extends LimitHit {
   at: number; // when its turn failed
   due: number; // when to go on (its reset, and a moment)
+  guard?: boolean; // not failed: told to wind down before credit is spent (creditGuard.ts)
 }
 
 interface HeldAssistant extends Held {
@@ -34,13 +35,13 @@ export interface LimitDeps {
   path: string;
   now?: () => number;
   random?: () => number;
-  /** When this limit now resets if it's still used up; null: there's room; undefined: the numbers can't be read. */
-  still: (l: LimitHit) => Promise<number | null | undefined>;
+  /** When this limit now resets if it's still used up (`guard`: still near its end, with credit off); null: there's room; undefined: the numbers can't be read. */
+  still: (l: LimitHit & { guard?: boolean }) => Promise<number | null | undefined>;
   /** Not now (no login): tried again in a minute. */
   blocked: () => boolean;
   /** The agent can be told to go on: it's here, not open elsewhere, not at work. */
   canGoOn: (pal: string) => boolean;
-  resume: (m: Missed, since: number) => Promise<void> | void;
+  resume: (m: Missed, since: number, guard: boolean) => Promise<void> | void;
   changed: () => void;
   audit: (type: string, data?: Record<string, unknown>) => void;
   log: (s: string) => void;
@@ -91,12 +92,12 @@ export class LimitWatch {
 
   // ---------------- what stops, and what the owner does ----------------
 
-  /** A turn failed on a used-up limit. True: that's news (it wasn't held by the same limit already). */
-  hit(f: LimitFailure, l: LimitHit): boolean {
+  /** A turn failed on a used-up limit (`guard`: an agent was told to wind down before one is). True: that's news (it wasn't held by the same limit already). */
+  hit(f: LimitFailure, l: LimitHit, guard = false): boolean {
     const now = this.now();
     const before: Held | undefined = f.kind === "pal" ? this.s.agents?.[f.id] : this.s.assistant;
     const news = !before || before.kind !== l.kind || before.scope !== l.scope || before.due <= now;
-    const held: Held = { ...l, at: now, due: this.due(l) };
+    const held: Held = { ...l, at: now, due: this.due(l), ...(guard ? { guard: true } : {}) };
     if (f.kind === "pal") this.s.agents = { ...this.s.agents, [f.id]: { ...held, name: f.name } };
     else {
       const was = this.s.assistant;
@@ -107,7 +108,7 @@ export class LimitWatch {
       } else if (f.text.trim() && texts.length < 20) texts.push({ text: f.text.trim().slice(0, 300), at: now });
       this.s.assistant = { ...held, texts, schedules };
     }
-    this.d.audit("limit.hit", { by: f.kind, kind: l.kind, resetsAt: l.resetsAt });
+    this.d.audit(guard ? "limit.guard" : "limit.hit", { by: f.kind, kind: l.kind, resetsAt: l.resetsAt });
     this.save();
     return news;
   }
@@ -115,7 +116,8 @@ export class LimitWatch {
   /** An agent's turn went through, or the owner's words to the assistant were answered (or failed some other way): nothing of it waits. */
   settled(who: "palo" | { pal: string }): void {
     if (who === "palo") this.forget(null);
-    else this.forget(who.pal);
+    // Told to wind down, its turn ends well: it waits for the reset all the same.
+    else if (!this.s.agents?.[who.pal]?.guard) this.forget(who.pal);
   }
 
   /** The owner spoke to the assistant: not resumed on its own unless those words meet the limit too. */
@@ -137,10 +139,16 @@ export class LimitWatch {
     this.save();
   }
 
-  /** Signed in anew (another account has room, maybe): asked again in a moment. */
-  recheck(): void {
-    for (const h of this.held()) h.due = this.now() + this.moment();
-    if (this.held().length) this.save();
+  /** Signed in anew (another account has room, maybe): asked again in a moment; `guard`: only those told to wind down (credit allowed, or the limit is no longer near). */
+  recheck(guard = false): void {
+    const held = this.held().filter((h) => !guard || h.guard);
+    for (const h of held) h.due = this.now() + this.moment();
+    if (held.length) this.save();
+  }
+
+  /** Agents told to wind down, waiting. */
+  get guarded(): string[] {
+    return Object.entries(this.s.agents ?? {}).flatMap(([id, h]) => (h.guard ? [id] : []));
   }
 
   // ---------------- going on ----------------
@@ -207,10 +215,10 @@ export class LimitWatch {
     if (pal === null) {
       const { texts, schedules } = h as HeldAssistant;
       this.d.audit("limit.resumed", { by: "palo", texts: texts.length, schedules: schedules.length });
-      await this.d.resume({ palo: texts, pals: {}, schedules }, h.at);
+      await this.d.resume({ palo: texts, pals: {}, schedules }, h.at, !!h.guard);
     } else if (this.d.canGoOn(pal)) {
       this.d.audit("limit.resumed", { by: "pal", pal });
-      await this.d.resume({ palo: [], pals: { [pal]: (h as Held & { name: string }).name }, schedules: [] }, h.at);
+      await this.d.resume({ palo: [], pals: { [pal]: (h as Held & { name: string }).name }, schedules: [] }, h.at, !!h.guard);
     }
   }
 

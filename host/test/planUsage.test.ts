@@ -36,7 +36,7 @@ describe("the usage method's answer", () => {
     behaviors: null,
   };
 
-  test("the server's rows, in its order, whatever they are; no money", () => {
+  test("the server's rows, in its order, whatever they are; the credit spent this month", () => {
     const r = planReport(seen, { email: "lin@example.com", plan: "max" });
     expect(r).toEqual({
       plan: "limits",
@@ -46,8 +46,8 @@ describe("the usage method's answer", () => {
         { kind: "weekly_scoped", group: "weekly", used: 44, resetsAt: MS, windowMs: 7 * 86400_000, scope: "Opus" },
       ],
       extraUsage: false,
+      credit: { used: 12, limit: 5000, currency: "USD" },
     });
-    expect(JSON.stringify(r)).not.toMatch(/USD|1234|5000/);
   });
 
   test("without the rows, the windows it types; what's null isn't there", () => {
@@ -273,7 +273,7 @@ describe("on the host", () => {
   test("asking never starts the assistant; once it's up, its answer goes to the apps and nowhere else", async () => {
     const { hub, driver, pusher, paths, events } = makeHub();
     driver.plan = () => LIMITS();
-    expect(await get(hub, { refresh: true })).toEqual({ state: "loading", limits: [] });
+    expect(await get(hub, { refresh: true })).toEqual({ state: "loading", limits: [], useCredit: false });
     await tick(5);
     expect(driver.sessions).toHaveLength(0);
     expect(driver.planAsked).toBe(0);
@@ -297,7 +297,7 @@ describe("on the host", () => {
     hub.userMessage("在吗", "app");
     await hub.idle();
     await tick(5);
-    expect(await get(hub, { refresh: true })).toEqual({ state: "unsupported", limits: [] });
+    expect(await get(hub, { refresh: true })).toEqual({ state: "unsupported", limits: [], useCredit: false });
     hub.stop();
     cleanup(paths);
   });

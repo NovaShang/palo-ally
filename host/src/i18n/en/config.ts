@@ -14,4 +14,5 @@ export const enConfig: Record<keyof typeof zhConfig, string> = {
   "config.nameLong": "The name can be at most 20 characters",
   "config.badColor": "No such color: {color}",
   "config.badLanguage": "Language must be zh or en",
+  "config.badUseCredit": "useCredit must be true or false",
 };

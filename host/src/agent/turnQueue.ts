@@ -29,6 +29,8 @@ export class TurnQueue {
       quiet: () => boolean;
       /** The proactive budget for today is used up; the day it counts in. */
       overBudget: () => boolean;
+      /** Turns of its own wait (creditGuard.ts: a limit near its end, credit off); the owner's and housekeeping go. */
+      held?: () => boolean;
       day: () => string;
       budgetNotice: (label?: string) => string;
       /** The turn goes in: it opens and its words go to the harness. */
@@ -77,11 +79,12 @@ export class TurnQueue {
   /** The next turn starts if nothing is in flight. */
   pump(): void {
     this.d.expire();
-    if (this.d.busy() || !this.queue.length) {
+    const i = this.d.held?.() ? this.queue.findIndex((t) => !t.proactive || t.maintenance) : 0;
+    if (this.d.busy() || i < 0 || !this.queue.length) {
       this.flushIfIdle();
       return;
     }
-    const turn = this.queue.shift()!;
+    const turn = this.queue.splice(i, 1)[0]!;
     if (turn.proactive && !turn.maintenance && !turn.pal && this.d.overBudget()) {
       this.d.log(`proactive turn dropped: main budget used up (${turn.label ?? turn.origin})`);
       const day = this.d.day();

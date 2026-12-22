@@ -29,6 +29,16 @@ enum UsageText {
         return date.formatted(.dateTime.month().day().hour().minute())
     }
 
+    /// Credit spent: 「$1,234.56」, with the month's cap 「$1,234.56 / $5,000」.
+    static func money(_ c: Credit) -> String {
+        let code = c.currency ?? "USD"
+        func f(_ minor: Int64, cents: Bool) -> String {
+            (Double(minor) / 100).formatted(.currency(code: code).precision(.fractionLength(cents ? 2 : 0)))
+        }
+        guard let limit = c.limit, limit > 0 else { return f(c.used, cents: true) }
+        return "\(f(c.used, cents: true)) / \(f(limit, cents: limit % 100 != 0))"
+    }
+
     /// The row's line for one limit: 「本周剩 43%」, 「5 小时用完，18:40 恢复」.
     static func line(_ l: UsageLimit, now: Date = Date()) -> String {
         if !l.isUsedUp {

@@ -12,4 +12,5 @@ export const zhConfig = {
   "config.nameLong": "名字最多 20 个字",
   "config.badColor": "没有这个颜色：{color}",
   "config.badLanguage": "语言只能是 zh 或 en",
+  "config.badUseCredit": "useCredit 只能是 true 或 false",
 } as const;

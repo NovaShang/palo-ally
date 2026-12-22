@@ -16,6 +16,8 @@ export interface PlanUsageDeps {
   ask: () => Promise<PlanReport> | undefined;
   /** The assistant or an agent is at work. */
   working: () => boolean;
+  /** A limit is close to where work would stop for it (creditGuard.ts): asked every 2 minutes while something is at work. */
+  close?: () => boolean;
   changed: (s: UsageStatus) => void;
   log: (s: string) => void;
   now?: () => number;
@@ -30,6 +32,7 @@ function matches(l: PlanLimit, hit: LimitHit): boolean {
 
 const PAGE_MS = 55_000; // the page asks every minute
 const WORKING_MS = 10 * 60_000;
+const CLOSE_MS = 2 * 60_000;
 
 export class PlanUsage {
   private s: UsageStatus;
@@ -116,7 +119,8 @@ export class PlanUsage {
     const now = this.now();
     // A limit that has reset: asked at once, and for half an hour after while the answer is still from before.
     const reset = this.s.limits.some(({ resetsAt: at }) => at !== undefined && at <= now && (this.lastAsk < at || (now - at < 30 * 60_000 && now - this.lastAsk >= 5 * 60_000)));
-    if (reset || (this.d.working() && now - this.lastAsk >= WORKING_MS)) void this.refresh();
+    const every = this.d.close?.() ? CLOSE_MS : WORKING_MS;
+    if (reset || (this.d.working() && now - this.lastAsk >= every)) void this.refresh();
   }
 
   /** Asks now (once at a time). With no process up, nothing changes. */
@@ -149,7 +153,7 @@ export class PlanUsage {
       // The numbers it had stay, as of when they came; none, or another account's: the account alone.
       next = was.state === "limits" && same ? { ...was, ...acc, stale: true } : { state: "unsupported", limits: [], ...acc };
     } else if (r.plan === "limits") {
-      next = { state: "limits", limits: r.limits, ...(r.extraUsage !== undefined ? { extraUsage: r.extraUsage } : {}), ...acc, at: this.now() };
+      next = { state: "limits", limits: r.limits, ...(r.extraUsage !== undefined ? { extraUsage: r.extraUsage } : {}), ...(r.credit ? { credit: r.credit } : {}), ...acc, at: this.now() };
     } else {
       next = { state: r.plan, limits: [], ...acc };
     }

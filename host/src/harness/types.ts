@@ -76,7 +76,15 @@ export interface PlanReport {
   plan: "limits" | "none" | "hidden" | "unreadable" | "unsupported";
   limits: PlanLimit[];
   extraUsage?: boolean; // past the limits it goes on, paid by use
+  credit?: Credit;
   account?: LoginAccount;
+}
+
+/** Extra usage (credit) spent this billing month, in minor units of `currency` (cents for USD). */
+export interface Credit {
+  used: number;
+  limit?: number; // the month's cap, when there is one
+  currency?: string;
 }
 
 /** A limit of the plan a turn can fail on: which (as PlanLimit has it) and when it resets. */

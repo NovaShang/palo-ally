@@ -954,6 +954,13 @@ public actor DemoHost {
             if case .object(var o) = obj { for (k, v) in patch { o[k] = v }; obj = .object(o) }
             settings = try obj.decode(HostSettings.self)
             emit(RPCEventName.settingsUpdated, settings)
+            if case .bool(let on)? = patch["useCredit"], usage.useCredit != nil {
+                var u = usage
+                u.useCredit = on
+                if on { u.guardStop = nil; u.stopped = nil }
+                usage = u
+                emit(RPCEventName.usageUpdated, ["usage": u])
+            }
             return ["settings": try .from(settings)]
         case RPCMethod.authLogout:
             return try demoLogout()

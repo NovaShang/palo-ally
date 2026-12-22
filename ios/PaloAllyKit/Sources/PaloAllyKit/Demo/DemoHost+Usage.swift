@@ -5,7 +5,8 @@ import Foundation
 // usageHitMany (12 agents), usageHitModel (one model's week), usageHitExtra (hit, extra usage on),
 // usageSignedOut, usageLogoutFails, usageLoading, usageFailed (no answer lately), usageOffline (the computer
 // goes away), usageNoMethod (the account alone), usageHidden, usageApi,
-// usageBedrock, usageOld (a host from before it); with `-demoHosts 2`,
+// usageBedrock, usageOld (a host from before it), usageCredit (credit spent, off), usageGuard (off, the 5-hour
+// one at 96%: work stopped for it); with `-demoHosts 2`,
 // usageDiff (two accounts) and usageSame (one). Otherwise a usual day.
 extension DemoHost {
     static let demoAccount = LoginAccount(email: "lin@example.com", organization: "Lin", plan: "max")
@@ -36,6 +37,11 @@ extension DemoHost {
         case "usageHit", "usageHitMany": return Self.demoUsage(100, now: now)
         case "usageHitModel": return Self.demoUsage(opus: 100, now: now)
         case "usageHitExtra": return Self.demoUsage(100, extra: true, now: now)
+        case "usageCredit", "usageGuard":
+            var u = Self.demoUsage(scenario == "usageGuard" ? 96 : 62, extra: true, now: now)
+            u.credit = Credit(used: 284_312, limit: 500_000, currency: "USD")
+            u.useCredit = false
+            return u
         case "usageLoading": return UsageStatus(state: .loading)
         case "usageFailed", "usageOffline":
             var u = Self.demoUsage(now: now)
@@ -73,6 +79,10 @@ extension DemoHost {
                 m.pal = a.id
                 appendPal(m)
             }
+        }
+        if name == "usageGuard", let l = u.limits.first {
+            u.guardStop = CreditStop(kind: l.kind, group: l.group, used: l.used, resetsAt: l.resetsAt)
+            u.stopped = StoppedWork(agents: stopDemoWork(until: l.resetsAt).agents)
         }
         usage = u
         emit(RPCEventName.usageUpdated, ["usage": u])

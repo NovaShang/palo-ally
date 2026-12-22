@@ -268,6 +268,11 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     return this.current !== null || (this.flags.turns === "harness" && this.pending.size > 0);
   }
 
+  /** When the work going on now began (0: none is). */
+  get workingSince(): number {
+    return this.busy ? this.workSince : 0;
+  }
+
   /** How long the work that just ended ran: from when it went busy (0 if never). */
   workedMs(): number {
     return this.workSince ? Math.max(0, this.now() - this.workSince) : 0;

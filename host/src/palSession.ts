@@ -134,6 +134,7 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
   private compacting = false; // our /compact is going: its own result says nothing about the context
   private sendChain: Promise<unknown> = Promise.resolve(); // words go in one after another, in order
   private queuedSends = 0; // words waiting to go in (it's being woken for them)
+  private ownerAt = 0; // when the owner last spoke to it
   private wakeCost = false; // woken: the next turn's cost is what waking cost
   private priorTotal: number | undefined; // its running total when this process started
   private firstResult = true;
@@ -254,6 +255,11 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
   /** A card of its own waits on the owner. */
   waitingOnOwner(): boolean {
     return this.pendingCards() > 0;
+  }
+
+  /** The work going on now is the owner's: it began with their words, or they spoke during it. */
+  get ownerTurn(): boolean {
+    return this.busy && this.ownerAt >= this.workingSince - 1000;
   }
 
   status(): PalStatus {
@@ -638,7 +644,7 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
     if (!this.busy) this.workSince = this.d.now();
     this.rec.lastUsedAt = ts;
     // The owner's own words mean they're looking at it.
-    if (!o.from && !o.silent) this.rec.seenAt = ts;
+    if (!o.from && !o.silent) this.rec.seenAt = this.ownerAt = ts;
     this.d.save();
     this.put([[uuid, { text: content, ...(o.from ? { from: o.from } : {}), ...(images.length ? { images } : {}) }]], () => proc);
     this.windingDown = false;

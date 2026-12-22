@@ -110,6 +110,50 @@ public struct UsageLimit: Codable, Sendable, Hashable {
     }
 }
 
+/// Extra usage (credit) spent this billing month, in minor units of `currency` (cents for USD).
+public struct Credit: Codable, Sendable, Hashable {
+    public var used: Int64
+    /// The month's cap, when there is one.
+    public var limit: Int64?
+    public var currency: String?
+
+    public init(used: Int64, limit: Int64? = nil, currency: String? = nil) {
+        self.used = used; self.limit = limit; self.currency = currency
+    }
+
+    public init(from decoder: Decoder) throws {
+        let l = try Lenient(decoder)
+        used = l.int64("used", or: 0)
+        limit = l.int64("limit")
+        currency = l.string("currency")
+    }
+}
+
+/// A limit near its end with 用 credit off: work stopped for it.
+public struct CreditStop: Codable, Sendable, Hashable {
+    public var kind: String
+    public var group: String
+    public var scope: String?
+    public var used: Int
+    public var resetsAt: Int64?
+
+    public init(kind: String, group: String, scope: String? = nil, used: Int, resetsAt: Int64? = nil) {
+        self.kind = kind; self.group = group; self.scope = scope; self.used = used; self.resetsAt = resetsAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let l = try Lenient(decoder)
+        kind = l.string("kind", or: "")
+        group = l.string("group", or: "")
+        scope = l.string("scope")
+        used = l.int("used", or: 0)
+        resetsAt = l.millis("resetsAt")
+    }
+
+    /// As the limit's row has it.
+    public var limit: UsageLimit { UsageLimit(kind: kind, group: group, used: used, resetsAt: resetsAt, scope: scope) }
+}
+
 /// What stopped (for want of a login, or on a used-up limit) and goes on by itself.
 public struct StoppedWork: Codable, Sendable, Hashable {
     public struct Agent: Codable, Sendable, Hashable, Identifiable {
@@ -157,7 +201,17 @@ public struct UsageStatus: Codable, Sendable, Hashable {
     public var limits: [UsageLimit]
     /// Past the limits it goes on, paid by use.
     public var extraUsage: Bool?
+    /// Extra usage spent this month.
+    public var credit: Credit?
+    /// The computer may spend credit (settings.useCredit); nil: an older host.
+    public var useCredit: Bool?
+    /// Credit off and a limit near its end: work stopped for it.
+    public var guardStop: CreditStop?
     public var account: LoginAccount?
+
+    private enum CodingKeys: String, CodingKey {
+        case state, limits, extraUsage, credit, useCredit, guardStop = "guard", account, at, stale, stopped
+    }
     /// When the numbers came (ms).
     public var at: Int64?
     /// Asked since and got no answer: the numbers are from `at`.
@@ -180,6 +234,9 @@ public struct UsageStatus: Codable, Sendable, Hashable {
         at = l.millis("at")
         stale = l.bool("stale") ?? false
         stopped = l.decode(StoppedWork.self, "stopped")
+        credit = l.decode(Credit.self, "credit")
+        useCredit = l.bool("useCredit")
+        guardStop = l.decode(CreditStop.self, "guard")
     }
 
     /// The limit used the most: the one met first (none whose window is over).

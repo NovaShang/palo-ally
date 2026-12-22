@@ -1,8 +1,8 @@
 import PaloAllyKit
 import SwiftUI
 
-/// What the sidebar's row says: the limit met first, of every computer's
-/// account (one on several computers counts once).
+/// What the sidebar's row says: the limit met first, of the account of the
+/// computer shown.
 struct UsageSummary {
     enum Icon { case ring(UsageLimit?), expired, key }
     var icon: Icon
@@ -10,8 +10,9 @@ struct UsageSummary {
 
     /// nil: no computer answers usage.get (an older host): no row.
     @MainActor static func of(_ model: WindowModel, now: Date) -> UsageSummary? {
-        let hosts = model.app.sidebarHostIDs.compactMap { id -> (host: String, usage: UsageStatus)? in
-            guard let s = model.stores[id], s.usageSupported == true, let u = s.usage else { return nil }
+        // The computer shown only.
+        let hosts = [model.activeHostID].compactMap { id -> (host: String, usage: UsageStatus)? in
+            guard let id, let s = model.stores[id], s.usageSupported == true, let u = s.usage else { return nil }
             return (id, u)
         }
         let groups = UsageGroup.grouped(hosts, now: now)

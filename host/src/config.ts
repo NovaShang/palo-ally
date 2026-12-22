@@ -89,6 +89,8 @@ export interface Settings {
   foldDays: number;
   // How many sessions may have a process at once; past it the least recently used idle one goes to sleep.
   maxAwake: number;
+  // Extra usage (credit) may be spent: off, work winds down when a limit is near its end and goes on when it resets (creditGuard.ts).
+  useCredit: boolean;
 }
 
 // The assistant's colors = the app's theme presets (AppTheme in the iOS app;
@@ -198,6 +200,7 @@ export function defaultConfig(): Config {
       color: "",
       foldDays: 3,
       maxAwake: 8,
+      useCredit: false,
     },
   };
 }
@@ -230,6 +233,7 @@ export function validateSettings(current: Settings, patch: Record<string, unknow
   if (next.language !== "" && next.language !== "zh" && next.language !== "en") throw new Error(t("config.badLanguage"));
   next.foldDays = int(next.foldDays, 0, 365, t("config.foldDays"));
   next.maxAwake = int(next.maxAwake, 1, 50, t("config.maxAwake"));
+  if (typeof next.useCredit !== "boolean") throw new Error(t("config.badUseCredit"));
   if (typeof next.color !== "string") next.color = "";
   if (next.color !== "" && !(COLORS as readonly string[]).includes(next.color)) throw new Error(t("config.badColor", { color: String(next.color) }));
   return next;

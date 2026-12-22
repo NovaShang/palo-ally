@@ -83,6 +83,8 @@ export interface ConversationDeps {
   /** A turn went through (null) or failed for want of Claude Code's login (what it was for). */
   onAuth?: (failed: { text: string; watchId?: string } | null) => void;
   /** A limit of the plan: what its process says of it; a turn that failed on one that's used up (what it was for); the owner's turn over otherwise. */
+  /** Its own turns wait (creditGuard.ts). */
+  held?: () => boolean;
   limits?: { heard: (e: LimitEvent) => void; failed: (f: { text: string; watchId?: string }, l: LimitHit) => boolean; settled: () => void };
   log: (s: string) => void;
 }
@@ -145,6 +147,7 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
           expire: () => this.expirePending(),
           quiet: () => this.quiet,
           overBudget: () => this.d.usage.over("mainUsd", this.d.config().budget.mainDailyUsd),
+          held: () => this.d.held?.() ?? false,
           day: () => this.d.usage.today().day,
           budgetNotice,
           start: (turn) => {
@@ -262,6 +265,11 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
   /** A host-initiated turn: it waits until nothing else is in flight (TurnQueue). */
   enqueue(turn: Turn): void {
     this.turnQueue?.add(turn);
+  }
+
+  /** Turns held back (deps.held) may go now. */
+  release(): void {
+    this.turnQueue?.pump();
   }
 
   // Owner messages the harness never answered (e.g. lost in a crash) stop

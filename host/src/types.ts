@@ -175,10 +175,22 @@ export interface UsageStatus {
   state: "loading" | "limits" | "none" | "hidden" | "unsupported";
   limits: import("./harness/types.ts").PlanLimit[];
   extraUsage?: boolean; // past the limits it goes on, paid by use
+  credit?: import("./harness/types.ts").Credit; // extra usage spent this month
+  useCredit?: boolean; // settings.useCredit: off, work stops near a limit instead of going on credit (creditGuard.ts)
+  guard?: CreditStop; // off, and a limit is near its end: what stopped for it
   account?: import("./harness/types.ts").LoginAccount;
   at?: number; // when the numbers came
   stale?: boolean; // asked since and got no answer
   stopped?: StoppedWork; // what a used-up limit stopped, to go on when it resets
+}
+
+/** A limit near its end with 用 credit off (creditGuard.ts). */
+export interface CreditStop {
+  kind: string;
+  group: string;
+  scope?: string;
+  used: number;
+  resetsAt?: number;
 }
 
 /** What stopped, and goes on by itself. */

@@ -1,9 +1,9 @@
-import type { HarnessEvent, LoginAccount, PlanLimit, PlanReport } from "../types.ts";
+import type { Credit, HarnessEvent, LoginAccount, PlanLimit, PlanReport } from "../types.ts";
 
 // Claude Code's /usage data and account, as the host takes them. The SDK's
 // method is experimental: fields may be missing, null or gone, so everything
-// is read as untrusted. Percentages and reset times only: the money in it
-// isn't taken.
+// is read as untrusted. Percentages and reset times, and the extra usage
+// (credit) spent this month.
 
 const HOUR = 3600_000;
 const WINDOW: Record<string, number> = { session: 5 * HOUR, weekly: 7 * 24 * HOUR };
@@ -78,7 +78,19 @@ export function planReport(raw: unknown, account?: LoginAccount): PlanReport {
   // It applies, but the numbers didn't come this time.
   if (!u.rate_limits || typeof u.rate_limits !== "object") return { plan: "unreadable", ...withAcc };
   const extra = u.rate_limits.extra_usage?.is_enabled;
-  return { plan: "limits", ...withAcc, limits: limits(u.rate_limits), ...(typeof extra === "boolean" ? { extraUsage: extra } : {}) };
+  const credit = creditOf(u.rate_limits.extra_usage);
+  return { plan: "limits", ...withAcc, limits: limits(u.rate_limits), ...(typeof extra === "boolean" ? { extraUsage: extra } : {}), ...(credit ? { credit } : {}) };
+}
+
+const amount = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+
+/** extra_usage: what's spent this month, when it's said. */
+function creditOf(x: any): Credit | undefined {
+  const used = amount(x?.used_credits);
+  if (used === undefined) return undefined;
+  const limit = amount(x?.monthly_limit);
+  const currency = str(x?.currency)?.toUpperCase();
+  return { used, ...(limit !== undefined ? { limit } : {}), ...(currency ? { currency } : {}) };
 }
 
 // What a turn's rate_limit_event calls the limits, as the plan's rows have them.

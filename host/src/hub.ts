@@ -1,6 +1,7 @@
 import { Allies, type AlliesDeps } from "./allies.ts";
 import { PlanUsage } from "./planUsage.ts";
 import { LimitWatch, type LimitDeps } from "./limitWatch.ts";
+import { CreditGuard } from "./creditGuard.ts";
 import { AuthWatch, type AuthDeps, type Missed } from "./auth.ts";
 import { ApprovalManager } from "./approvals.ts";
 import { ArtifactLibrary } from "./artifacts.ts";
@@ -10,7 +11,7 @@ import type { ClientConn, WechatChannel, WechatReplyTarget } from "./channels/ty
 import { ChatLog } from "./chat.ts";
 import { type Config, type Paths, type Settings, VERSION, patchConfig, validateSettings } from "./config.ts";
 import { Conversation } from "./conversation.ts";
-import { activityThinking, approvalAnswerReply, questionLineHelp, statusReply, stopReply } from "./copy.ts";
+import { activityThinking, approvalAnswerReply, limitName, questionLineHelp, statusReply, stopReply } from "./copy.ts";
 import type { HarnessDriver, HarnessEvent, LoginAccount, ModelOption, SlashCommandInfo, ToolHandlers, HarnessCapabilities } from "./harness/types.ts";
 import { HarnessInfo } from "./harnessInfo.ts";
 import { MemoryView } from "./memory.ts";
@@ -119,6 +120,7 @@ export class Hub {
   readonly planUsage: PlanUsage;
   /** What a used-up limit stopped, to go on when it resets. */
   readonly limits: LimitWatch;
+  readonly creditGuard: CreditGuard;
   private readonly info: HarnessInfo;
   private readonly proactive: Proactive;
   private readonly ledger: UsageLedger;
@@ -231,20 +233,38 @@ export class Hub {
         return proc ? (proc.planReport?.() ?? Promise.resolve({ plan: "unsupported", limits: [] })) : undefined;
       },
       working: () => this.conversation.busy || !this.pals.quiet(),
-      changed: () => this.emitUsage(),
+      close: () => this.creditGuard.close,
+      changed: () => {
+        this.creditGuard.check();
+        this.emitUsage();
+      },
       log: (s) => this.log(s),
     });
     this.limits = new LimitWatch({
       path: `${this.paths.state}/limit.json`,
       ...(deps.now ? { now: deps.now } : {}),
-      still: (l) => this.planUsage.still(l),
+      still: async (l) => (l.guard ? this.creditGuard.still(l) : this.planUsage.still(l)),
       blocked: () => this.auth.expired,
       canGoOn: (id) => this.pals.canGoOn(id),
-      resume: (m, since) => this.resumeMissed(m, "limit", since),
+      resume: (m, since, guard) => this.resumeMissed(m, guard ? "credit" : "limit", since),
       changed: () => this.emitUsage(),
       audit: (type, data) => this.audit.log(type, data),
       log: (s) => this.log(s),
       ...deps.limits,
+    });
+    this.creditGuard = new CreditGuard({
+      allowed: () => this.config.settings.useCredit,
+      usage: () => this.planUsage.status,
+      agents: () => (this.pals?.atWork() ?? []).map((p) => ({ id: p.id, name: p.rec.name, since: p.workingSince, owner: p.ownerTurn })),
+      tell: (id, text) => this.pals.tell(id, text),
+      hold: (a, l) => void this.limits.hit({ kind: "pal", ...a }, l, true),
+      released: () => {
+        this.limits.recheck(true);
+        this.conversation.release();
+      },
+      windDown: (l) => t("credit.windDown", { name: limitName(l), used: l.used }),
+      changed: () => this.emitUsage(),
+      log: (s) => this.log(s),
     });
     this.pending = new PendingStore(this.paths.pending, this.bus, this.audit, () => this.config.settings.assistantName || PALO_NAME);
     this.backlog = new BacklogStore({
@@ -423,7 +443,7 @@ export class Hub {
       log: (s) => this.log(`probe: ${s}`),
       audit: (type, data) => this.audit.log(type, data),
       budgetUsd: () => this.config.budget.probeDailyUsd,
-      held: () => this.auth.expired || this.limits.everything,
+      held: () => this.auth.expired || this.limits.everything || this.creditGuard.active,
       onAuth: (ok) => (ok ? this.auth.worked() : this.auth.failed({ kind: "probe" })),
       onPaused: (reason, due) =>
         this.chat.add({
@@ -577,6 +597,7 @@ export class Hub {
     this.auth.start();
     this.planUsage.start();
     this.limits.start();
+    this.creditGuard.start();
     if (opts.probe !== false) {
       // Work handed to agents: the host follows it itself.
       this.handoffs.start();
@@ -612,6 +633,7 @@ export class Hub {
     this.auth.stop();
     this.planUsage.stop();
     this.limits.stop();
+    this.creditGuard.stop();
     this.conversation.stopIdleCompact();
     this.backlog.close();
     this.fileWatches.stop();
@@ -643,13 +665,17 @@ export class Hub {
 
   /** usage.get: the plan's numbers, and what a used-up limit stopped. */
   usageStatus(refresh = false): UsageStatus {
+    return this.withStops(this.planUsage.get(refresh));
+  }
+
+  private withStops(u: UsageStatus): UsageStatus {
     const stopped = this.limits.status();
-    return { ...this.planUsage.get(refresh), ...(stopped ? { stopped } : {}) };
+    const guard = this.creditGuard.status();
+    return { ...u, useCredit: this.config.settings.useCredit, ...(stopped ? { stopped } : {}), ...(guard ? { guard } : {}) };
   }
 
   private emitUsage(): void {
-    const stopped = this.limits.status();
-    this.bus.emit("usage.updated", { usage: { ...this.planUsage.status, ...(stopped ? { stopped } : {}) } });
+    this.bus.emit("usage.updated", { usage: this.withStops(this.planUsage.status) });
   }
 
   // Resolves when nothing is in flight (tests, CLI one-shots).
@@ -1100,7 +1126,8 @@ export class Hub {
   // ---------------- settings & usage ----------------
 
   updateSettings(patch: Partial<Settings>): Settings {
-    const next = validateSettings(this.config.settings, patch as Record<string, unknown>);
+    const was = this.config.settings;
+    const next = validateSettings(was, patch as Record<string, unknown>);
     const probeChanged = next.probeIntervalMinutes !== this.config.settings.probeIntervalMinutes;
     if (next.assistantName && next.assistantName !== this.config.settings.assistantName) setSoulName(this.paths, next.assistantName, next.language || this.language());
     const languageChanged = next.language !== this.config.settings.language;
@@ -1115,6 +1142,10 @@ export class Hub {
       }
     }
     if (probeChanged) this.probe.start();
+    if (next.useCredit !== was.useCredit) {
+      this.creditGuard.check();
+      this.emitUsage();
+    }
     this.bus.emit("settings.updated", next);
     return next;
   }
@@ -1293,7 +1324,7 @@ export class Hub {
   }
 
   /** What failed for want of a login, or on a used-up limit, goes on: the agents are told to, the schedules run, the assistant gets what it didn't finish. */
-  private async resumeMissed(m: Missed, why: "auth" | "limit" | "logout", since: number, how = "reset"): Promise<void> {
+  private async resumeMissed(m: Missed, why: "auth" | "limit" | "credit" | "logout", since: number, how = "reset"): Promise<void> {
     const mins = Math.max(1, Math.round((Date.now() - since) / 60_000));
     const palIds = Object.keys(m.pals);
     const told: string[] = [];
@@ -1312,12 +1343,12 @@ export class Hub {
     void this.probe.tick();
     const quote = (xs: string[]) => xs.map((x) => t("ally.msg.quote", { text: x })).join(t("turn.listSep"));
     const done = [rerun.length ? t("auth.rerun", { list: quote(rerun) }) : "", told.length ? t("auth.palsTold", { list: quote(told) }) : ""].filter(Boolean).join(" ");
-    this.log(`after ${why === "limit" ? "a limit" : "login"} (${how}, ${mins} min): ${m.palo.length} turn(s) to finish, ${rerun.length} schedule(s), ${told.length} Pal(s)`);
+    this.log(`after ${why === "limit" || why === "credit" ? "a limit" : "login"} (${how}, ${mins} min): ${m.palo.length} turn(s) to finish, ${rerun.length} schedule(s), ${told.length} Pal(s)`);
     if (m.palo.length) {
       const list = m.palo.map((x) => `- ${x.text.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
       // pal: work already asked for, so the proactive budget doesn't drop it.
       this.conversation.enqueue({ text: t(`${why}.resumeTurn`, { mins, list, done: done ? t("auth.hostDid", { done }) : "" }), origin: "system", proactive: true, pal: true, label: t(`${why}.resumeLabel`) });
-    } else if (why !== "limit") this.chat.add({ role: "system", kind: "notice", text: t("auth.back", { mins, done }), channel: "system" });
+    } else if (why !== "limit" && why !== "credit") this.chat.add({ role: "system", kind: "notice", text: t("auth.back", { mins, done }), channel: "system" });
   }
 
   private onProbeTriggers(t: ProbeTrigger[]): void {
