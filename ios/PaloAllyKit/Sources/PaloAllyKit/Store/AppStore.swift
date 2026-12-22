@@ -1535,17 +1535,22 @@ public final class AppStore {
         watches.removeAll { $0.id == id }
     }
 
-    /// Full patch for an edited watch (explicit nulls clear fields).
-    public static func watchPatch(from draft: WatchDraft) -> JSONValue {
+    /// Patch for an edited watch (explicit nulls clear fields). The timing
+    /// goes only when it differs from `original` (what the editor opened
+    /// with), so a rename never touches a schedule the editor can't show.
+    public static func watchPatch(from draft: WatchDraft, original: WatchDraft? = nil) -> JSONValue {
         var o: [String: JSONValue] = [
             "title": .string(draft.title),
-            "kind": .string(draft.kind.rawValue),
             "instruction": .string(draft.instruction),
             "enabled": .bool(draft.enabled),
         ]
-        o["intervalMinutes"] = draft.intervalMinutes.map { .number(Double($0)) } ?? .null
-        o["at"] = draft.at.map { .array($0.map(JSONValue.string)) } ?? .null
-        o["dayOfMonth"] = draft.dayOfMonth.map { .number(Double($0)) } ?? .null
+        if original.map(draft.scheduleDiffers) ?? true {
+            o["kind"] = .string(draft.kind.rawValue)
+            o["intervalMinutes"] = draft.intervalMinutes.map { .number(Double($0)) } ?? .null
+            o["at"] = draft.at.map { .array($0.map(JSONValue.string)) } ?? .null
+            o["dayOfMonth"] = draft.dayOfMonth.map { .number(Double($0)) } ?? .null
+            o["cron"] = draft.cron.map(JSONValue.string) ?? .null
+        }
         if let s = draft.skipIfActiveMinutes { o["skipIfActiveMinutes"] = .number(Double(s)) }
         return .object(o)
     }

@@ -73,7 +73,7 @@ export class WatchStore {
     );
     this.watches.push(w);
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -85,7 +85,7 @@ export class WatchStore {
     const next = validate(syncState(w, { ...w, ...rest } as Watch, rest), rest);
     Object.assign(w, next);
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -113,7 +113,7 @@ export class WatchStore {
       w.enabled = upd.state === "tracking" || upd.state === "waiting";
     }
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -155,6 +155,11 @@ function legacyCron(w: Pick<Watch, "kind" | "cron" | "at" | "dayOfMonth">): stri
   } catch {
     return undefined;
   }
+}
+
+/** A watch as the app gets it: with `when`, its timing in the host's words (the app can't read every cron). */
+export function forClient(w: Watch): Watch & { when: string } {
+  return { ...w, when: scheduleText(w) };
 }
 
 /** How a watch's timing reads to people: 「每月最后一天 20:00」「每周五 09:00」「每 30 分钟检查」. */
@@ -238,13 +243,14 @@ function resolveSchedule(w: Watch, given: Given): void {
     w.at = at?.at;
     w.dayOfMonth = at?.dayOfMonth;
     w.intervalMinutes = undefined;
-  } else if (hasCron) {
-    // An empty cron clears the timed schedule (an interval may remain).
-    w.cron = w.at = w.dayOfMonth = undefined;
   } else if (hasAt) {
+    // (with an empty cron too: the app sends cron null beside daily times)
     if (w.at !== undefined && w.at !== null && !Array.isArray(w.at)) throw new Error(t("watch.badAt"));
     if (w.at?.some((s) => parseHHMM(s) === null)) throw new Error(t("watch.badAt"));
     w.cron = w.at?.length ? atToCron(w.at, validDay(w.dayOfMonth)) : undefined;
+  } else if (hasCron) {
+    // An empty cron clears the timed schedule (an interval may remain).
+    w.cron = w.at = w.dayOfMonth = undefined;
   } else if (given.intervalMinutes) {
     w.cron = w.at = w.dayOfMonth = undefined;
   } else if (!cron) {

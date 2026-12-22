@@ -411,6 +411,44 @@ struct WordingRegressionTests {
         #expect(!daily.isIntervalSchedule)
     }
 
+    @Test func weeklyWatchCron() throws {
+        let fri = try #require(WeeklySchedule(cron: "0 9 * * 5"))
+        #expect(fri.weekdays == [5] && fri.times == ["09:00"])
+        let two = try #require(WeeklySchedule(cron: "30 8 * * 1-3,7; 0 20 * * 0,1,2,3"))
+        #expect(two.weekdays == [0, 1, 2, 3] && two.times == ["08:30", "20:00"])
+        #expect(WeeklySchedule(weekdays: [5, 1], times: ["20:00", "08:30"]).cron == "30 8 * * 1,5; 0 20 * * 1,5")
+        #expect(WeeklySchedule(cron: "0 9 * * *") == nil)
+        #expect(WeeklySchedule(cron: "0 9 1 * 5") == nil)
+        #expect(WeeklySchedule(cron: "*/15 9 * * 5") == nil)
+        #expect(WeeklySchedule(cron: "0 9 * * fri") == nil)
+        #expect(WeeklySchedule(cron: "0 9 * * 1; 0 10 * * 2") == nil)
+
+        let json = #"{"id":"w","title":"周报","kind":"schedule","instruction":"i","cron":"0 9 * * 5","when":"每周五 09:00","enabled":true,"createdBy":"agent"}"#
+        let w = try JSONDecoder().decode(Watch.self, from: Data(json.utf8))
+        #expect(w.cron == "0 9 * * 5" && w.when == "每周五 09:00" && !w.isIntervalSchedule)
+        #expect(WatchDraft(w).cron == "0 9 * * 5")
+        // a daily cron comes with its at times: the draft doesn't repeat it
+        #expect(WatchDraft(Watch(id: "w", title: "t", kind: .schedule, instruction: "i", at: ["09:00"], cron: "0 9 * * *")).cron == nil)
+    }
+
+    @Test @MainActor func editedWatchSendsTimingOnlyWhenChanged() {
+        let opened = WatchDraft(title: "周报", kind: .schedule, instruction: "i", cron: "0 9 * * 5")
+        var renamed = opened
+        renamed.title = "周五周报"
+        guard case .object(let o) = AppStore.watchPatch(from: renamed, original: opened) else { Issue.record("not an object"); return }
+        #expect(o["title"] == .string("周五周报"))
+        for k in ["kind", "at", "dayOfMonth", "intervalMinutes", "cron"] { #expect(o[k] == nil, "\(k) sent") }
+
+        var daily = opened
+        daily.cron = nil
+        daily.at = ["08:00"]
+        guard case .object(let d) = AppStore.watchPatch(from: daily, original: opened) else { Issue.record("not an object"); return }
+        #expect(d["at"] == .array([.string("08:00")]) && d["cron"] == .null && d["dayOfMonth"] == .null && d["kind"] == .string("schedule"))
+
+        guard case .object(let full) = AppStore.watchPatch(from: renamed) else { Issue.record("not an object"); return }
+        #expect(full["cron"] == .string("0 9 * * 5") && full["at"] == .null)
+    }
+
     @Test func provisioningProfileApsEnvironment() {
         func blob(_ env: String, key: String = "aps-environment") -> Data {
             var d = Data([0x30, 0x82, 0x00, 0x01, 0xff])

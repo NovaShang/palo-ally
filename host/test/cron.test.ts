@@ -4,7 +4,7 @@ import { Bus } from "../src/bus.ts";
 import { atToCron, cronToAt, describeCron, latestSlot, normalizeCron, parseCron } from "../src/cron.ts";
 import { dueSlot } from "../src/probe.ts";
 import type { Watch } from "../src/types.ts";
-import { WatchStore, scheduleText } from "../src/watches.ts";
+import { WatchStore, forClient, scheduleText } from "../src/watches.ts";
 import { cleanup, tmpPaths } from "./helpers.ts";
 
 const w = (over: Partial<Watch>): Watch => ({ id: "w", title: "t", kind: "schedule", instruction: "i", enabled: true, createdBy: "user", createdAt: 0, ...over });
@@ -164,6 +164,22 @@ describe("watches keep their schedule as cron", () => {
     // a check has no cron
     store.update(g.id, { cron: "0 9 * * 5" });
     expect(store.update(g.id, { kind: "check" }).cron).toBeUndefined();
+    cleanup(paths);
+  });
+
+  test("the app: sends its weekly cron or daily times with the other fields null, and gets `when`", () => {
+    const paths = tmpPaths();
+    const events: unknown[] = [];
+    const bus = new Bus();
+    bus.on((name, data) => name === "watch.updated" && events.push(data));
+    const s2 = new WatchStore(paths.watches, bus);
+    const g = s2.add({ ...base, at: ["09:00"] }, "user");
+    const nulls = { at: null, dayOfMonth: null, intervalMinutes: null, cron: null } as unknown as Partial<Watch>;
+    expect(s2.update(g.id, { ...nulls, cron: "0 9 * * 1,3" })).toMatchObject({ cron: "0 9 * * 1,3", at: undefined });
+    expect(forClient(s2.get(g.id)!).when).toBe("每周一、三 09:00");
+    expect(events.at(-1)).toMatchObject({ watch: { cron: "0 9 * * 1,3", when: "每周一、三 09:00" } });
+    expect(s2.update(g.id, { ...nulls, at: ["08:00"] })).toMatchObject({ cron: "0 8 * * *", at: ["08:00"] });
+    expect(forClient(s2.get(g.id)!).when).toBe("每天 08:00");
     cleanup(paths);
   });
 

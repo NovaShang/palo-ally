@@ -847,7 +847,7 @@ public actor DemoHost {
             let draft = try p.decode(WatchDraft.self)
             let w = Watch(id: nextID("w"), title: draft.title, kind: draft.kind, instruction: draft.instruction,
                           intervalMinutes: draft.intervalMinutes, at: draft.at, dayOfMonth: draft.dayOfMonth,
-                          enabled: draft.enabled, createdBy: .user,
+                          cron: draft.cron, enabled: draft.enabled, createdBy: .user,
                           skipIfActiveMinutes: draft.skipIfActiveMinutes)
             watches.append(w)
             emit(RPCEventName.watchUpdated, ["watch": try JSONValue.from(w)] as JSONValue)
@@ -1666,12 +1666,12 @@ public actor DemoHost {
                   intervalMinutes: 30, enabled: true, createdBy: .agent, lastCheckedAt: now - 12 * min,
                   progress: "王老师确认了周四的会", progressAt: now - 3 * hour),
             Watch(id: "w3", title: "周六提醒给妈妈打电话", kind: .schedule, instruction: "提醒我给妈妈打电话。",
-                  at: ["10:00"], enabled: true, createdBy: .user),
+                  cron: "0 10 * * 6", when: "每周六 10:00", enabled: true, createdBy: .user),
             Watch(id: "w8", title: "退掉没在用的订阅", kind: .check, instruction: "从账单邮件里找订阅，列给我确认后逐个退订。",
                   intervalMinutes: 1440, enabled: false, createdBy: .agent, lastCheckedAt: now - 30 * hour,
                   state: .done, progress: "退了 3 个", progressAt: now - 30 * hour, outcome: "退掉 3 个订阅，每月省 ¥96"),
             Watch(id: "w4", title: "每周财务快照", kind: .schedule, instruction: "更新本周开销表。",
-                  at: ["21:00"], enabled: false, createdBy: .user),
+                  cron: "0 21 * * 0", when: "每周日 21:00", enabled: false, createdBy: .user),
         ]
         let briefing = """
         # 今日晨报 · 10 月 4 日
