@@ -18,9 +18,10 @@ interface Price {
 const PRICES: [RegExp, Price][] = [
   [/fable-5-1|mythos-5-1/, { input: 10, output: 50, cacheRead: 0.25 }],
   [/fable|mythos/, { input: 10, output: 50 }],
-  [/opus-5-5/, { input: 4, output: 20, cacheRead: 0.2 }],
+  [/opus-5-[56]/, { input: 4, output: 20, cacheRead: 0.2 }],
   [/opus-(5|4-[5-9])/, { input: 5, output: 25 }],
   [/opus/, { input: 15, output: 75 }],
+  [/sonnet-5-[56]/, { input: 2, output: 10, cacheRead: 0.1 }],
   [/sonnet-5/, { input: 2, output: 10 }],
   [/sonnet/, { input: 3, output: 15 }],
   [/haiku-4/, { input: 1, output: 5 }],
