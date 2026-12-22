@@ -154,9 +154,6 @@ struct ChatView: View {
         }
         #endif
         .scrollDismissesKeyboard(.immediately)
-        // With a keyboard a click in the conversation puts the keyboard in
-        // its composer (links, buttons and selection still get their click).
-        .modifier(ClickFocusesComposer())
         .onScrollPhaseChange { _, phase in scroll.phase(phase) }
         .onScrollGeometryChange(for: ChatScroll.Metrics.self) { g in
             #if DEBUG

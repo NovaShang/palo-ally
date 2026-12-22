@@ -529,10 +529,6 @@ private struct LayoutStressTest: ViewModifier {
                     // `copy`: ⌘C pressed.
                     case "copy":
                         debugLog("[nav] \((AppKitBundle.object?.perform(NSSelectorFromString("pressCopy"))?.takeUnretainedValue() as? String) ?? "no AppKit bundle")")
-                    // `composerfocus`: the conversation's composer takes the keyboard, as a click in it does.
-                    case "composerfocus":
-                        NotificationCenter.default.post(name: ComposerFocus.request, object: nil,
-                                                        userInfo: ["window": ObjectIdentifier(w), "tile": ""])
                     // `scroll:700;780;-30`: the mouse wheel turned there (negative: down).
                     case _ where a.hasPrefix("scroll:"):
                         let r = AppKitBundle.object?.perform(NSSelectorFromString("scroll:"), with: a.dropFirst(7).replacingOccurrences(of: ";", with: ","))?
@@ -813,10 +809,9 @@ struct MainScreen: View {
             if phase != .active && voice.previewText == nil { voice.abort() }
         }
         // Leaving a conversation (phones: back to the list, or a page pushed
-        // over it): put the keyboard and any recording away.
+        // over it): any recording put away.
         .onChange(of: model.compactColumn) { _, column in
             guard column == .sidebar, model.layout == .phone else { return }
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             if voice.previewText == nil { voice.abort() }
         }
         .modifier(LayoutTrace(model: model, store: store))

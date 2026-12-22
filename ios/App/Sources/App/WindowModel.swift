@@ -363,12 +363,6 @@ final class WindowModel {
     /// which may only appear after the request).
     var librarySearchRequested = false
 
-    /// The Mac: a click outside the composer asks it to give up focus, so an
-    /// empty field turns back into the press-to-talk button.
-    var composerUnfocusRequests = 0
-    /// The composer that appears next takes the keyboard (back from
-    /// 回到这里重来, with the message's words in it).
-    var focusComposerOnAppear = false
 
     /// A conversation from the list, a card, a notification.
     func open(_ c: Conversation) {

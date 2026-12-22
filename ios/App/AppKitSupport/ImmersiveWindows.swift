@@ -33,7 +33,6 @@ final class ImmersiveWindows: NSObject {
         Self.takeWheelOverText()
         Self.offerCopy()
         Self.offerSpace()
-        Self.offerTyping()
     }
 
     private static var spaceMonitor: Any?
@@ -66,29 +65,6 @@ final class ImmersiveWindows: NSObject {
                 NotificationCenter.default.post(name: NSNotification.Name("PaloAllySpace"), object: nil, userInfo: all)
             }
             return result["handled"] as? Bool == true ? nil : event
-        }
-    }
-
-    private static var typingMonitor: Any?
-    /// Return, Tab, the space bar, Delete, Esc, the arrows, Home, End, Page Up and Down: not typing.
-    private static let notTyping: Set<UInt16> = [36, 76, 48, 49, 51, 117, 53, 123, 124, 125, 126, 115, 119, 116, 121]
-
-    /// A key that types (no ⌘ or ⌃) is offered to the app first
-    /// (`PaloAllyTyping`): with nothing that takes text holding the
-    /// keyboard, the app's composer takes it, and the key then goes on to
-    /// it, an input method's first letter too. The key itself is never held.
-    private static func offerTyping() {
-        guard typingMonitor == nil else { return }
-        typingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.modifierFlags.intersection([.command, .control]).isEmpty,
-                  !notTyping.contains(event.keyCode),
-                  let first = event.characters?.unicodeScalars.first,
-                  first.value >= 0x20, first.value != 0x7F, !(0xF700...0xF8FF).contains(first.value) else { return event }
-            if MainActor.assumeIsolated({ NativePreviews.hasKeyboard(event.window) }) { return event }
-            MainActor.assumeIsolated {
-                NotificationCenter.default.post(name: NSNotification.Name("PaloAllyTyping"), object: nil)
-            }
-            return event
         }
     }
 

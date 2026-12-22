@@ -96,8 +96,6 @@ struct RewindPanel: View {
     private func go() {
         working = true
         error = nil
-        // The composer that comes back takes the keyboard.
-        model.focusComposerOnAppear = true
         let files = restoreFiles && canRestore == true
         Task { @MainActor in
             do {
@@ -107,7 +105,6 @@ struct RewindPanel: View {
                 draft.wrappedValue = typed.isEmpty ? out.text : "\(out.text)\n\n\(typed)"
                 if store.rewindTarget != nil { close() }
             } catch {
-                model.focusComposerOnAppear = false
                 working = false
                 let why = Friendly.message(error)
                 if why.contains("代码没法恢复") || why.contains("can't be restored") {  // i18n-ok: the host's own words, in either language

@@ -23,7 +23,6 @@ struct ClaudeLoginSheet: View {
     @State private var before: LoginAccount?
     @State private var stopped = false
     @State private var signedOut = false
-    @FocusState private var codeFocused: Bool
 
     private var login: LoginStatus? { store.status?.auth?.login }
     private var checking: Bool { login?.state == .checking }
@@ -41,7 +40,6 @@ struct ClaudeLoginSheet: View {
                         if let url = login?.url.flatMap(URL.init(string:)) {
                             Button {
                                 openURL(url)
-                                codeFocused = true
                             } label: {
                                 Label("打开授权页", systemImage: "safari")
                             }
@@ -62,7 +60,6 @@ struct ClaudeLoginSheet: View {
                             TextField("粘贴代码", text: $code)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .focused($codeFocused)
                                 .submitLabel(.go)
                                 .onSubmit(submit)
                             PasteButton(payloadType: String.self) { strings in

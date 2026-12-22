@@ -18,7 +18,6 @@ struct IdentityEditor: View {
     @State private var color = AppTheme.default
     @State private var saving = false
     @State private var error: String?
-    @FocusState private var nameFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -37,9 +36,7 @@ struct IdentityEditor: View {
                     TextField("名字", text: $name, prompt: Text(AppStore.defaultAssistantName))
                         .font(.title2.weight(.semibold))
                         .multilineTextAlignment(.center)
-                        .focused($nameFocused)
                         .submitLabel(.done)
-                        .onSubmit { nameFocused = false }
                         .padding(.vertical, 10)
                         .background(.fill.tertiary, in: .rect(cornerRadius: 14))
                         .accessibilityLabel("它的名字")

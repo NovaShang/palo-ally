@@ -19,8 +19,6 @@ final class PaneCanvasController: UIViewController {
     var onLayoutChange: (LayoutTree.Node) -> Void = { _ in }
     /// A pane clicked or used: it becomes the workspace's current one.
     var onActivate: (String) -> Void = { _ in }
-    /// ⌘⌥→ / ⌘⌥←.
-    var onMoveFocus: (Bool) -> Void = { _ in }
     /// The name a dragged pane's capsule shows.
     /// What a dragged pane's capsule shows.
     var paneInfo: (String) -> TileInfo = { TileInfo(name: $0) }
@@ -146,18 +144,6 @@ final class PaneCanvasController: UIViewController {
         self.interactive = interactive
         syncPanes()
         layoutCanvas()
-    }
-
-    /// The pane's composer gets the caret (⌘⌥→, ⌘⌥←).
-    func focusComposer(of id: String) {
-        guard let pane = panes[id] else { return }
-        func field(in v: UIView) -> UIView? {
-            if let t = v as? UITextView, t.isEditable { return t }
-            if let t = v as? UITextField, t.isEnabled { return t }
-            for s in v.subviews.reversed() { if let f = field(in: s) { return f } }
-            return nil
-        }
-        _ = field(in: pane)?.becomeFirstResponder()
     }
 
     private func syncPanes() {
@@ -370,17 +356,6 @@ final class PaneCanvasController: UIViewController {
             host.layoutIfNeeded()
         }
     }
-
-    override var keyCommands: [UIKeyCommand]? {
-        let next = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [.command, .alternate], action: #selector(nextPane))
-        let previous = UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [.command, .alternate], action: #selector(previousPane))
-        next.wantsPriorityOverSystemBehavior = true
-        previous.wantsPriorityOverSystemBehavior = true
-        return [next, previous]
-    }
-
-    @objc private func nextPane() { onMoveFocus(false) }
-    @objc private func previousPane() { onMoveFocus(true) }
 
     // MARK: - dragging a divider
 
@@ -856,8 +831,6 @@ extension PaneCanvasController {
                 let r = pane.convert(pane.bounds, to: nil)
                 debugLog("[canvas] where \(id) \(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))")
             }
-        case "next":
-            onMoveFocus(false)
         case "details":
             if parts.count > 1, let host = hosts[parts[1]] as? PaneHostingController { host.rootView.details.tile = parts[1] }
         case "presented":
@@ -1208,7 +1181,6 @@ struct PaneCanvas: UIViewControllerRepresentable {
     let makePane: (String) -> UIViewController
     let onLayoutChange: (LayoutTree.Node) -> Void
     let onActivate: (String) -> Void
-    let onMoveFocus: (Bool) -> Void
     let paneInfo: (String) -> TileInfo
     let onCornerPane: (String?) -> Void
 
@@ -1238,14 +1210,13 @@ struct PaneCanvas: UIViewControllerRepresentable {
         c.makePane = makePane
         c.onLayoutChange = onLayoutChange
         c.onActivate = onActivate
-        c.onMoveFocus = onMoveFocus
         c.paneInfo = paneInfo
         c.onCornerPane = onCornerPane
         c.apply(tree: tree, interactive: interactive, accent: accent)
     }
 }
 
-/// The workspace page's way to the canvas (to put the caret in a pane).
+/// The workspace page's way to the canvas.
 @MainActor
 final class PaneCanvasHandle {
     weak var controller: PaneCanvasController?

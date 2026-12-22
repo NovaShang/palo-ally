@@ -24,7 +24,6 @@ struct QuestionCard: View {
     @State private var otherOn: [Int: Bool] = [:]
     @State private var otherText: [Int: String] = [:]
     @State private var decision = PendingDecider()
-    @FocusState private var focusedOther: Int?
 
     var body: some View {
         Group {
@@ -185,7 +184,6 @@ struct QuestionCard: View {
             if on {
                 TextField("说说你的想法", text: Binding(get: { otherText[i] ?? "" }, set: { otherText[i] = $0 }), axis: .vertical)
                     .lineLimit(1...4)
-                    .focused($focusedOther, equals: i)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
                     .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
@@ -249,7 +247,6 @@ struct QuestionCard: View {
         } else {
             set = set.contains(label) ? [] : [label]
             otherOn[i] = false // one choice: the options and 「其他」 exclude each other
-            focusedOther = nil
         }
         picked[i] = set
     }
@@ -257,7 +254,6 @@ struct QuestionCard: View {
     private func setOther(_ i: Int, _ item: QuestionItem, _ on: Bool) {
         otherOn[i] = on
         if on && !item.multiSelect { picked[i] = [] }
-        focusedOther = on ? i : nil
     }
 
     /// The answer for question i: chosen labels in option order (", "), then
@@ -289,7 +285,6 @@ struct QuestionCard: View {
             }
             guard !answers.isEmpty else { return }
         }
-        focusedOther = nil
         PendingDecider.run(store, .question(question.id), .answers(answers), into: $decision)
     }
 }

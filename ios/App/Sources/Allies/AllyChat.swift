@@ -133,7 +133,6 @@ struct AllyDraftCard: View {
     #endif
     @State private var text = ""
     @State private var decision = PendingDecider()
-    @FocusState private var focused: Bool
 
     private var pending: Bool { known && entry.isPendingDraft }
     private var item: PendingItem? { store.pendingItem(for: .allyDraft(entry.id)) }
@@ -156,7 +155,6 @@ struct AllyDraftCard: View {
             if editing {
                 TextField("要发的话", text: $text, axis: .vertical)
                     .lineLimit(2...10)
-                    .focused($focused)
                     .accessibilityIdentifier("ally-draft-text")
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
@@ -209,7 +207,6 @@ struct AllyDraftCard: View {
                 .buttonStyle(.bordered)
                 .tint(.secondary)
                 Button {
-                    focused = false
                     decide(.sendEdited(text))
                 } label: {
                     Text("发送").frame(maxWidth: .infinity)
@@ -230,7 +227,6 @@ struct AllyDraftCard: View {
                     text = entry.text
                     decision.error = nil
                     editing = true
-                    focused = true
                 } else {
                     decide(choice)
                 }
