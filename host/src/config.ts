@@ -60,6 +60,8 @@ export class Paths {
   }
   get bin() { return join(this.root, "bin"); }
   get ccHooks() { return join(this.state, "cc-hooks.json"); }
+  /** System Claude Code binaries that failed to start (harness/claude/executable.ts). */
+  get claudeExe() { return join(this.state, "claude-exe.json"); }
   get ccSettingsBackup() { return join(this.state, "cc-settings.backup.json"); }
   get pals() { return join(this.state, "pals.json"); }
   get workbench() { return join(this.state, "workbench.json"); }

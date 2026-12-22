@@ -15,6 +15,7 @@ import type {
   ToolHandlers,
 } from "../types.ts";
 import { askPlan, limitEvent } from "./usage.ts";
+import { StartWatch, claudeExecutable } from "./executable.ts";
 import { PALO_SEND_TOOL, SESSION_ALLOWED_TOOLS, SESSION_DISALLOWED, type DeliveryToolHandlers, type ToolSpec } from "../types.ts";
 
 // AsyncQueue is the streaming-input prompt: messages pushed here become user
@@ -383,13 +384,17 @@ class ClaudeMainSession implements MainSession {
   private q: Query;
   private closing = false; // close() was called: an exit is ours, not a crash
   private readyPromise: Promise<void> | null = null;
+  private start: StartWatch;
   closed = false;
   lastActivity = 0;
 
   constructor(private opts: AnySessionOptions) {
     const main = !!opts.tools; // the assistant's own session (a Pal has none of PaloAlly's tools)
     const options = sessionOptions(opts);
-    this.q = query({ prompt: this.input, options });
+    const exe = claudeExecutable.pick();
+    this.start = new StartWatch(exe);
+    this.q = query({ prompt: this.input, options: { ...options, ...claudeExecutable.options(exe) } });
+    this.start.watchInit(this.q.initializationResult());
     void this.pump();
     if (!main) return;
     this.q
@@ -420,6 +425,7 @@ class ClaudeMainSession implements MainSession {
     try {
       for await (const msg of this.q) {
         this.lastActivity = Date.now();
+        this.start.message();
         for (const e of mapMessage(msg, state)) opts.onEvent(e);
       }
     } catch (e) {
@@ -427,6 +433,7 @@ class ClaudeMainSession implements MainSession {
       opts.onEvent({ type: "error", message: error });
     } finally {
       this.closed = true;
+      if (!this.closing) this.start.ended(error);
       if (!this.closing) opts.onExit?.(error);
     }
   }
@@ -520,9 +527,14 @@ export class ClaudeCodeDriver implements HarnessDriver {
     let error: string | undefined;
     let usage: Record<string, unknown> | undefined;
     let denied: string[] = [];
+    let start: StartWatch | undefined;
     try {
-      const q = query({ prompt: req.prompt, options: probeOptions(req) });
+      const exe = claudeExecutable.pick();
+      start = new StartWatch(exe);
+      const q = query({ prompt: req.prompt, options: { ...probeOptions(req), ...claudeExecutable.options(exe) } });
+      start.watchInit(q.initializationResult());
       for await (const msg of q) {
+        start.message();
         const m = msg as any;
         if (m.type === "result") {
           cost = m.total_cost_usd ?? 0;
@@ -535,6 +547,7 @@ export class ClaudeCodeDriver implements HarnessDriver {
       }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
+      start?.ended(error);
     }
     return { output, costUsd: cost, error, usage, ...(denied.length ? { denied } : {}) };
   }

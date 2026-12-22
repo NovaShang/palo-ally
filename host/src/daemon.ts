@@ -13,6 +13,7 @@ import type { Pusher } from "./router.ts";
 import { WechatILink } from "./channels/wechat.ts";
 import { type Config, Paths, loadConfig } from "./config.ts";
 import { ClaudeCodeDriver } from "./harness/claude.ts";
+import { claudeExecutable } from "./harness/claude/executable.ts";
 import type { HarnessDriver } from "./harness/types.ts";
 import { scaffoldHome } from "./home.ts";
 import { probeHealth } from "./probe.ts";
@@ -48,6 +49,8 @@ export async function startDaemon(
   }
   const config = opts.config ?? loadConfig(paths);
   const driver = opts.driver ?? new ClaudeCodeDriver();
+  claudeExecutable.configure({ stateFile: paths.claudeExe });
+  if (!opts.driver) claudeExecutable.pick(); // says which Claude Code it starts
 
   const wechat = config.wechat.enabled ? new WechatILink(paths.wechat, config.wechat.baseUrl) : null;
   // Pushes go through the relay, which holds the app's APNs key. A host-direct
@@ -147,7 +150,7 @@ export async function startDaemon(
       case "power.status":
         return hub.power.status();
       case "update.status":
-        return hub.updater.status();
+        return { ...(await hub.updater.status()), claudeCode: claudeExecutable.pick() };
       case "usage":
         return hub.usage();
       case "subscribe":

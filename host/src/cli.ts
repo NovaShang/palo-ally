@@ -13,6 +13,7 @@ import { CORE_SOFT_LIMIT } from "./memory.ts";
 import { installService, serviceStatus, uninstallService } from "./service.ts";
 import { HEALTHY_AFTER_MS, Updater, bootCheck, cleanStaging, confirmUpdate, rollbackSync, updateLine } from "./update.ts";
 import { runSetup } from "./setup.ts";
+import { claudeExeLine } from "./harness/claude/executable.ts";
 import type { ChatMessage, Task, Watch } from "./types.ts";
 
 const paths = new Paths(defaultRoot());
@@ -270,6 +271,7 @@ async function main(): Promise<void> {
       const s = hello.status;
       console.log(t("cli.statusHead", { host: hello.hostName, busy: s.busy ? t("cli.busy") : t("cli.idle"), model: s.model || t("cli.modelDefault") }));
       if (update) console.log(t("cli.versionLine", { line: updateLine(update) }));
+      if (update?.claudeCode) console.log(claudeExeLine(update.claudeCode));
       console.log(
         t("cli.statusCounts", {
           running: sync.tasks.filter((x: Task) => x.status === "running").length,
