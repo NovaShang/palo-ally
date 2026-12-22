@@ -13,9 +13,10 @@ import type { RawSessionMessage } from "./transcript.ts";
  *
  * The last `bytes` of the file are handed to `getSessionMessages` as its
  * session store, so the conversation is put together by the SDK's own rules
- * (the chain from the latest message, compaction, parallel tool results);
- * only what lies before the window is missing. `complete`: the window is
- * the whole file.
+ * (the chain from the latest message, compaction, parallel tool results),
+ * with what came before each compaction in the window too
+ * (acrossCompactions); only what lies before the window is missing.
+ * `complete`: the window is the whole file.
  */
 export async function readTranscriptTail(path: string, sessionId: string, cwd: string, bytes: number):
   Promise<{ messages: RawSessionMessage[]; complete: boolean; compacted: boolean }> {
@@ -53,9 +54,42 @@ export async function readTranscriptTail(path: string, sessionId: string, cwd: s
   } finally {
     closeSync(fd);
   }
-  const store = { load: async () => entries, append: async () => {} };
-  const messages = (await getSessionMessages(sessionId, { dir: cwd, sessionStore: store as any })) as RawSessionMessage[];
-  return { messages, complete, compacted };
+  return { messages: await acrossCompactions(entries, sessionId, cwd), complete, compacted };
+}
+
+const isBoundary = (e: any) => e?.type === "system" && e.subtype === "compact_boundary" && !e.isSidechain;
+
+/**
+ * The conversation in `entries` by the SDK's own rules, with what came
+ * before each compaction too. `getSessionMessages` gives the chain from the
+ * latest message, which starts at the last compaction (its boundary has no
+ * parent), so after a compaction the app could never page past the
+ * 「前面的对话压缩过了」 notice. Each compaction's earlier part is the
+ * chain from the last message before its boundary: read from the entries up
+ * to it. A message Claude Code kept through a compaction (its preserved
+ * segment, relinked after the summary) shows once, where it was first said.
+ */
+export async function acrossCompactions(entries: any[], sessionId: string, cwd: string): Promise<RawSessionMessage[]> {
+  const read = async (es: any[]) => {
+    const store = { load: async () => es, append: async () => {} };
+    return (await getSessionMessages(sessionId, { dir: cwd, sessionStore: store as any })) as RawSessionMessage[];
+  };
+  const cuts: number[] = [];
+  entries.forEach((e, i) => {
+    if (isBoundary(e)) cuts.push(i);
+  });
+  // Oldest first: the part before each boundary, then the conversation now.
+  const parts = [...cuts.map((cut) => entries.slice(0, cut)), entries];
+  const seen = new Set<string>();
+  const out: RawSessionMessage[] = [];
+  for (const part of parts) {
+    for (const m of await read(part)) {
+      if (seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      out.push(m);
+    }
+  }
+  return out;
 }
 
 /** The first window read: plenty for a page of most conversations. */
@@ -65,10 +99,10 @@ export const TAIL_FIRST_BYTES = 4 << 20;
  * A page of a conversation (`page` over the converted messages) read from
  * the transcript's end, the window growing fourfold until the page has all
  * it should: `limit` messages before `before` with room to spare (the
- * window's first messages may be cut), or the whole file read. Past a
- * compaction there is nothing to find: the chain starts at it, and a larger
- * window that brings no more messages is the last one. (A session just
- * compacted has fewer messages than a page: each look at it read the whole
+ * window's first messages may be cut), or the whole file read. In a
+ * compacted session a larger window that brings no more messages is the
+ * last one: there is nothing older to find. (Once, a session just
+ * compacted had fewer messages than a page: each look at it read the whole
  * file, stalling the host until every app reconnected and asked again: 41 GB
  * and the host gone, 11-24.)
  */
