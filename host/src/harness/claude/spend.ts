@@ -24,6 +24,7 @@ const PRICES: [RegExp, Price][] = [
   [/sonnet-5-[56]/, { input: 2, output: 10, cacheRead: 0.1 }],
   [/sonnet-5/, { input: 2, output: 10 }],
   [/sonnet/, { input: 3, output: 15 }],
+  [/haiku-5-5/, { input: 0.1, output: 0.5, cacheRead: 0.01 }],
   [/haiku-4/, { input: 1, output: 5 }],
   [/haiku/, { input: 0.8, output: 4 }],
 ];
