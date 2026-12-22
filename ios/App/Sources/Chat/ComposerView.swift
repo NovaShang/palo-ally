@@ -507,7 +507,10 @@ struct ComposerView: View {
                 // a newline; an input method composing keeps Return.
                 .onKeyPress(.return, phases: .down) { press in
                     guard focused, !dictating, HardwareKeyboard.isAttached, !HardwareKeyboard.isComposing,
-                          press.modifiers.isDisjoint(with: [.shift, .option, .command]) else { return .ignored }
+                          press.modifiers.isDisjoint(with: [.shift, .option, .command]) else {
+                        debugLog("[keys] Return not sending: focused \(focused), dictating \(dictating), keyboard \(HardwareKeyboard.isAttached), composing \(HardwareKeyboard.isComposing), modifiers \(press.modifiers.rawValue)")
+                        return .ignored
+                    }
                     sendFromReturn(text: draft)
                     return .handled
                 }
@@ -1067,10 +1070,13 @@ struct ComposerView: View {
     /// held, on the on-screen keyboard, during dictation, or while an input
     /// method composes (pinyin's Return commits the candidate, no newline).
     private func hardwareReturn(old: String, new: String) -> Bool {
-        guard focused, !dictating, HardwareKeyboard.isAttached,
-              Self.isNewlineTyped(into: old, giving: new) else { return false }
+        guard Self.isNewlineTyped(into: old, giving: new) else { return false }
+        guard focused, !dictating, HardwareKeyboard.isAttached else {
+            debugLog("[keys] newline typed, not sent: focused \(focused), dictating \(dictating), keyboard \(HardwareKeyboard.isAttached)")
+            return false
+        }
         if Date() < keepNewlineUntil || HardwareKeyboard.newlineModifierDown || HardwareKeyboard.isComposing {
-            debugLog("[keys] Return kept as a newline")
+            debugLog("[keys] Return kept as a newline: modifier \(HardwareKeyboard.newlineModifierDown), composing \(HardwareKeyboard.isComposing)")
             return false
         }
         return true
