@@ -257,6 +257,11 @@ export interface Watch {
   // schedule with `at`: only on this day of the month (1–31, -1 = the last
   // day); 29–31 fall on a shorter month's last day
   dayOfMonth?: number;
+  // A timed schedule, as cron in the owner's zone ("0 9 * * 5"; several
+  // joined by "; "). `at` and `dayOfMonth` are given as another way to set
+  // it, and kept alongside it when it is one of them (daily, or one day a
+  // month), for apps that read only those; any other cron has neither.
+  cron?: string;
   enabled: boolean;
   createdBy: "agent" | "user";
   createdAt?: number;

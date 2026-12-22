@@ -110,17 +110,25 @@ export function isValidTimeZone(tz: unknown): tz is string {
   }
 }
 
+// Making a formatter takes about a millisecond; a schedule's slot search asks for hundreds.
+const zonedFormats = new Map<string, Intl.DateTimeFormat>();
+
 export function zonedParts(ms: number, timeZone: string): ZonedParts {
-  // A bad zone must never take the assistant down: fall back to UTC.
-  const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: isValidTimeZone(timeZone) ? timeZone : "UTC",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  let fmt = zonedFormats.get(timeZone);
+  if (!fmt) {
+    // A bad zone must never take the assistant down: fall back to UTC.
+    fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: isValidTimeZone(timeZone) ? timeZone : "UTC",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    if (zonedFormats.size > 50) zonedFormats.clear();
+    zonedFormats.set(timeZone, fmt);
+  }
   const parts: Record<string, string> = {};
   for (const p of fmt.formatToParts(new Date(ms))) parts[p.type] = p.value;
   const year = Number(parts.year);

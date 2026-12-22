@@ -2,8 +2,9 @@ import { isAuthFailure } from "./harness/claude/auth.ts";
 import { t } from "./i18n/index.ts";
 import type { HarnessDriver } from "./harness/types.ts";
 import type { Watch } from "./types.ts";
-import { onScheduledDay, type WatchStore } from "./watches.ts";
-import { parseHHMM, truncate, zonedParts } from "./util.ts";
+import { latestSlot } from "./cron.ts";
+import { watchCron, type WatchStore } from "./watches.ts";
+import { truncate, zonedParts } from "./util.ts";
 
 // How long after a missed schedule slot we still catch it up (host was asleep).
 const CATCHUP_MS = 6 * 3600_000;
@@ -281,30 +282,27 @@ function parseResults(output: unknown): ProbeRow[] {
   return rows.filter((r): r is ProbeRow => !!r && typeof r === "object" && typeof (r as ProbeRow).watch_id === "string");
 }
 
-// dueSlot returns the slot key to fire now, or null. `at` slots fire once per
-// day at/after their time (within the catch-up window), or only on the
-// month's `dayOfMonth`; interval schedules fire every intervalMinutes.
+// dueSlot returns the slot key to fire now, or null. A timed schedule (its
+// cron, in the owner's zone) fires its latest slot once, at or after its
+// time, within the catch-up window; earlier slots it missed are let go.
+// Interval schedules fire every intervalMinutes.
 export function dueSlot(w: Watch, now: number, tz: string): string | null {
-  const fired = new Set(w.firedSlots ?? []);
-  if (w.at?.length) {
-    // Check today's and yesterday's slots (a slot just before midnight may be caught up after it).
-    for (const dayOffset of [0, -1]) {
-      const p = zonedParts(now + dayOffset * 86400_000, tz);
-      if (!onScheduledDay(w, p)) continue;
-      const nowP = zonedParts(now, tz);
-      for (const t of w.at) {
-        const m = parseHHMM(t);
-        if (m === null) continue;
-        const key = `${p.dateKey} ${t}`;
-        if (fired.has(key)) continue;
-        // minutes elapsed since the slot, in zone wall time
-        const nowMin = nowP.hour * 60 + nowP.minute + (dayOffset === -1 ? 1440 : 0);
-        const elapsed = (nowMin - m) * 60_000;
-        // Slots from before the watch existed never fire.
-        if (elapsed >= 0 && elapsed <= CATCHUP_MS && now - elapsed >= (w.createdAt ?? 0) - 60_000) return key;
-      }
-    }
+  let cron: string | undefined;
+  try {
+    cron = watchCron(w);
+  } catch {
     return null;
+  }
+  if (cron) {
+    let slot: { key: string; at: number } | null;
+    try {
+      slot = latestSlot(cron, now, tz, CATCHUP_MS);
+    } catch {
+      return null; // a bad cron saved by hand: never fires (validation stops new ones)
+    }
+    if (!slot || (w.firedSlots ?? []).includes(slot.key)) return null;
+    // Slots from before the watch existed never fire.
+    return slot.at >= (w.createdAt ?? 0) - 60_000 ? slot.key : null;
   }
   if (w.intervalMinutes) {
     if (now - (w.lastCheckedAt ?? 0) >= w.intervalMinutes * 60_000) return `iv ${now}`;

@@ -203,6 +203,22 @@ describe("Hub: proactive", () => {
     cleanup(paths);
   });
 
+  test("register_watch: a weekly goal by cron, and a bad cron says how to write one", async () => {
+    const { hub, paths } = makeHub();
+    const h = hub.toolHandlers();
+    const reply = await h.register_watch({ title: "周五周报", instruction: "整理这周的进展", cron: "0 9 * * 5" });
+    expect(reply).toContain("每周五 09:00");
+    const id = reply.match(/w_[a-z0-9]+/)![0];
+    expect(hub.watches.get(id)).toMatchObject({ kind: "schedule", cron: "0 9 * * 5" });
+    expect(JSON.parse(await h.list_watches()).find((w: { id: string }) => w.id === id)).toMatchObject({ cron: "0 9 * * 5", when: "每周五 09:00" });
+    expect(await h.register_watch({ id, cron: "0 20 * * 0" })).toContain("每周日 20:00");
+    expect(await h.register_watch({ id, cron: "0 9 * * fri,sat,sun,mon" })).toContain("每周一、五、六、日 09:00");
+    expect(await h.register_watch({ id, cron: "9 * * 5" })).toContain("5 段");
+    expect(hub.watches.get(id)!.cron).toBe("0 9 * * fri,sat,sun,mon");
+    await expect(h.register_watch({ title: "x", instruction: "y", cron: "0 9 * * 5", at: ["09:00"] })).rejects.toThrow("只给一个");
+    cleanup(paths);
+  });
+
   test("quiet hours suppress pushes but keep the chat; no daily total", async () => {
     const { hub, pusher, paths } = makeHub({
       config: testConfig((c) => {
