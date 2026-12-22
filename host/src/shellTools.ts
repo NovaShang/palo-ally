@@ -65,7 +65,7 @@ export function makeShellTools(d: ShellToolDeps): ToolHandlers {
       const linked = peer && d.handoffs && !followed ? `；${d.handoffs.link(t.id, peer)}` : "";
       return `ok: ${t.id} ${t.status}${linked}`;
     },
-    register_watch: async ({ id, title, instruction, interval_minutes, at, day_of_month, kind }) => {
+    register_watch: async ({ id, title, instruction, interval_minutes, at, day_of_month, cron, kind }) => {
       if (id) {
         // Change an existing goal's timing or instruction in place: its
         // progress and history stay. day_of_month 0 clears the monthly day.
@@ -73,6 +73,7 @@ export function makeShellTools(d: ShellToolDeps): ToolHandlers {
         if (interval_minutes !== undefined) patch.intervalMinutes = interval_minutes;
         if (at !== undefined) patch.at = at;
         if (day_of_month !== undefined) patch.dayOfMonth = day_of_month;
+        if (cron !== undefined) patch.cron = cron;
         for (const k of Object.keys(patch) as (keyof Watch)[]) if (patch[k] === undefined) delete patch[k];
         try {
           const w = d.watches.update(id, patch);
@@ -82,7 +83,8 @@ export function makeShellTools(d: ShellToolDeps): ToolHandlers {
           return t("tool.notChanged", { err: e instanceof Error ? e.message : String(e) });
         }
       }
-      const w = d.watches.add({ title: title ?? "", instruction: instruction ?? "", intervalMinutes: interval_minutes, at, dayOfMonth: day_of_month, kind }, "agent");
+      // A bad schedule throws: the assistant gets the error saying what to fix.
+      const w = d.watches.add({ title: title ?? "", instruction: instruction ?? "", intervalMinutes: interval_minutes, at, dayOfMonth: day_of_month, cron, kind }, "agent");
       d.audit.log("watch.registered", { id: w.id, title });
       // A new check runs on the scheduler's next minute tick.
       return `ok: ${w.id}${t("tool.paren", { x: scheduleText(w) + (w.kind === "check" ? t("tool.firstCheck") : "") })}`;
@@ -99,6 +101,7 @@ export function makeShellTools(d: ShellToolDeps): ToolHandlers {
           intervalMinutes: w.intervalMinutes,
           at: w.at,
           dayOfMonth: w.dayOfMonth,
+          cron: w.cron,
           when: scheduleText(w),
           ...(w.kind === "check" ? { health: checkHealth(w, d.timezone?.() ?? "UTC") } : {}),
         })),

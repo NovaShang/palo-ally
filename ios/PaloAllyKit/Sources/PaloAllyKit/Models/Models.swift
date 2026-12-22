@@ -586,6 +586,11 @@ public struct Watch: Codable, Sendable, Hashable, Identifiable {
     /// With `at`: only on this day of the month (1–31, -1 = the last day;
     /// 29–31 fall on a shorter month's last day). Nil = every day.
     public var dayOfMonth: Int?
+    /// The schedule as cron ("0 9 * * 5"; several joined by "; "), in the
+    /// host's timezone. A daily or monthly one also comes as `at` / `dayOfMonth`.
+    public var cron: String?
+    /// The timing in the host's words (「每周五 09:00」). Older hosts don't send it.
+    public var when: String?
     public var enabled: Bool
     public var createdBy: WatchCreator
     public var lastCheckedAt: Int64?
@@ -601,17 +606,18 @@ public struct Watch: Codable, Sendable, Hashable, Identifiable {
     public var history: [GoalProgress]
 
     enum CodingKeys: String, CodingKey {
-        case id, title, kind, instruction, intervalMinutes, at, dayOfMonth, enabled, createdBy, lastCheckedAt,
+        case id, title, kind, instruction, intervalMinutes, at, dayOfMonth, cron, when, enabled, createdBy, lastCheckedAt,
              lastTriggeredAt, skipIfActiveMinutes, state, progress, progressAt, ratio, outcome, history
     }
 
     public init(id: String, title: String, kind: WatchKind, instruction: String, intervalMinutes: Int? = nil,
-                at: [String]? = nil, dayOfMonth: Int? = nil, enabled: Bool = true, createdBy: WatchCreator = .user,
-                lastCheckedAt: Int64? = nil, lastTriggeredAt: Int64? = nil, skipIfActiveMinutes: Int? = nil,
+                at: [String]? = nil, dayOfMonth: Int? = nil, cron: String? = nil, when: String? = nil,
+                enabled: Bool = true, createdBy: WatchCreator = .user, lastCheckedAt: Int64? = nil, lastTriggeredAt: Int64? = nil, skipIfActiveMinutes: Int? = nil,
                 state: GoalState? = nil, progress: String? = nil, progressAt: Int64? = nil, ratio: Double? = nil,
                 outcome: String? = nil, history: [GoalProgress] = []) {
         self.id = id; self.title = title; self.kind = kind; self.instruction = instruction
         self.intervalMinutes = intervalMinutes; self.at = at; self.dayOfMonth = dayOfMonth
+        self.cron = cron; self.when = when
         self.enabled = enabled; self.createdBy = createdBy
         self.lastCheckedAt = lastCheckedAt; self.lastTriggeredAt = lastTriggeredAt
         self.skipIfActiveMinutes = skipIfActiveMinutes
@@ -629,6 +635,8 @@ public struct Watch: Codable, Sendable, Hashable, Identifiable {
         intervalMinutes = l.int("intervalMinutes")
         at = l.array(String.self, "at")
         dayOfMonth = l.int("dayOfMonth")
+        cron = l.string("cron")
+        when = l.string("when")
         enabled = l.bool("enabled", or: true)
         createdBy = l.decode(WatchCreator.self, "createdBy", or: .unknown)
         lastCheckedAt = l.millis("lastCheckedAt")
@@ -655,19 +663,83 @@ public struct WatchDraft: Codable, Sendable, Hashable {
     public var intervalMinutes: Int?
     public var at: [String]?
     public var dayOfMonth: Int?
+    /// A schedule `at` / `dayOfMonth` can't say (weekly); nil with them.
+    public var cron: String?
     public var enabled: Bool
     public var skipIfActiveMinutes: Int?
 
     public init(title: String, kind: WatchKind, instruction: String, intervalMinutes: Int? = nil,
-                at: [String]? = nil, dayOfMonth: Int? = nil, enabled: Bool = true, skipIfActiveMinutes: Int? = nil) {
+                at: [String]? = nil, dayOfMonth: Int? = nil, cron: String? = nil, enabled: Bool = true,
+                skipIfActiveMinutes: Int? = nil) {
         self.title = title; self.kind = kind; self.instruction = instruction
-        self.intervalMinutes = intervalMinutes; self.at = at; self.dayOfMonth = dayOfMonth; self.enabled = enabled
+        self.intervalMinutes = intervalMinutes; self.at = at; self.dayOfMonth = dayOfMonth; self.cron = cron
+        self.enabled = enabled
         self.skipIfActiveMinutes = skipIfActiveMinutes
     }
 
     public init(_ w: Watch) {
+        // A cron the at times already say isn't repeated.
         self.init(title: w.title, kind: w.kind, instruction: w.instruction, intervalMinutes: w.intervalMinutes,
-                  at: w.at, dayOfMonth: w.dayOfMonth, enabled: w.enabled, skipIfActiveMinutes: w.skipIfActiveMinutes)
+                  at: w.at, dayOfMonth: w.dayOfMonth, cron: (w.at ?? []).isEmpty ? w.cron : nil, enabled: w.enabled,
+                  skipIfActiveMinutes: w.skipIfActiveMinutes)
+    }
+
+    /// Whether the timing differs from `other`'s (the kind included).
+    public func scheduleDiffers(from other: WatchDraft) -> Bool {
+        kind != other.kind || intervalMinutes != other.intervalMinutes || at != other.at
+            || dayOfMonth != other.dayOfMonth || cron != other.cron
+    }
+}
+
+/// A weekly schedule: some weekdays (0 = Sunday … 6) at some "HH:MM" times.
+public struct WeeklySchedule: Sendable, Hashable {
+    public var weekdays: Set<Int>
+    public var times: [String]
+
+    public init(weekdays: Set<Int>, times: [String]) {
+        self.weekdays = weekdays; self.times = times
+    }
+
+    /// One cron expression per time: "30 8 * * 1,3,5; 0 20 * * 1,3,5".
+    public var cron: String {
+        let days = weekdays.sorted().map(String.init).joined(separator: ",")
+        return times.sorted().compactMap { t -> String? in
+            let p = t.split(separator: ":").compactMap { Int($0) }
+            guard p.count == 2 else { return nil }
+            return "\(p[1]) \(p[0]) * * \(days)"
+        }.joined(separator: "; ")
+    }
+
+    /// The weekly schedule a cron is, when it is one: every expression a
+    /// fixed minute and hours on every day of the month, every month, on the
+    /// same weekdays (numbers, lists or ranges). Nil for anything else.
+    public init?(cron: String) {
+        var weekdays: Set<Int>?
+        var times: Set<String> = []
+        for expr in cron.split(separator: ";") {
+            let f = expr.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard f.count == 5, f[2] == "*", f[3] == "*", f[4] != "*",
+                  let minutes = Self.numbers(f[0], 0...59), let hours = Self.numbers(f[1], 0...23),
+                  let days = Self.numbers(f[4], 0...7).map({ Set($0.map { $0 % 7 }) }) else { return nil }
+            if let w = weekdays, w != days { return nil }
+            weekdays = days
+            for h in hours { for m in minutes { times.insert(String(format: "%02d:%02d", h, m)) } }
+        }
+        guard let weekdays, !weekdays.isEmpty, !times.isEmpty else { return nil }
+        self.weekdays = weekdays
+        self.times = times.sorted()
+    }
+
+    /// "1,3-5" → [1,3,4,5]; nil for *, steps, names or out of range.
+    private static func numbers(_ s: String, _ range: ClosedRange<Int>) -> [Int]? {
+        var out: [Int] = []
+        for part in s.split(separator: ",", omittingEmptySubsequences: false) {
+            let ends = part.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+            guard (1...2).contains(ends.count), let lo = ends.first ?? nil, let hi = ends.last ?? nil,
+                  range.contains(lo), range.contains(hi), lo <= hi else { return nil }
+            out += Array(lo...hi)
+        }
+        return out.isEmpty ? nil : out
     }
 }
 

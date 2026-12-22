@@ -3,6 +3,7 @@ import type { Attachment, Channel } from "./types.ts";
 import { readJson, writeJson } from "./util.ts";
 import { t } from "./i18n/index.ts";
 import { parseScope } from "./files.ts";
+import { forClient } from "./watches.ts";
 import { machineId } from "./machine.ts";
 import { isTldrAsk } from "./tldr.ts";
 import { Sessions } from "./sessions.ts";
@@ -80,7 +81,7 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
         approvals: hub.approvals.list(),
         questions: hub.questions.list(),
         pending: hub.pending.list(),
-        watches: hub.watches.list(),
+        watches: hub.watches.list().map(forClient),
         artifacts: hub.artifacts.list(),
         settings: hub.config.settings,
         status: hub.status(),
@@ -236,9 +237,9 @@ export async function handleRpc(hub: Hub, req: RpcRequest, ctx: RpcContext, admi
       return { id: m.id, seq: m.seq };
     }
     case "watch.add":
-      return { watch: hub.watches.add(p, "user") };
+      return { watch: forClient(hub.watches.add(p, "user")) };
     case "watch.update":
-      return { watch: hub.watches.update(String(p.id), p.patch ?? {}) };
+      return { watch: forClient(hub.watches.update(String(p.id), p.patch ?? {})) };
     case "watch.remove":
       return { ok: hub.watches.remove(String(p.id)) };
     case "artifact.list":

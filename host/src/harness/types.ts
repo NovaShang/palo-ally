@@ -153,6 +153,7 @@ export interface ToolHandlers {
     interval_minutes?: number;
     at?: string[];
     day_of_month?: number;
+    cron?: string;
     kind?: "check" | "schedule";
   }): Promise<string>;
   list_watches(): Promise<string>;

@@ -250,11 +250,18 @@ struct WatchEditor: View {
     @State private var kind: WatchKind = .schedule
     @State private var instruction = ""
     @State private var interval = 30
-    /// How "到点做" counts time: every day, one day a month, or every N minutes.
+    /// How "到点做" counts time: every day, some weekdays, one day a month,
+    /// every N minutes, or (`custom`) a cron the assistant set that none of
+    /// these can show, kept as it is.
     @State private var cadence: Cadence = .daily
     /// The monthly day: 1…31, or -1 for the month's last day.
     @State private var day = 1
+    /// The weekly days, 0 = Sunday … 6.
+    @State private var weekdays: Set<Int> = [Calendar.current.component(.weekday, from: Date()) - 1]
     @State private var times: [Date] = []
+    /// The draft as the editor opened: its timing goes to the host only if changed.
+    @State private var original: WatchDraft?
+    @State private var openedCustom = false
     @State private var enabled = true
     @State private var saving = false
     @State private var error: String?
@@ -279,10 +286,19 @@ struct WatchEditor: View {
                 Section {
                     Picker("怎么算时间", selection: $cadence) {
                         Text("每天").tag(Cadence.daily)
+                        Text("每周").tag(Cadence.weekly)
                         Text("每月").tag(Cadence.monthly)
                         Text("每隔").tag(Cadence.interval)
+                        if openedCustom {
+                            Text("其他").tag(Cadence.custom)
+                        }
                     }
                     .pickerStyle(.segmented)
+                    if cadence == .weekly {
+                        weekdayPicker
+                    } else if cadence == .custom, let w = existing {
+                        Text(Copy.watchSchedule(w))
+                    }
                     if cadence == .monthly {
                         Picker("哪天", selection: $day) {
                             ForEach(dayChoices, id: \.self) { d in
@@ -295,6 +311,8 @@ struct WatchEditor: View {
 
             if kind == .schedule && cadence == .interval {
                 Section("多久做一次") { intervalStepper }
+            } else if kind == .schedule && cadence == .custom {
+                EmptyView()
             } else if kind == .schedule {
                 Section {
                     ForEach(times.indices, id: \.self) { i in
@@ -307,7 +325,7 @@ struct WatchEditor: View {
                         Label("加一个时间", systemImage: "plus")
                     }
                 } header: {
-                    Text(cadence == .monthly ? String(localized: "那天几点") : String(localized: "每天几点"))
+                    Text(cadence == .monthly || cadence == .weekly ? String(localized: "那天几点") : String(localized: "每天几点"))
                 } footer: {
                     Text(cadence == .monthly && (day == -1 || day > 28)
                          ? String(localized: "按主机那边的时区。小月没有这天时，就在月底那天做。")
@@ -353,6 +371,28 @@ struct WatchEditor: View {
 
     private var usesInterval: Bool { kind == .check || cadence == .interval }
 
+    /// The week's days in the locale's order, each a toggle; one stays on.
+    private var weekdayPicker: some View {
+        let cal = Calendar.current
+        let order = (0..<7).map { (cal.firstWeekday - 1 + $0) % 7 }
+        return HStack(spacing: 6) {
+            ForEach(order, id: \.self) { d in
+                let on = weekdays.contains(d)
+                Button {
+                    if on { if weekdays.count > 1 { weekdays.remove(d) } } else { weekdays.insert(d) }
+                } label: {
+                    Text(cal.veryShortStandaloneWeekdaySymbols[d])
+                        .font(.subheadline.weight(on ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(on ? Color.accentColor : Color.secondary.opacity(0.12), in: Circle())
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
     /// 1–28 and 最后一天; a 29–31 the assistant set stays selectable.
     private var dayChoices: [Int] {
         var days = Array(1...28)
@@ -361,7 +401,8 @@ struct WatchEditor: View {
     }
 
     private var canSave: Bool {
-        !instruction.trimmingCharacters(in: .whitespaces).isEmpty && (usesInterval || !times.isEmpty)
+        !instruction.trimmingCharacters(in: .whitespaces).isEmpty
+            && (usesInterval || cadence == .custom || (!times.isEmpty && (cadence != .weekly || !weekdays.isEmpty)))
     }
 
     private func prefill() {
@@ -373,32 +414,54 @@ struct WatchEditor: View {
         kind = w.kind == .unknown ? .schedule : w.kind
         instruction = w.instruction
         interval = min(max(w.intervalMinutes ?? 30, IntervalStep.range.lowerBound), IntervalStep.range.upperBound)
-        cadence = w.isIntervalSchedule ? .interval : (w.dayOfMonth.map { $0 != 0 } == true ? .monthly : .daily)
+        let weekly = (w.at ?? []).isEmpty ? w.cron.flatMap(WeeklySchedule.init(cron:)) : nil
+        if w.isIntervalSchedule {
+            cadence = .interval
+        } else if w.dayOfMonth.map({ $0 != 0 }) == true {
+            cadence = .monthly
+        } else if let weekly {
+            cadence = .weekly
+            weekdays = weekly.weekdays
+        } else if (w.at ?? []).isEmpty, w.cron != nil {
+            cadence = .custom
+            openedCustom = true
+        } else {
+            cadence = .daily
+        }
         day = w.dayOfMonth.flatMap { $0 == 0 ? nil : $0 } ?? 1
         enabled = w.enabled
-        times = (w.at ?? []).compactMap(Self.parse)
+        times = (weekly?.times ?? w.at ?? []).compactMap(Self.parse)
         if times.isEmpty { times = [Self.date(hour: 8, minute: 30)] }
+        original = draft()
     }
 
-    enum Cadence: Hashable { case daily, monthly, interval }
+    enum Cadence: Hashable { case daily, weekly, monthly, interval, custom }
 
-    private func save() {
-        saving = true
-        error = nil
-        let draft = WatchDraft(
+    private func draft() -> WatchDraft {
+        let timed = kind == .schedule && !usesInterval
+        return WatchDraft(
             title: title.trimmingCharacters(in: .whitespaces).isEmpty ? String(instruction.prefix(16)) : title,
             kind: kind,
             instruction: instruction,
             intervalMinutes: usesInterval ? interval : nil,
-            at: usesInterval ? nil : times.map(Self.format).sorted(),
-            dayOfMonth: kind == .schedule && cadence == .monthly ? day : nil,
+            at: timed && (cadence == .daily || cadence == .monthly) ? times.map(Self.format).sorted() : nil,
+            dayOfMonth: timed && cadence == .monthly ? day : nil,
+            cron: !timed ? nil
+                : cadence == .weekly ? WeeklySchedule(weekdays: weekdays, times: times.map(Self.format)).cron
+                : cadence == .custom ? existing?.cron : nil,
             enabled: enabled,
             skipIfActiveMinutes: existing?.skipIfActiveMinutes
         )
+    }
+
+    private func save() {
+        saving = true
+        error = nil
+        let draft = draft()
         Task {
             do {
                 if let existing {
-                    try await store.updateWatch(id: existing.id, patch: AppStore.watchPatch(from: draft))
+                    try await store.updateWatch(id: existing.id, patch: AppStore.watchPatch(from: draft, original: original))
                 } else {
                     try await store.addWatch(draft)
                 }

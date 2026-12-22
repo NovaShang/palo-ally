@@ -57,7 +57,7 @@ export function assistantToolSpecs(h: ToolHandlers): ToolSpec[] {
       ),
       spec(
         "register_watch",
-        "登记一个帮主人盯住或推进的「目标」（主人在 App 里看到的就是目标列表）。title 写成目标本身（如「邮箱清零」「十一月回国机票」）。kind=check：外壳定期用轻量探针按 instruction 去查，有新情况再叫你（探针只读：只能读文件、搜网页、用连接器，不能跑命令、不能写文件；要记的状态它自己存在 cursor 里）；kind=schedule：到点（at 或每 interval_minutes）让你执行 instruction，每月几号用 day_of_month（-1 是月底）。带 id 是改已有目标的时间或说明（进度保留）。",
+        "登记一个帮主人盯住或推进的「目标」（主人在 App 里看到的就是目标列表）。title 写成目标本身（如「邮箱清零」「十一月回国机票」）。kind=check：外壳定期用轻量探针按 instruction 去查，有新情况再叫你（探针只读：只能读文件、搜网页、用连接器，不能跑命令、不能写文件；要记的状态它自己存在 cursor 里）；kind=schedule：到点让你执行 instruction。时间三选一：每天几点用 at（每月某天再加 day_of_month，-1 是月底）；每周某几天或别的日历规律用 cron（如每周五 9:00 是 \"0 9 * * 5\"），只在那几天触发，不要每天触发再跳过；固定间隔用 interval_minutes。带 id 是改已有目标的时间或说明（进度保留）。",
         {
           id: z.string().optional().describe("改已有目标时给它的 id；新登记不填"),
           title: z.string().optional().describe("目标，几个字，主人一眼看懂（新登记必填）"),
@@ -66,6 +66,10 @@ export function assistantToolSpecs(h: ToolHandlers): ToolSpec[] {
           interval_minutes: z.number().optional(),
           at: z.array(z.string()).optional().describe('本地时间 "HH:MM" 列表，如 ["08:30"]'),
           day_of_month: z.number().int().optional().describe("配合 at：每月几号（1–31，-1 是月底；29–31 遇到小月就在月底）；改目标时 0 表示取消"),
+          cron: z
+            .string()
+            .optional()
+            .describe('kind=schedule 的 cron，按主人时区：5 段「分 时 日 月 星期」，星期 0 或 7 是周日，日期可写 L 表示月底，支持 * , - /；如 "0 9 * * 5" 每周五 9:00，"30 8 * * 1-5" 工作日 8:30，"0 20 * * 0" 每周日 20:00。几条用 ; 隔开。不和 at / day_of_month 一起给；改目标时给空字符串表示去掉'),
         },
         async (a) => h.register_watch(a),
       ),

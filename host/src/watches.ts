@@ -1,4 +1,5 @@
 import type { Bus } from "./bus.ts";
+import { atToCron, cronToAt, describeCron, normalizeCron } from "./cron.ts";
 import { t } from "./i18n/index.ts";
 import type { GoalState, Watch } from "./types.ts";
 import { newId, parseHHMM, readJson, writeJson } from "./util.ts";
@@ -10,6 +11,7 @@ export type WatchInput = {
   intervalMinutes?: number;
   at?: string[];
   dayOfMonth?: number;
+  cron?: string;
   enabled?: boolean;
   skipIfActiveMinutes?: number;
 };
@@ -28,7 +30,18 @@ export class WatchStore {
 
   constructor(private path: string, private bus: Bus) {
     // Older lists have no goal fields: fill in the state from `enabled`.
-    this.watches = readJson<Watch[]>(path, []).map((w) => ({ ...w, state: w.state ?? (w.enabled ? "tracking" : "paused") }));
+    let migrated = false;
+    this.watches = readJson<Watch[]>(path, []).map((w) => {
+      const next = { ...w, state: w.state ?? (w.enabled ? "tracking" : "paused") };
+      // Older schedules have only `at` times (and a day of the month): the same as cron.
+      const cron = legacyCron(next);
+      if (cron) {
+        next.cron = cron;
+        migrated = true;
+      }
+      return next;
+    });
+    if (migrated) this.save();
   }
 
   list(): Watch[] {
@@ -40,23 +53,27 @@ export class WatchStore {
   }
 
   add(input: WatchInput, createdBy: "agent" | "user"): Watch {
-    const w = validate({
-      id: newId("w_"),
-      title: input.title,
-      instruction: input.instruction,
-      kind: input.kind ?? (input.at?.length ? "schedule" : "check"),
-      intervalMinutes: input.intervalMinutes,
-      at: input.at,
-      dayOfMonth: input.dayOfMonth,
-      enabled: input.enabled ?? true,
-      createdBy,
-      createdAt: Date.now(),
-      skipIfActiveMinutes: input.skipIfActiveMinutes,
-      state: input.enabled === false ? "paused" : "tracking",
-    });
+    const w = validate(
+      {
+        id: newId("w_"),
+        title: input.title,
+        instruction: input.instruction,
+        kind: input.kind ?? (input.at?.length || input.cron ? "schedule" : "check"),
+        intervalMinutes: input.intervalMinutes,
+        at: input.at,
+        dayOfMonth: input.dayOfMonth,
+        cron: input.cron,
+        enabled: input.enabled ?? true,
+        createdBy,
+        createdAt: Date.now(),
+        skipIfActiveMinutes: input.skipIfActiveMinutes,
+        state: input.enabled === false ? "paused" : "tracking",
+      },
+      input,
+    );
     this.watches.push(w);
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -65,10 +82,10 @@ export class WatchStore {
     if (!w) throw new Error(t("watch.noGoal", { id }));
     const { id: _i, createdBy: _c, ...rest } = patch;
     // validate a copy first: a rejected patch must not half-apply
-    const next = validate(syncState(w, { ...w, ...rest } as Watch, rest));
+    const next = validate(syncState(w, { ...w, ...rest } as Watch, rest), rest);
     Object.assign(w, next);
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -96,7 +113,7 @@ export class WatchStore {
       w.enabled = upd.state === "tracking" || upd.state === "waiting";
     }
     this.save();
-    this.bus.emit("watch.updated", { watch: w });
+    this.bus.emit("watch.updated", { watch: forClient(w) });
     return w;
   }
 
@@ -122,16 +139,33 @@ export class WatchStore {
   }
 }
 
-/** Whether a zoned date is a monthly watch's day (any day without `dayOfMonth`). */
-export function onScheduledDay(w: Pick<Watch, "dayOfMonth">, p: { year: number; month: number; day: number }): boolean {
-  if (!w.dayOfMonth) return true;
-  const last = new Date(Date.UTC(p.year, p.month, 0)).getUTCDate();
-  return p.day === (w.dayOfMonth === -1 ? last : Math.min(w.dayOfMonth, last));
+/**
+ * A schedule watch's cron: its own, or (a list saved before cron) the one its
+ * `at` times and day of the month stand for. Undefined for interval schedules.
+ */
+export function watchCron(w: Pick<Watch, "kind" | "cron" | "at" | "dayOfMonth">): string | undefined {
+  if (w.kind !== "schedule") return undefined;
+  return w.cron || legacyCron(w);
 }
 
-/** How a watch's timing reads to people: 「每月最后一天 20:00」「每天 08:30」「每 30 分钟检查」. */
-export function scheduleText(w: Pick<Watch, "kind" | "at" | "dayOfMonth" | "intervalMinutes">): string {
+function legacyCron(w: Pick<Watch, "kind" | "cron" | "at" | "dayOfMonth">): string | undefined {
+  if (w.kind !== "schedule" || w.cron || !w.at?.length) return undefined;
+  try {
+    return atToCron(w.at, w.dayOfMonth);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A watch as the app gets it: with `when`, its timing in the host's words (the app can't read every cron). */
+export function forClient(w: Watch): Watch & { when: string } {
+  return { ...w, when: scheduleText(w) };
+}
+
+/** How a watch's timing reads to people: 「每月最后一天 20:00」「每周五 09:00」「每 30 分钟检查」. */
+export function scheduleText(w: Pick<Watch, "kind" | "at" | "dayOfMonth" | "intervalMinutes"> & { cron?: string }): string {
   if (w.kind === "check") return t("watch.sched.check", { n: w.intervalMinutes ?? "" });
+  if (w.cron && !w.at?.length) return describeCron(w.cron);
   if (!w.at?.length) return t("watch.sched.every", { n: w.intervalMinutes ?? "" });
   const day = !w.dayOfMonth ? t("watch.sched.daily") : w.dayOfMonth === -1 ? t("watch.sched.lastDay") : t("watch.sched.monthDay", { d: w.dayOfMonth });
   return t("watch.sched.withTimes", { day, times: w.at.join(t("watch.timeSep")) });
@@ -156,9 +190,13 @@ function syncState(before: Watch, next: Watch, patch: Partial<Watch>): Watch {
   return next;
 }
 
-function validate(w: Watch): Watch {
+// Which schedule fields a new watch or a change gave.
+type Given = Partial<Pick<Watch, "cron" | "at" | "dayOfMonth" | "intervalMinutes">>;
+
+function validate(w: Watch, given: Given): Watch {
   if (!w.title?.trim()) throw new Error(t("watch.needTitle"));
   if (!w.instruction?.trim()) throw new Error(t("watch.needInstruction"));
+  resolveSchedule(w, given);
   if (w.at) {
     if (!Array.isArray(w.at) || w.at.some((t) => parseHHMM(t) === null)) throw new Error(t("watch.badAt"));
     if (!w.at.length) w.at = undefined;
@@ -172,10 +210,57 @@ function validate(w: Watch): Watch {
   }
   if (w.kind === "check") {
     w.intervalMinutes = Math.max(5, Math.round(w.intervalMinutes ?? 60));
-  } else if (!w.at && !w.intervalMinutes) {
+  } else if (!w.cron && !w.intervalMinutes) {
     throw new Error(t("watch.needTiming"));
   } else if (w.intervalMinutes !== undefined && w.intervalMinutes !== null) {
     w.intervalMinutes = Math.max(5, Math.round(Number(w.intervalMinutes) || 5));
   }
   return w;
+}
+
+/**
+ * A schedule is kept as cron (`cron`). `at` times and a day of the month are
+ * another way to give one: they become its cron, and a cron that is one of
+ * them (daily, or one day a month) shows as them too, for apps that read
+ * only those. An interval schedule has no cron. Whatever a change names wins:
+ * a cron, else `at` / a day of the month, else an interval; a change naming
+ * none keeps the schedule.
+ */
+function resolveSchedule(w: Watch, given: Given): void {
+  // Given means present, or null (the app clears a field with null).
+  const hasCron = given.cron !== undefined;
+  const hasAt = given.at !== undefined || given.dayOfMonth !== undefined;
+  const cron = typeof w.cron === "string" ? w.cron.trim() : "";
+  if (w.kind !== "schedule") {
+    if (hasCron && cron) throw new Error(t("watch.cronNeedsSchedule"));
+    w.cron = undefined;
+    return;
+  }
+  if (hasCron && cron) {
+    if (given.at?.length || given.dayOfMonth) throw new Error(t("watch.cronAndAt"));
+    w.cron = normalizeCron(cron);
+    const at = cronToAt(w.cron);
+    w.at = at?.at;
+    w.dayOfMonth = at?.dayOfMonth;
+    w.intervalMinutes = undefined;
+  } else if (hasAt) {
+    // (with an empty cron too: the app sends cron null beside daily times)
+    if (w.at !== undefined && w.at !== null && !Array.isArray(w.at)) throw new Error(t("watch.badAt"));
+    if (w.at?.some((s) => parseHHMM(s) === null)) throw new Error(t("watch.badAt"));
+    w.cron = w.at?.length ? atToCron(w.at, validDay(w.dayOfMonth)) : undefined;
+  } else if (hasCron) {
+    // An empty cron clears the timed schedule (an interval may remain).
+    w.cron = w.at = w.dayOfMonth = undefined;
+  } else if (given.intervalMinutes) {
+    w.cron = w.at = w.dayOfMonth = undefined;
+  } else if (!cron) {
+    w.cron = legacyCron(w);
+  }
+  if (w.cron) w.intervalMinutes = undefined;
+}
+
+function validDay(d: number | undefined | null): number | undefined {
+  if (d === null || d === undefined || d === 0) return undefined;
+  if (!Number.isInteger(d) || !(d === -1 || (d >= 1 && d <= 31))) throw new Error(t("watch.badDay"));
+  return d;
 }

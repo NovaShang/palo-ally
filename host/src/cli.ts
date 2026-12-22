@@ -319,17 +319,19 @@ async function main(): Promise<void> {
         return console.log(t("cli.ok"));
       }
       if (sub === "add") {
-        // paloally watch add "标题" "说明" [--every 60] [--at 08:30,22:30]
+        // paloally watch add "标题" "说明" [--every 60] [--at 08:30,22:30] [--cron "0 9 * * 5"]
         const title = args[1];
         const instruction = args[2];
         const every = args.indexOf("--every");
         const at = args.indexOf("--at");
+        const cron = args.indexOf("--cron");
         const r = await call("watch.add", {
           title,
           instruction,
-          kind: at >= 0 ? "schedule" : "check",
+          kind: at >= 0 || cron >= 0 ? "schedule" : "check",
           intervalMinutes: every >= 0 ? Number(args[every + 1]) : undefined,
           at: at >= 0 ? args[at + 1]!.split(",") : undefined,
+          cron: cron >= 0 ? args[cron + 1] : undefined,
         });
         return console.log(t("cli.watchAdded", { id: r.watch.id }));
       }

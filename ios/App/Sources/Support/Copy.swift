@@ -105,6 +105,7 @@ enum Copy {
             let times = ListFormatter.localizedString(byJoining: w.at ?? [])
             if !times.isEmpty { return "\(monthDay(w.dayOfMonth) ?? String(localized: "每天")) \(times)" }
             if let m = w.intervalMinutes, m > 0 { return everyDoing(m, check: false) }
+            if let when = w.when, !when.isEmpty { return when }
             return String(localized: "到点做")
         case .check:
             guard let m = w.intervalMinutes, m > 0 else { return String(localized: "隔一阵看看") }
