@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { StartWatch, claudeExeLine, claudeExecutable } from "./harness/claude/executable.ts";
 import { LocalClient } from "./channels/local.ts";
 import { loadHostIdentity } from "./channels/relay.ts";
 import { type Config, type Paths, VERSION, loadConfig, saveConfig } from "./config.ts";
@@ -18,15 +19,34 @@ export async function checkHarness(cfg: Config, cwd: string): Promise<Check> {
   try {
     let text = "";
     let err = "";
-    for await (const m of query({
+    const exe = claudeExecutable.pick();
+    const start = new StartWatch(exe);
+    const q = query({
       prompt: "只回复两个字母：ok",
-      options: { cwd, model: cfg.probeModel, maxTurns: 1, tools: [], settingSources: [], persistSession: false, env: { ...process.env, ...cfg.env } },
-    })) {
-      const msg = m as any;
-      if (msg.type === "result") {
-        if (msg.subtype === "success") text = msg.result ?? "";
-        else err = msg.errors?.join("; ") ?? msg.subtype;
+      options: {
+        cwd,
+        model: cfg.probeModel,
+        maxTurns: 1,
+        tools: [],
+        settingSources: [],
+        persistSession: false,
+        env: { ...process.env, ...cfg.env },
+        ...claudeExecutable.options(exe),
+      },
+    });
+    start.watchInit(q.initializationResult());
+    try {
+      for await (const m of q) {
+        start.message();
+        const msg = m as any;
+        if (msg.type === "result") {
+          if (msg.subtype === "success") text = msg.result ?? "";
+          else err = msg.errors?.join("; ") ?? msg.subtype;
+        }
       }
+    } catch (e) {
+      start.ended(e instanceof Error ? e.message : String(e));
+      throw e;
     }
     if (err) return { name: t("setup.model"), ok: false, detail: err, fix: authFix() };
     return { name: t("setup.model"), ok: /ok/i.test(text), detail: t("setup.modelReply", { model: cfg.probeModel, text: text.slice(0, 20) }) };
@@ -42,7 +62,12 @@ function authFix(): string {
 export async function runDoctor(paths: Paths, opts: { live?: boolean } = { live: true }): Promise<boolean> {
   const checks: Check[] = [];
   const cfg = loadConfig(paths);
-  checks.push({ name: t("setup.runtime"), ok: typeof Bun !== "undefined", detail: `bun ${Bun.version} · paloally ${VERSION}` });
+  claudeExecutable.configure({ stateFile: paths.claudeExe, log: () => {} });
+  checks.push({
+    name: t("setup.runtime"),
+    ok: typeof Bun !== "undefined",
+    detail: `bun ${Bun.version} · paloally ${VERSION} · ${claudeExeLine(claudeExecutable.pick())}`,
+  });
   checks.push({ name: t("setup.home"), ok: existsSync(paths.claudeMd), detail: paths.home, fix: "paloally setup" });
   // Signing in from the phone drives `claude auth login` through expect: part of macOS, a package on Linux.
   if (process.platform === "linux") {
@@ -105,6 +130,7 @@ export async function runSetup(paths: Paths, args: string[]): Promise<void> {
   const created = scaffoldHome(paths);
   for (const f of created) console.log(t("setup.created", { file: f }));
   const cfg = loadConfig(paths);
+  claudeExecutable.configure({ stateFile: paths.claudeExe, log: () => {} });
   const rl = yes ? null : createInterface({ input: process.stdin, output: process.stdout });
   const ask = async (q: string, def: string) => {
     if (!rl) return def;
