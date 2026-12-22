@@ -47,7 +47,7 @@ export const enHub: Record<keyof typeof zhHub, string> = {
   "limit.resumeLabel": "Limit back",
   "limit.resumeTurn": "The plan's limit was used up for {mins} min and is back now. These didn't get done meanwhile:\n{list}\nPlease finish them; skip any that no longer need doing. {done}\nWhen done, tell the owner in a sentence or two what came back.",
   "credit.windDown": "{name} is at {used}%, and the owner hasn't allowed credit: going on would cost money. Please wrap up now: finish the step you're on and stop; don't start a new step or hand out new work. Let tests, builds and other commands already running finish, read their result, then stop; leave dev servers and other long-running processes up. Note in a sentence or two where you are and what's next, then end this turn. I'll tell you to go on when the limit is back.",
-  "credit.palResume": "The limit is back. Your last turn stopped midway so as not to spend credit; please go on from where you noted.",
+  "credit.palResume": "The limit is back. Your last turn stopped midway so as not to spend credit; please go on from where you noted. If the owner told you otherwise meanwhile, the owner's words come first.",
   "credit.resumeLabel": "Limit back",
   "credit.resumeTurn": "Work stopped for {mins} min near a limit so as not to spend credit, and the limit is back now. These didn't get done meanwhile:\n{list}\nPlease finish them; skip any that no longer need doing. {done}\nWhen done, tell the owner in a sentence or two what came back.",
   "auth.logoutFailed": "Couldn't sign out. What was stopped has carried on.",

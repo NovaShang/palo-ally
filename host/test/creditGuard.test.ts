@@ -123,7 +123,106 @@ describe("the guard", () => {
 });
 
 describe("what waits", () => {
-  test("an agent told to wind down still waits when its turn ends well; the owner's hand clears it", async () => {
+  // A watch over a file, the clock and each agent's state as the test sets them.
+  function watch(path: string, at: { now: number }, state: Record<string, "idle" | "busy" | "waiting" | "gone">, resumed: string[]) {
+    return new LimitWatch({
+      path,
+      now: () => at.now,
+      random: () => 0,
+      still: async () => (at.now >= NOW + 2 * HOUR ? null : NOW + 2 * HOUR),
+      blocked: () => false,
+      canGoOn: (id) => (state[id] ?? "idle") === "idle",
+      waiting: (id) => state[id] === "waiting",
+      resume: (m, _since, guard) => void resumed.push(...Object.keys(m.pals).map((id) => `${id}${guard ? " (credit)" : ""}`)),
+      changed: () => {},
+      audit: () => {},
+      log: () => {},
+    });
+  }
+  const hit = { kind: "session", resetsAt: NOW + 2 * HOUR };
+
+  test("told to wind down, then spoken to by the owner (words, or an answer to its question): still told to go on at the reset, once", async () => {
+    const paths = tmpPaths();
+    const at = { now: NOW };
+    const state: Record<string, "idle" | "busy" | "waiting" | "gone"> = {};
+    const resumed: string[] = [];
+    const w = watch(`${paths.state}/limit.json`, at, state, resumed);
+    w.hit({ kind: "pal", id: "a", name: "网站" }, hit, true);
+    w.hit({ kind: "pal", id: "b", name: "笔记" }, hit, true);
+    w.spoke("a");
+    w.settled({ pal: "a" });
+    w.spoke("b");
+    expect(w.guarded).toEqual(["a", "b"]);
+    at.now = NOW + 2 * HOUR + 60_000;
+    await w.tick();
+    await w.tick();
+    expect(resumed.sort()).toEqual(["a (credit)", "b (credit)"]);
+    await w.tick();
+    expect(resumed.length).toBe(2);
+    cleanup(paths);
+  });
+
+  test("spoken to, and at work at the reset: not told again; stopped, archived or opened in a terminal: not told", async () => {
+    const paths = tmpPaths();
+    const at = { now: NOW };
+    const state: Record<string, "idle" | "busy" | "waiting" | "gone"> = { a: "busy" };
+    const resumed: string[] = [];
+    const w = watch(`${paths.state}/limit.json`, at, state, resumed);
+    w.hit({ kind: "pal", id: "a", name: "网站" }, hit, true);
+    w.hit({ kind: "pal", id: "b", name: "笔记" }, hit, true);
+    w.spoke("a");
+    w.forget("b"); // the owner's hand: 停止, an archive, a terminal, going back
+    at.now = NOW + 2 * HOUR + 60_000;
+    await w.tick();
+    expect(resumed).toEqual([]);
+    expect(w.guarded).toEqual([]);
+    cleanup(paths);
+  });
+
+  test("waiting for the owner's approval at the reset: told to go on a minute later, once it isn't", async () => {
+    const paths = tmpPaths();
+    const at = { now: NOW };
+    const state: Record<string, "idle" | "busy" | "waiting" | "gone"> = { a: "waiting" };
+    const resumed: string[] = [];
+    const w = watch(`${paths.state}/limit.json`, at, state, resumed);
+    w.hit({ kind: "pal", id: "a", name: "网站" }, hit, true);
+    at.now = NOW + 2 * HOUR + 60_000;
+    await w.tick();
+    expect(resumed).toEqual([]);
+    expect(w.guarded).toEqual(["a"]);
+    state.a = "idle";
+    at.now += 61_000;
+    await w.tick();
+    expect(resumed).toEqual(["a (credit)"]);
+    cleanup(paths);
+  });
+
+  test("the host restarts while they wait: one spoken to is still told to go on", async () => {
+    const paths = tmpPaths();
+    const at = { now: NOW };
+    const resumed: string[] = [];
+    const path = `${paths.state}/limit.json`;
+    const before = watch(path, at, {}, resumed);
+    before.hit({ kind: "pal", id: "a", name: "网站" }, hit, true);
+    before.spoke("a");
+    const after = watch(path, at, {}, resumed);
+    expect(after.guarded).toEqual(["a"]);
+    at.now = NOW + 2 * HOUR + 60_000;
+    await after.tick();
+    expect(resumed).toEqual(["a (credit)"]);
+    cleanup(paths);
+  });
+
+  test("an agent stopped on a used-up limit (not told to wind down): the owner's words go first, not resumed", () => {
+    const paths = tmpPaths();
+    const w = watch(`${paths.state}/limit.json`, { now: NOW }, {}, []);
+    w.hit({ kind: "pal", id: "a", name: "网站" }, hit);
+    w.spoke("a");
+    expect(w.status()).toBeUndefined();
+    cleanup(paths);
+  });
+
+  test("an agent told to wind down still waits when its turn ends well; the owner's hand (停止 and the like) clears it", async () => {
     const paths = tmpPaths();
     const resumed: [string[], boolean][] = [];
     let still: number | null = NOW + 2 * HOUR;

@@ -201,7 +201,8 @@ export interface PalsDeps {
   /** A Pal's turn went through (true) or failed for want of Claude Code's login (false). */
   onAuth?: (pal: { id: string; name: string }, ok: boolean) => void;
   /** A limit of the plan (limitWatch.ts): as PalSession tells it; and `owner`: the owner did something about this one (nothing remembered of it is resumed). */
-  limits?: { heard: (e: LimitEvent) => void; failed: (pal: { id: string; name: string }, l: LimitHit) => boolean; settled: (id: string) => void; owner: (id: string) => void };
+  /** owner: the owner took it over (stopped it, archived it, opened it in a terminal, went back in it); spoke: the owner's words to it. */
+  limits?: { heard: (e: LimitEvent) => void; failed: (pal: { id: string; name: string }, l: LimitHit) => boolean; settled: (id: string) => void; owner: (id: string) => void; spoke?: (id: string) => void };
   paths: Paths;
   claudeDir: string;
   bus: Bus;
@@ -1844,7 +1845,8 @@ export class Pals {
     if (!words.trim() && !attachments.length) throw new Error(t("pals.emptyMessage"));
     const have = cid ? this.queueOf(sid)?.messages.find((m) => m.clientMsgId === cid) : undefined;
     if (have) return { id: have.id, seq: 0, queued: true };
-    this.d.limits?.owner(pal.id);
+    if (this.d.limits?.spoke) this.d.limits.spoke(pal.id);
+    else this.d.limits?.owner(pal.id);
     if (this.outside(pal)) return this.enqueue(sid, words, cid, attachments);
     // Back a moment ago: what waited goes first.
     if (this.queueOf(sid)) await this.flushQueue(sid, pal);

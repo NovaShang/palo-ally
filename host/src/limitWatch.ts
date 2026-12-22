@@ -41,6 +41,8 @@ export interface LimitDeps {
   blocked: () => boolean;
   /** The agent can be told to go on: it's here, not open elsewhere, not at work. */
   canGoOn: (pal: string) => boolean;
+  /** The agent waits for the owner (an approval, a question): told to go on later, once it doesn't. */
+  waiting?: (pal: string) => boolean;
   resume: (m: Missed, since: number, guard: boolean) => Promise<void> | void;
   changed: () => void;
   audit: (type: string, data?: Record<string, unknown>) => void;
@@ -127,6 +129,11 @@ export class LimitWatch {
     this.save();
   }
 
+  /** The owner spoke to an agent: what failed on a limit isn't resumed (the owner's words go first); one told to wind down still is, at the reset (it was told it would be). */
+  spoke(pal: string): void {
+    if (!this.s.agents?.[pal]?.guard) this.forget(pal);
+  }
+
   /** The owner stopped it, spoke to it, opened it elsewhere, went back in it (null: the assistant). */
   forget(pal: string | null): void {
     if (pal === null) {
@@ -209,6 +216,11 @@ export class LimitWatch {
       h.resetsAt = still;
       h.due = this.due(h);
       this.d.log(`still limited; ${pal ?? "the assistant"} waits for ${new Date(h.due).toISOString()}`);
+      return this.save();
+    }
+    // Told to wind down and now waiting for the owner's answer: told to go on once it has it.
+    if (pal !== null && h.guard && this.d.waiting?.(pal)) {
+      h.due = this.now() + MINUTE;
       return this.save();
     }
     this.forget(pal);
