@@ -16,9 +16,9 @@ enum TextSize: Int, CaseIterable, Identifiable {
 
     var label: LocalizedStringKey {
         switch self {
-        case .standard: "标准"
-        case .large: "大"
-        case .larger: "特大"
+        case .standard: "标准" // i18n-ok: a LocalizedStringKey, in the catalog
+        case .large: "大" // i18n-ok: a LocalizedStringKey, in the catalog
+        case .larger: "特大" // i18n-ok: a LocalizedStringKey, in the catalog
         }
     }
 
