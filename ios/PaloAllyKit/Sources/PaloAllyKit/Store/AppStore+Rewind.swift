@@ -17,7 +17,7 @@ extension AppStore {
         case .palo: return m.pal == nil && !(m.uuid ?? "").isEmpty
         // A Pal: not the assistant's words to it, nor another session's.
         // (One of the computer's sessions not taken over yet: never.)
-        case .pal(let id): return pal(id: id) != nil && (m.from ?? "").isEmpty && m.channel != .system
+        case .pal(let id): return singlePalName(id: id) != nil && (m.from ?? "").isEmpty && m.channel != .system
         }
     }
 

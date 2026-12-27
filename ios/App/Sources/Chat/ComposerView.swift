@@ -496,53 +496,55 @@ struct ComposerView: View {
             // Return is a newline; sending is the send button. On a hardware
             // keyboard / Mac, Return sends (see hardwareReturn) and
             // Shift/Option/⌘+Return is a newline.
-            TextField("", text: draftBinding, prompt: Text(focused ? prompt : ""), axis: .vertical)
-                // The Mac page has the room: a long dictation stays readable (tiles keep 6).
-                .lineLimit(1...(model.layout != .phone && !compact ? 12 : 6))
-                .focused($focused)
-                .accessibilityIdentifier("composerField")
-                // Return sends before the field types its newline: no
-                // newline flashing in, the message going, the field
-                // clearing, one after the other. Shift/Option/⌘ still type
-                // a newline; an input method composing keeps Return.
-                .onKeyPress(.return, phases: .down) { press in
-                    guard focused, !dictating, HardwareKeyboard.isAttached, !HardwareKeyboard.isComposing,
-                          press.modifiers.isDisjoint(with: [.shift, .option, .command]) else {
-                        debugLog("[keys] Return not sending: focused \(focused), dictating \(dictating), keyboard \(HardwareKeyboard.isAttached), composing \(HardwareKeyboard.isComposing), modifiers \(press.modifiers.rawValue)")
-                        return .ignored
+            MeasuredOnce {
+                TextField("", text: draftBinding, prompt: Text(focused ? prompt : ""), axis: .vertical)
+                    // The Mac page has the room: a long dictation stays readable (tiles keep 6).
+                    .lineLimit(1...(model.layout != .phone && !compact ? 12 : 6))
+                    .focused($focused)
+                    .accessibilityIdentifier("composerField")
+                    // Return sends before the field types its newline: no
+                    // newline flashing in, the message going, the field
+                    // clearing, one after the other. Shift/Option/⌘ still type
+                    // a newline; an input method composing keeps Return.
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard focused, !dictating, HardwareKeyboard.isAttached, !HardwareKeyboard.isComposing,
+                              press.modifiers.isDisjoint(with: [.shift, .option, .command]) else {
+                            debugLog("[keys] Return not sending: focused \(focused), dictating \(dictating), keyboard \(HardwareKeyboard.isAttached), composing \(HardwareKeyboard.isComposing), modifiers \(press.modifiers.rawValue)")
+                            return .ignored
+                        }
+                        sendFromReturn(text: draft)
+                        return .handled
                     }
-                    sendFromReturn(text: draft)
-                    return .handled
-                }
-                // While idle the press layer owns every touch: the text
-                // field's own long-press / selection recognizers must not see it.
-                .allowsHitTesting(!idle)
-                // While editing: a press that stays put talks, beside the
-                // text view's own gestures (a click, a drag, typing: theirs).
-                // Always attached, so the field keeps its identity (and focus).
-                .composerPress(ComposerPressGesture(
-                    holdThreshold: Self.editHoldSeconds,
-                    space: .named(Self.capsuleSpace),
-                    pointerSlop: Self.editPointerSlop,
-                    shouldCommit: { beginHoldWhileEditing(touchTime: editTouchTime) },
-                    cancelsOthersOnCommit: true,
-                    onTouchDown: editPressDown,
-                    onTap: {},
-                    onAbandon: {},
-                    onHold: { state, point in
-                        // Only a hold this field started (another tile's voice is not ours).
-                        guard pressing || voiceStarted else { return }
-                        pressHeld(state, at: point)
-                    }), onTextView: true)
-                // Where words spoken into 编辑 land.
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                    guard $0.isFiniteRect else { return }
-                    places.fieldFrame = $0
-                    if placesVoice { voice.placeField($0) }
-                }
-                .padding(.vertical, compact ? 6 : macPage ? 9 : 11)
-                // Blank while those words fly in; it fades in as they land.
-                .opacity(dictating || (mine && voice.veilsField) ? 0 : 1)
+                    // While idle the press layer owns every touch: the text
+                    // field's own long-press / selection recognizers must not see it.
+                    .allowsHitTesting(!idle)
+                    // While editing: a press that stays put talks, beside the
+                    // text view's own gestures (a click, a drag, typing: theirs).
+                    // Always attached, so the field keeps its identity (and focus).
+                    .composerPress(ComposerPressGesture(
+                        holdThreshold: Self.editHoldSeconds,
+                        space: .named(Self.capsuleSpace),
+                        pointerSlop: Self.editPointerSlop,
+                        shouldCommit: { beginHoldWhileEditing(touchTime: editTouchTime) },
+                        cancelsOthersOnCommit: true,
+                        onTouchDown: editPressDown,
+                        onTap: {},
+                        onAbandon: {},
+                        onHold: { state, point in
+                            // Only a hold this field started (another tile's voice is not ours).
+                            guard pressing || voiceStarted else { return }
+                            pressHeld(state, at: point)
+                        }), onTextView: true)
+                    // Where words spoken into 编辑 land.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        guard $0.isFiniteRect else { return }
+                        places.fieldFrame = $0
+                        if placesVoice { voice.placeField($0) }
+                    }
+                    .padding(.vertical, compact ? 6 : macPage ? 9 : 11)
+                    // Blank while those words fly in; it fades in as they land.
+                    .opacity(dictating || (mine && voice.veilsField) ? 0 : 1)
+            }
             if dictating {
                 // Mic dictation: the live words, in the field where they'll land.
                 HStack(spacing: 8) {
@@ -1363,4 +1365,51 @@ private final class ComposerPlaces {
     var capsuleSize: CGSize = .zero
     var capsuleFrame: CGRect = .zero
     var fieldFrame: CGRect = .zero
+}
+
+/// Holds the composer's text field, asking it for its height only at the
+/// widths it is really given. The stacks around it try it at no width, none
+/// asked and endless width to see how it gives, a dozen times for each
+/// character typed, and each time the field laid its whole text out again
+/// (half of what a keystroke cost, 12-26). The field takes whatever width
+/// there is, so those are answered without it.
+private struct MeasuredOnce: Layout {
+    struct Cache {
+        /// By width.
+        var sizes: [CGFloat: CGSize] = [:]
+        /// Kept across the text changing: only for the widths not measured.
+        var lastHeight: CGFloat = 0
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache.sizes = [:] }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard let field = subviews.first else { return .zero }
+        guard let width = proposal.width, width.isFinite, width > 1 else {
+            if cache.lastHeight == 0 { cache.lastHeight = field.sizeThatFits(proposal).height }
+            return CGSize(width: proposal.width ?? 10, height: cache.lastHeight)
+        }
+        // Its own height at this width, once; the many heights a stack
+        // offers on the way are all answered by it when it fits in them.
+        let own: CGSize
+        if let known = cache.sizes[width] { own = known } else {
+            #if DEBUG || PERF_HARNESS
+            if Thread.isMainThread { MainActor.assumeIsolated { PerfProbe.count("field measure") } }
+            #endif
+            own = field.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            cache.sizes[width] = own
+            cache.lastHeight = own.height
+        }
+        guard let height = proposal.height, height < own.height else { return own }
+        return field.sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+
+    // None of the field's own: asking for one laid it out again.
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGFloat? { nil }
 }

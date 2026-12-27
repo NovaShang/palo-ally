@@ -61,7 +61,7 @@ private struct AgentConversation: View {
     /// The Pal as last seen: it leaves the list once archived or gone.
     @State private var last: Pal?
 
-    private var pal: Pal? { external ? nil : store.singlePal(id: id) ?? last }
+    private var pal: Pal? { external ? nil : store.stillPal(id: id) ?? last }
     /// One of the computer's sessions: what the lists say of it.
     private var session: (name: String, cwd: String, live: CCSession?)? { external ? store.viewedSession(id) : nil }
     /// No longer on the list (archived here or elsewhere, or gone at the computer).
@@ -83,7 +83,7 @@ private struct AgentConversation: View {
             .navigationSubtitle(external ? subtitle : "")
             // A tile shows nothing of it but its conversation: it doesn't
             // follow the session's every tick (its status line, context).
-            .onChange(of: inTile || external ? nil : store.singlePal(id: id), initial: true) { _, p in if let p { last = p } }
+            .onChange(of: inTile || external ? nil : store.stillPal(id: id), initial: true) { _, p in if let p { last = p } }
             .onChange(of: inTile ? store.singlePalName(id: id) : nil, initial: true) {
                 // Read after the update: read in it, the whole Pal was followed again.
                 guard inTile else { return }

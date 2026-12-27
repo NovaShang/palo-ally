@@ -5,6 +5,7 @@ import Foundation
 /// `PERF_HARNESS`):
 ///   -demoTiles <n>     官网改版 tiles n sessions (pal-site, pal-blog, pal-notes,
 ///                      pal-photos, then `-demoPals` ones)
+///   -demoAnswerRepeat <n>   …its answers that many times as long
 ///   -demoHistory <n>   each tiled session's conversation starts with n more
 ///                      messages (Markdown: lists, code, links)
 ///   -demoTick <s>      every s seconds a tiled session's status line, context
@@ -31,12 +32,13 @@ enum PerfSeed {
         }
         let extra = d.integer(forKey: "demoHistory")
         guard extra > 0 else { return }
+        let long = max(1, d.integer(forKey: "demoAnswerRepeat"))
         for id in workspace.memberIds {
             let old = logs[id] ?? []
             let base = old.first?.ts ?? now
             let added: [ChatMessage] = (0..<extra).map { k in
                 var m = ChatMessage(seq: Int64(k + 1), id: "\(id)-x\(k + 1)", role: k % 3 == 0 ? .user : .assistant,
-                                    kind: .text, text: text(k), channel: .app,
+                                    kind: .text, text: k % 3 == 0 ? text(k) : Array(repeating: text(k), count: long).joined(separator: "\n\n"), channel: .app,
                                     ts: base - Int64(extra - k) * 60_000)
                 m.pal = id
                 return m

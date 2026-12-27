@@ -11,7 +11,7 @@ enum AgentTerminal {
         MachineIdentity.matches(machineID: store.hostMachineID, hostName: store.hostName)
     }
 
-    #if DEBUG
+    #if DEBUG || PERF_HARNESS
     /// The demo action `terminal:<pal id>`.
     static let demoAsk = Notification.Name("palo.demo.terminal")
     #endif

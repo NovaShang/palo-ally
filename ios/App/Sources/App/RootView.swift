@@ -28,6 +28,8 @@ struct RootView: View {
         .animation(.snappy, value: model.activeHostID)
         #if DEBUG
         .modifier(DemoCapture(demo: model.mode == .demo))
+        #endif
+        #if DEBUG || PERF_HARNESS
         .modifier(LayoutStressTest(model: model))
         #endif
     }
@@ -178,7 +180,7 @@ private struct DemoCapture: ViewModifier {
 }
 #endif
 
-#if DEBUG
+#if DEBUG || PERF_HARNESS
 /// DEBUG automation for checks without a usable screen:
 /// `-resizeTest YES` walks the Mac window through a series of widths and
 /// toggles the sidebar and inspector, logging each step (the stall watchdog
@@ -583,6 +585,51 @@ private struct LayoutStressTest: ViewModifier {
                             return w.selection ?? .palo
                         }()
                         w.draftBox(page).text += String(a.dropFirst(5))
+                    // `typing:40`: that many characters into the open page's draft, one each 80 ms, as fast typing does.
+                    case _ where a.hasPrefix("typing:"):
+                        let box = w.draftBox(w.selection ?? .palo)
+                        for i in 0..<(Int(a.dropFirst(7)) ?? 0) {
+                            box.text += i % 12 == 11 ? "\u{FF0C}" : "\u{5B57}"
+                            try? await Task.sleep(for: .milliseconds(80))
+                        }
+                        box.text = ""
+                    // `compose`: into the composer's own text view, as keys and an input method do (not through the
+                    // draft): its height against its text's, in the log.
+                    case "compose":
+                        @MainActor func find(_ v: UIView) -> UITextView? {
+                            if let t = v as? UITextView, t.isEditable { return t }
+                            for s in v.subviews { if let t = find(s) { return t } }
+                            return nil
+                        }
+                        guard let field = w.scene?.windows.first.flatMap(find) else { debugLog("[compose] no field"); break }
+                        field.becomeFirstResponder()
+                        @MainActor func check(_ what: String) async {
+                            try? await Task.sleep(for: .milliseconds(400))
+                            let needs = field.sizeThatFits(CGSize(width: field.bounds.width, height: .greatestFiniteMagnitude)).height
+                            debugLog("[compose] \(what): \(field.text.count) characters, needs \(needs), has \(field.bounds.height)")
+                        }
+                        await check("empty")
+                        for _ in 0..<60 { field.insertText("word "); try? await Task.sleep(for: .milliseconds(10)) }
+                        await check("typed")
+                        field.setMarkedText(String(repeating: "ni hao ", count: 40), selectedRange: NSRange(location: 280, length: 0))
+                        await check("composing")
+                        field.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+                        await check("composing given up")
+                        field.insertText("\nline\nline")
+                        await check("lines")
+                        for _ in 0..<320 { field.deleteBackward() }
+                        await check("deleted")
+                        w.draftBox(w.selection ?? .palo).text = ""
+                        await check("cleared")
+                    // `ticking:pal-blog:20`: that agent's status line changing that many times, 100 ms apart.
+                    case _ where a.hasPrefix("ticking:"):
+                        let parts = a.split(separator: ":").map(String.init)
+                        if parts.count == 3, let id = w.activeHostID, let host = model.app.demoHost(id) {
+                            for _ in 0..<(Int(parts[2]) ?? 0) {
+                                await host.perfTick(parts[1], state: nil)
+                                try? await Task.sleep(for: .milliseconds(100))
+                            }
+                        }
                     // `agent:cc-login`: one of the computer's sessions that isn't a Pal, opened as an agent (its row tapped).
                     case _ where a.hasPrefix("agent:"):
                         w.openSession(String(a.dropFirst(6)))

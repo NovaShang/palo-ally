@@ -105,7 +105,10 @@ struct PalsStoreTests {
         #expect(!changes({ _ = page.singlePal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
         // The whole list's readers do hear it.
         list[1].lastLine = "又变了"
-        #expect(changes({ _ = page.pal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
+        #expect(changes({ _ = page.pals }, when: { store.setPals(list, others: nil) }))
+        // One looked up by id is that one alone too.
+        list[1].lastLine = "再变一次"
+        #expect(!changes({ _ = page.pal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
         list[0].lastLine = "它自己变了"
         #expect(changes({ _ = page.singlePal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
         #expect(store.singlePal(id: "pal-site")?.lastLine == "它自己变了")
@@ -136,14 +139,80 @@ struct PalsStoreTests {
         list[0].lastLine = "在跑测试"
         list[0].contextPct = 42
         #expect(!changes(facts, when: { store.setPals(list, others: nil) }))
+        list[0].activity = "正在编译"
+        list[0].updatedAt = (list[0].updatedAt ?? 0) + 1000
+        #expect(!changes({ _ = page.stillPal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
+        #expect(page.stillPal(id: "pal-site")?.dot == page.singlePal(id: "pal-site")?.dot)
         list[0].name = "新名字"
         #expect(changes({ _ = page.singlePalName(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
         #expect(page.singlePalName(id: "pal-site") == "新名字")
         list[0].status = list[0].status == .busy ? .idle : .busy
-        #expect(changes({ _ = page.singlePalStatus(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
+        #expect(changes({ _ = page.singlePalStatus(id: "pal-site"); _ = page.stillPal(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
+        #expect(page.stillPal(id: "pal-site")?.status == list[0].status)
         list.remove(at: 0)
         #expect(changes({ _ = page.singlePalName(id: "pal-site") }, when: { store.setPals(list, others: nil) }))
         #expect(page.singlePalName(id: "pal-site") == nil)
+    }
+
+    /// The sidebar's list follows its rows and what waits, not what each
+    /// agent says: a status line ticking leaves it alone; one renamed, gone,
+    /// or with something new waiting doesn't.
+    @Test func theSidebarsShapeIgnoresTicks() async throws {
+        let (store, _) = await demoStore()
+        _ = await until { !store.pendingItems.isEmpty && !store.workspaces.isEmpty }
+        func changes(when change: () -> Void) -> Bool {
+            let fired = Flags()
+            withObservationTracking { _ = store.sidebarShape } onChange: { fired.set("shape") }
+            change()
+            return fired.has("shape")
+        }
+        func matchesTheTree() -> Bool {
+            let tree = store.sidebarTree, shape = store.sidebarShape
+            return shape.sessionIDs == tree.sessionIDs && shape.waitingCount == tree.waitingCount
+                && shape.workspaces.map(\.id) == tree.workspaces.map(\.id)
+                && shape.workspaces.map(\.memberIDs) == tree.workspaces.map { $0.members.map(\.id) }
+                && shape.workspaces.map(\.waiting) == tree.workspaces.map(\.waiting)
+        }
+        #expect(matchesTheTree())
+        var list = store.pals
+        list[0].lastLine = "在跑测试"
+        list[0].contextPct = 42
+        #expect(!changes { store.setPals(list, others: nil) })
+        #expect(store.listedAgents.map(\.id) == store.listedPals.map(\.id))
+        #expect(store.listedAgents.map(\.displayName) == store.listedPals.map(\.displayName))
+        for w in store.workspaces { #expect(store.workspaceTitle(w.id) == w.title(pals: store.pals)) }
+        // One the sidebar lists (one folded away isn't a row).
+        let shown = try #require(store.sidebarShape.sessionIDs.first ?? store.sidebarShape.workspaces.first?.memberIDs.first)
+        let gone = list.remove(at: try #require(list.firstIndex { $0.id == shown }))
+        #expect(changes { store.setPals(list, others: nil) })
+        #expect(!store.sidebarShape.sessionIDs.contains(gone.id))
+        #expect(matchesTheTree())
+        let id = try #require(store.sidebarShape.sessionIDs.first ?? store.sidebarShape.workspaces.first?.memberIDs.first)
+        let before = store.palPendingCount(id)
+        var item = try #require(store.openPending.first)
+        item.id = "p_new"
+        item.source.kind = .pal
+        item.source.id = id
+        #expect(changes { store.upsert(pending: item) })
+        #expect(store.palPendingCount(id) == before + 1)
+        #expect(store.palPendingCount(id) == store.openPending(forPal: id).count)
+        #expect(matchesTheTree())
+    }
+
+    /// An event decoded ahead is the same as one decoded where it's applied,
+    /// and one that can't be read is ignored.
+    @Test func eventsDecodedAhead() async throws {
+        let (store, _) = await demoStore()
+        var busy = try #require(store.pals.first)
+        busy.lastLine = "提前解析的"
+        let data: JSONValue = ["pal": try JSONValue.from(busy)]
+        let payload = await Task.detached { EventPayload(event: RPCEventName.palsUpdated, data: data) }.value
+        store.apply(event: RPCEventName.palsUpdated, data: data, payload: payload)
+        #expect(store.pal(id: busy.id)?.lastLine == "提前解析的")
+        let count = store.messages.count
+        store.apply(event: RPCEventName.chatMessage, data: "不是一条消息")
+        store.apply(event: RPCEventName.status, data: 3)
+        #expect(store.messages.count == count)
     }
 
     @Test func listLoadsWithTheOtherSessions() async throws {

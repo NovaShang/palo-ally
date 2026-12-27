@@ -8,7 +8,8 @@ import Foundation
 extension AppStore {
     // MARK: reading
 
-    public func pal(id: String) -> Pal? { pals.first { $0.id == id } }
+    /// (Observed on its own: a view reading one Pal doesn't follow the list.)
+    public func pal(id: String) -> Pal? { shared.palSlot(id).pal }
 
     /// The same Pal, observed on its own: a view that reads it is updated
     /// when this Pal changes, not on every change to the list (`pal(id:)`
@@ -27,6 +28,10 @@ extension AppStore {
     /// The Pals as the list shows them: awake ones first, then those asleep
     /// (§12), each the most lately used first.
     public var listedPals: [Pal] { Pal.listed(pals) }
+
+    /// `singlePal` without its last line, activity, context and time: for a
+    /// page that shows none of them.
+    public func stillPal(id: String) -> Pal? { shared.palSlot(id).still }
 
     /// The Pal resuming that Claude Code session, if one does.
     public func pal(sessionId: String) -> Pal? { pals.first { $0.sessionId == sessionId } }
@@ -52,7 +57,7 @@ extension AppStore {
     /// 等你的事 (its questions and prompts are items too). A Pal's id, or
     /// the session id of one of the computer's other sessions.
     public func palPendingCount(_ id: String) -> Int {
-        openPending(forPal: id).count
+        shared.openPendingCounts[id] ?? 0
     }
 
     /// One of the computer's other sessions (an agent not taken over yet), by its session id.

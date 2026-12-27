@@ -10,7 +10,10 @@ extension AppStore {
     /// Every item the host lists: open, put away, and the ones closed lately.
     public internal(set) var pendingItems: [PendingItem] {
         get { shared.pendingItems }
-        set { shared.pendingItems = newValue }
+        set {
+            shared.pendingItems = newValue
+            shared.syncPending()
+        }
     }
 
     func upsert(pending item: PendingItem) {
@@ -20,9 +23,7 @@ extension AppStore {
     func setPending(_ items: [PendingItem]) { pendingItems = items }
 
     /// Open items, blocking ones first, then the newest.
-    public var openPending: [PendingItem] {
-        pendingItems.filter(\.isOpen).sorted { ($0.blocking ? 1 : 0, $0.createdAt) > ($1.blocking ? 1 : 0, $1.createdAt) }
-    }
+    public var openPending: [PendingItem] { shared.openPending }
 
     /// Decided or ignored today (今天处理过), the latest first.
     public var pendingHandledToday: [PendingItem] {

@@ -160,7 +160,7 @@ struct WindowRoot: View {
     }
 }
 
-#if DEBUG
+#if DEBUG || PERF_HARNESS
 extension Notification.Name {
     /// `-demoActions fileedit` / `filesave`: the file tab's 编辑 / 保存.
     static let demoFileEdit = Notification.Name("demoFileEdit")

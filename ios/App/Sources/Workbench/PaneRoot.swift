@@ -177,7 +177,7 @@ private struct PaneStateWash: View {
     }
 
     var body: some View {
-        let dot = store.singlePal(id: id)?.dot ?? .idle
+        let dot = store.stillPal(id: id)?.dot ?? .idle
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("PaneStateWash")
         #endif
@@ -342,7 +342,7 @@ private struct PaneStatusButton: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let pal = store.singlePal(id: id)
+        let pal = store.stillPal(id: id)
         let dot = pal?.dot ?? .idle
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("PaneStatusButton")
@@ -470,7 +470,7 @@ private struct PaneChoices: View {
 extension AppStore {
     /// The sessions a split workspace can take as a new pane: the listed
     /// ones not already in it.
-    func paneCandidates(for workspaceID: String) -> [Pal] {
-        listedPals.filter { $0.workspaceId != workspaceID }
+    func paneCandidates(for workspaceID: String) -> [AgentRef] {
+        listedAgents.filter { $0.workspaceId != workspaceID }
     }
 }

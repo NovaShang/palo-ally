@@ -9,7 +9,10 @@ extension AppStore {
     /// The workspaces, as the host has them.
     public internal(set) var workspaces: [Workspace] {
         get { shared.workspaces }
-        set { shared.workspaces = newValue }
+        set {
+            shared.workspaces = newValue
+            shared.syncSidebar()
+        }
     }
     /// false for a host from before workspaces.
     public internal(set) var workspacesSupported: Bool? {
@@ -32,7 +35,10 @@ extension AppStore {
     /// The owner's order of the sessions in no workspace; nil from a host that keeps none.
     public internal(set) var sessionOrder: [String]? {
         get { shared.sessionOrder }
-        set { shared.sessionOrder = newValue }
+        set {
+            shared.sessionOrder = newValue
+            shared.syncSidebar()
+        }
     }
 
     /// The sidebar's sections, in the owner's manual order; what waits on the
@@ -44,6 +50,17 @@ extension AppStore {
         tree.waitingCount += otherSessions.filter { palPendingCount($0.id) > 0 }.count
         return tree
     }
+
+    /// The sidebar's rows, without what each one says: what the list itself
+    /// follows (each row follows its own agent).
+    public var sidebarShape: SidebarShape { shared.sidebarShape }
+
+    /// A workspace's name as the sidebar shows it (its members' names when it has none).
+    public func workspaceTitle(_ id: String) -> String? { sidebarShape.workspaces.first { $0.id == id }?.title }
+
+    /// `listedPals` for a menu: changes with their order and names, not
+    /// with what each one is doing.
+    public var listedAgents: [AgentRef] { shared.listedAgents }
 
     // MARK: loading
 

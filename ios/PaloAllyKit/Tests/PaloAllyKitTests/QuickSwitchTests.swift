@@ -12,6 +12,9 @@ struct QuickSwitchTests {
         let pals = [pal("a", at: 1, ws: "w"), pal("b", at: 3, ws: "w"), pal("x", at: 9)]
         let ws = [Workspace(id: "w", memberIds: ["b", "a"])]
         #expect(QuickSwitch.members(current: "a", pals: pals, workspaces: ws) == ["b", "a"])
+        let shape = SidebarShape(SidebarTree.build(pals: pals, workspaces: ws), othersWaiting: 0)
+        #expect(QuickSwitch.members(current: "a", shape: shape) == ["b", "a"])
+        #expect(QuickSwitch.members(current: "x", shape: shape).isEmpty)
     }
 
     @Test func outsideAWorkspaceThereIsNoStrip() {

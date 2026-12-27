@@ -13,11 +13,13 @@ public enum JSONValue: Sendable, Hashable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if c.decodeNil() { self = .null; return }
-        if let b = try? c.decode(Bool.self) { self = .bool(b); return }
-        if let n = try? c.decode(Double.self) { self = .number(n); return }
+        // The commonest kinds first: each miss throws, and a thrown error
+        // costs many times what reading the value does.
         if let s = try? c.decode(String.self) { self = .string(s); return }
-        if let a = try? c.decode([JSONValue].self) { self = .array(a); return }
+        if let n = try? c.decode(Double.self) { self = .number(n); return }
         if let o = try? c.decode([String: JSONValue].self) { self = .object(o); return }
+        if let b = try? c.decode(Bool.self) { self = .bool(b); return }
+        if let a = try? c.decode([JSONValue].self) { self = .array(a); return }
         throw DecodingError.dataCorruptedError(in: c, debugDescription: "unsupported JSON value")
     }
 

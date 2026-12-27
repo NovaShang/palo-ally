@@ -107,7 +107,7 @@ struct PageIndicator: View {
     @ViewBuilder private var indicator: some View {
         if isPalo {
             SessionIndicator(state: store.paloDot, size: size, running: store.paloTasksRunning)
-        } else if let pal = store.palID.flatMap({ store.pal(id: $0) }) {
+        } else if let pal = store.palID.flatMap({ store.stillPal(id: $0) }) {
             // Holding to talk to it: the level in its middle.
             SessionIndicator(state: dot ?? pal.dot, size: size, running: pal.tasksRunning, voiceOwner: .some(nil))
         } else {
@@ -117,8 +117,8 @@ struct PageIndicator: View {
 
 
     private var label: String {
-        let name = isPalo ? store.assistantName : store.palID.flatMap { store.pal(id: $0)?.displayName } ?? ""
-        let state = StatusDot.label(isPalo ? store.paloDot : dot ?? store.palID.flatMap { store.pal(id: $0)?.dot } ?? .idle)
+        let name = isPalo ? store.assistantName : store.palID.flatMap { store.singlePalName(id: $0) } ?? ""
+        let state = StatusDot.label(isPalo ? store.paloDot : dot ?? store.palID.flatMap { store.stillPal(id: $0)?.dot } ?? .idle)
         return "\(name)，\(state)"
     }
 

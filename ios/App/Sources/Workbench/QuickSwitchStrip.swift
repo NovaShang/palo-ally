@@ -140,7 +140,7 @@ struct QuickSwitchBar: ViewModifier {
 
     private var members: [String] {
         guard case .pal(let id) = current else { return [] }
-        return QuickSwitch.members(current: id, pals: store.pals, workspaces: store.workspaces)
+        return QuickSwitch.members(current: id, shape: store.sidebarShape)
     }
 
     func body(content: Content) -> some View {

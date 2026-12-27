@@ -265,6 +265,38 @@ public struct SidebarTree: Sendable, Equatable {
     public func earlierCount(loaded: [EarlierItem]?) -> Int { loaded?.count ?? foldedCount }
 }
 
+/// The sidebar's rows and their order, and what waits: `SidebarTree`
+/// without the agents themselves, so it only changes when the list does.
+public struct SidebarShape: Sendable, Equatable {
+    public struct Node: Sendable, Equatable, Identifiable {
+        public var id: String
+        public var title: String
+        public var memberIDs: [String]
+        /// How many things in it wait on the owner.
+        public var waiting: Int
+    }
+
+    public var workspaces: [Node] = []
+    public var sessionIDs: [String] = []
+    /// How many agents have something waiting on the owner.
+    public var waitingCount = 0
+
+    public init() {}
+
+    public init(_ tree: SidebarTree, othersWaiting: Int) {
+        workspaces = tree.workspaces.map { Node(id: $0.id, title: $0.title, memberIDs: $0.members.map(\.id), waiting: $0.waiting) }
+        sessionIDs = tree.sessionIDs
+        waitingCount = tree.waitingCount + othersWaiting
+    }
+}
+
+/// An agent as a menu lists it: its name and where it is, nothing of what it's doing.
+public struct AgentRef: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var displayName: String
+    public var workspaceId: String?
+}
+
 // MARK: - 以前的
 
 /// One line of 以前的 (`pals.earlier`): a session that ended, one put away

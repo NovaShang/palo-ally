@@ -96,7 +96,7 @@ struct SessionIndicator: View {
         let r = size * 0.4
         let flat = glyph(radius: r)
         if state == .working && !reduceMotion {
-            IsolatedHost { Breathing { flat } }.frame(width: r * 2, height: r * 2)
+            IsolatedHost(breath: Breath(scale: 0.86, opacity: 0.8)) { flat }.frame(width: r * 2, height: r * 2)
         } else {
             flat
         }
@@ -236,18 +236,3 @@ private struct IndicatorVoiceCenter<Glyph: View>: View {
     .preferredColorScheme(.dark)
 }
 #endif
-
-/// Its content breathing, slowly (the working glyph).
-private struct Breathing<Content: View>: View {
-    @ViewBuilder let content: Content
-    @State private var low = false
-
-    var body: some View {
-        content
-            .scaleEffect(low ? 0.86 : 1)
-            .opacity(low ? 0.8 : 1)
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { low = true }
-            }
-    }
-}

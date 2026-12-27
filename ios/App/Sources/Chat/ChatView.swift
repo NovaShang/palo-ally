@@ -58,7 +58,7 @@ struct ChatView: View {
     /// A session's page title (phones and iPads): its drop, sized like Palo's
     /// orb: smaller while reading back, larger while it waits on the owner.
     private var sessionOrb: SessionOrb? {
-        guard !isPalo, let pal = store.palID.flatMap({ store.pal(id: $0) }) else { return nil }
+        guard !isPalo, let pal = store.palID.flatMap({ store.stillPal(id: $0) }) else { return nil }
         let state = pageTop?.dot ?? pal.dot
         let presence: OrbPresence = state == .waiting ? .present : (!scroll.following || store.viewingPast) ? .compact : .rest
         return SessionOrb(state: state, running: pal.tasksRunning, name: pal.displayName, presence: presence)

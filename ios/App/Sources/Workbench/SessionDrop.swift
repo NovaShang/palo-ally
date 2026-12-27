@@ -20,9 +20,14 @@ struct SessionDrop: View {
     var listenColor: SIMD3<Float>? = nil
 
     var body: some View {
-        // Drawn in place: hosted apart (IsolatedHost) its glass lost the page
-        // behind it and its colors went wrong.
-        SessionDropCanvas(state: state, voiceLevel: voiceLevel, neutral: neutral, listenColor: listenColor)
+        // Its frames are drawn in a view graph of its own (IsolatedHost), as
+        // the avatar's are: in place, each of a working agent's 30 a second
+        // went through the whole window. (It was in place for its system
+        // glass, which needs the page behind it; the shader alone draws it
+        // since 10-20.)
+        IsolatedHost {
+            SessionDropCanvas(state: state, voiceLevel: voiceLevel, neutral: neutral, listenColor: listenColor)
+        }
             .aspectRatio(1, contentMode: .fit)
             // A drawing only: the system glass it is drawn with took a click
             // over the drop and dropped it, so the button it sits in answered

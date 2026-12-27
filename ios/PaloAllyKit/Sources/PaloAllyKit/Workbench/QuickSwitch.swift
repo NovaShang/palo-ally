@@ -13,6 +13,13 @@ public enum QuickSwitch {
         return node.members.map(\.id)
     }
 
+    /// The same, from the sidebar's rows (so a page following it isn't
+    /// updated by each step an agent takes).
+    public static func members(current: String, shape: SidebarShape) -> [String] {
+        guard let node = shape.workspaces.first(where: { $0.memberIDs.contains(current) }), node.memberIDs.count > 1 else { return [] }
+        return node.memberIDs
+    }
+
     /// The session a swipe lands on: `step` -1 is the previous, +1 the next.
     /// Nil at either end (no wrap) or when `current` isn't listed.
     public static func neighbor(of current: String, step: Int, in members: [String]) -> String? {

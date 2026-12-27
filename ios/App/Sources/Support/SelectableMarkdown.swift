@@ -109,6 +109,7 @@ final class MarkdownTextView: UITextView, UITextViewDelegate {
         if textContainer.size.width != width || textContainer.size.height < Self.unbounded {
             textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
         }
+        if cell == nil { Self.columnWidth = width }
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
         return CGSize(width: ceil(used.width),
@@ -147,13 +148,18 @@ final class MarkdownTextView: UITextView, UITextViewDelegate {
     }
 
     private static let unbounded: CGFloat = 1e7
+    /// The width the last reply was laid out at.
+    private static var columnWidth: CGFloat = 0
 
     /// TextKit 1, so the layout manager can draw block backgrounds.
     static func make() -> MarkdownTextView {
         let storage = NSTextStorage()
         let layout = MarkdownLayoutManager()
         storage.addLayoutManager(layout)
-        let container = UnboundedHeightContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        // At the width the last reply was laid out at, most likely this one's
+        // too: text set in a container lays its first lines out at once, at
+        // width 0 one character a line, all of it thrown away.
+        let container = UnboundedHeightContainer(size: CGSize(width: columnWidth, height: CGFloat.greatestFiniteMagnitude))
         // Set by measuring (fittingSize), not by the frame: see layOut(width:).
         container.widthTracksTextView = false
         container.heightTracksTextView = false

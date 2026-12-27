@@ -255,8 +255,9 @@ private struct HostList: View {
             // On each section (and what it reads from around it).
             .modifier(SideMargins(length: sideMargin))
         }
-        .animation(.snappy, value: store.pals)
-        .animation(.snappy, value: store.workspaces)
+        // Rows coming, going and moving. (Not `store.pals`: each tick of a
+        // working agent's line then animated the whole list, 12-26.)
+        .animation(.snappy, value: store.sidebarShape)
     }
 
     /// The list's selection is the window's conversation on the window's
@@ -318,7 +319,7 @@ private struct SidebarDialogs: View {
             .accessibilityHidden(true)
             .palRename($actions.renaming)
             .agentTerminal($actions.inTerminal)
-            #if DEBUG
+            #if DEBUG || PERF_HARNESS
             .onReceive(NotificationCenter.default.publisher(for: AgentTerminal.demoAsk)) { n in
                 if let id = n.object as? String, let pal = store.pal(id: id) { actions.inTerminal = pal }
             }
@@ -388,35 +389,34 @@ private struct HostSidebarContent: View {
     private var dimmed: Bool { model.hasSeveralHosts && hostID.map(model.isOnline) != true }
 
     var body: some View {
-        let tree = store.sidebarTree
-        let order = store.sessionOrder
+        // Which rows there are: each follows its own agent.
+        let shape = store.sidebarShape
         let drop = { (move: SidebarDrop.Move) in run(move) }
         // Only with a host that has workspaces (and a list to drag in).
         let dnd = store.workspacesSupported == true
-        paloRow(tree)
+        paloRow(waiting: shape.waitingCount)
 
         Group {
             if store.palsSupported == true {
-                if !tree.workspaces.isEmpty {
+                if !shape.workspaces.isEmpty {
                     Section {
-                        ForEach(tree.workspaces) { node in
+                        ForEach(shape.workspaces) { node in
                             WorkspaceRow(node: node, expanded: isExpanded(node)) { toggle(node) }
                                 .modifier(HostRowDim(dimmed: dimmed))
                                 .sidebarPick(pick(.workspace(node.id)))
                                 .accessibilityIdentifier(rowID("row-workspace-\(node.id)"))
-                                .contextMenu { workspaceMenu(node.workspace) }
+                                .contextMenu { WorkspaceRowMenu(id: node.id, hostID: hostID, actions: actions) }
                                 .sidebarRowDrag(dnd, drags: .workspace(node.id), conversation: .workspace(node.id),
-                                                target: .workspace(node.id), tree: tree, sessionOrder: order, perform: drop)
+                                                target: .workspace(node.id), perform: drop)
                             if isExpanded(node) {
-                                ForEach(node.members) { pal in
-                                    PalListRow(pal: pal, inset: true)
+                                ForEach(node.memberIDs, id: \.self) { id in
+                                    PalListRow(id: id, inset: true)
                                         .modifier(HostRowDim(dimmed: dimmed))
-                                        .sidebarPick(pick(.pal(pal.id)))
-                                        .accessibilityIdentifier(rowID("row-pal-\(pal.id)"))
-                                        .contextMenu { sessionMenu(pal) }
-                                        .sidebarRowDrag(dnd, drags: .session(pal.id), conversation: .pal(pal.id),
-                                                        target: .member(pal.id, workspace: node.id), tree: tree, sessionOrder: order,
-                                                        perform: drop)
+                                        .sidebarPick(pick(.pal(id)))
+                                        .accessibilityIdentifier(rowID("row-pal-\(id)"))
+                                        .contextMenu { SessionRowMenu(id: id, hostID: hostID, actions: actions) }
+                                        .sidebarRowDrag(dnd, drags: .session(id), conversation: .pal(id),
+                                                        target: .member(id, workspace: node.id), perform: drop)
                                 }
                             }
                         }
@@ -426,14 +426,13 @@ private struct HostSidebarContent: View {
                 }
 
                 Section {
-                    ForEach(tree.sessions) { pal in
-                        PalListRow(pal: pal)
+                    ForEach(shape.sessionIDs, id: \.self) { id in
+                        PalListRow(id: id)
                             .modifier(HostRowDim(dimmed: dimmed))
-                            .sidebarPick(pick(.pal(pal.id)))
-                            .accessibilityIdentifier(rowID("row-pal-\(pal.id)"))
-                            .contextMenu { sessionMenu(pal) }
-                            .sidebarRowDrag(dnd, drags: .session(pal.id), conversation: .pal(pal.id), target: .session(pal.id),
-                                            tree: tree, sessionOrder: order, perform: drop)
+                            .sidebarPick(pick(.pal(id)))
+                            .accessibilityIdentifier(rowID("row-pal-\(id)"))
+                            .contextMenu { SessionRowMenu(id: id, hostID: hostID, actions: actions) }
+                            .sidebarRowDrag(dnd, drags: .session(id), conversation: .pal(id), target: .session(id), perform: drop)
                     }
                     // The computer's other Claude Code sessions: agents like the rest
                     // (typing to one takes it over). Not draggable until then.
@@ -453,10 +452,9 @@ private struct HostSidebarContent: View {
                     // Also where a session dragged out of a workspace can land: the top.
                     Text("Agent").textCase(nil)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .sidebarRowDrag(dnd, drags: nil, conversation: nil, target: .sessionsTop, tree: tree, sessionOrder: order,
-                                        perform: drop)
+                        .sidebarRowDrag(dnd, drags: nil, conversation: nil, target: .sessionsTop, perform: drop)
                 } footer: {
-                    if store.pals.isEmpty && store.otherSessions.isEmpty {
+                    if shape.sessionIDs.isEmpty && shape.workspaces.isEmpty && store.otherSessions.isEmpty && store.pals.isEmpty {
                         Text("点左下角的 ＋ 新建一个 agent，或者让助理帮你开。")
                     }
                 }
@@ -482,8 +480,8 @@ private struct HostSidebarContent: View {
         }
     }
 
-    private func paloRow(_ tree: SidebarTree) -> some View {
-        PaloItem(hostID: hostID, waitingSessions: tree.waitingCount)
+    private func paloRow(waiting: Int) -> some View {
+        PaloItem(hostID: hostID, waitingSessions: waiting)
             .modifier(HostRowDim(dimmed: dimmed))
             .sidebarPick(pick(.palo))
             .accessibilityIdentifier(rowID("row-palo"))
@@ -571,42 +569,51 @@ private struct HostSidebarContent: View {
 
     private func expandKey(_ workspace: String) -> String { WindowModel.SidebarPick.expandKey(host: hostID, workspace: workspace) }
 
-    private func isExpanded(_ node: SidebarTree.WorkspaceNode) -> Bool { model.sidebarExpanded.contains(expandKey(node.id)) }
+    private func isExpanded(_ node: SidebarShape.Node) -> Bool { model.sidebarExpanded.contains(expandKey(node.id)) }
 
-    private func toggle(_ node: SidebarTree.WorkspaceNode) {
+    private func toggle(_ node: SidebarShape.Node) {
         let key = expandKey(node.id)
         withAnimation(.snappy) {
             if model.sidebarExpanded.contains(key) { model.sidebarExpanded.remove(key) } else { model.sidebarExpanded.insert(key) }
         }
     }
+}
 
-    // MARK: menus
+/// A session row's menu: a view, so it reads its session when it opens and
+/// the list doesn't follow it.
+private struct SessionRowMenu: View {
+    let id: String
+    let hostID: String?
+    let actions: SidebarActions
+    @Environment(WindowModel.self) private var model
+    @Environment(AppStore.self) private var store
 
-    @ViewBuilder private func sessionMenu(_ pal: Pal) -> some View {
-        OpenInNewWindowButton(conversation: .pal(pal.id))
+    var body: some View {
+        let workspaceId = store.pal(id: id)?.workspaceId
+        OpenInNewWindowButton(conversation: .pal(id))
         Button("重命名", systemImage: "pencil") {
             actions.on(store, host: hostID)
-            actions.renaming = pal
+            actions.renaming = store.pal(id: id)
         }
         .disabled(!store.connection.isOnline)
-        AgentTerminalButton(id: pal.id) {
+        AgentTerminalButton(id: id) {
             actions.on(store, host: hostID)
-            actions.inTerminal = pal
+            actions.inTerminal = store.pal(id: id)
         }
         if store.workspacesSupported == true {
             Menu("移到工作区", systemImage: "square.grid.2x2") {
-                ForEach(store.workspaces.filter { $0.id != pal.workspaceId }) { w in
-                    Button(w.title(pals: store.pals)) { Task { try? await store.moveSession(pal.id, to: w.id) } }
+                ForEach(store.workspaces.filter { $0.id != workspaceId }) { w in
+                    Button(w.title(pals: store.pals)) { Task { try? await store.moveSession(id, to: w.id) } }
                 }
                 Button("新建工作区…") {
-                    onThisHost()
-                    model.newWorkspace = [pal.id]
+                    if let hostID, hostID != model.activeHostID { model.switchTo(hostID, showAssistant: false) }
+                    model.newWorkspace = [id]
                 }
             }
             .disabled(!store.connection.isOnline)
-            if pal.workspaceId != nil {
+            if workspaceId != nil {
                 Button("移出工作区", systemImage: "rectangle.portrait.and.arrow.right") {
-                    Task { try? await store.moveSession(pal.id, to: nil) }
+                    Task { try? await store.moveSession(id, to: nil) }
                 }
                 .disabled(!store.connection.isOnline)
             }
@@ -614,14 +621,23 @@ private struct HostSidebarContent: View {
         Divider()
         Button("归档", systemImage: "archivebox", role: .destructive) {
             actions.on(store, host: hostID)
-            actions.ending = pal
+            actions.ending = store.pal(id: id)
         }
         .disabled(!store.connection.isOnline)
     }
+}
 
-    @ViewBuilder private func workspaceMenu(_ w: Workspace) -> some View {
-        OpenInNewWindowButton(conversation: .workspace(w.id))
+/// A workspace row's menu, read when it opens.
+private struct WorkspaceRowMenu: View {
+    let id: String
+    let hostID: String?
+    let actions: SidebarActions
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        OpenInNewWindowButton(conversation: .workspace(id))
         Button("重命名", systemImage: "pencil") {
+            guard let w = store.workspace(id: id) else { return }
             actions.on(store, host: hostID)
             actions.workspaceName = w.name
             actions.renamingWorkspace = w
@@ -629,7 +645,7 @@ private struct HostSidebarContent: View {
         .disabled(!store.connection.isOnline)
         Button("删除工作区", systemImage: "trash", role: .destructive) {
             actions.on(store, host: hostID)
-            actions.deleting = w
+            actions.deleting = store.workspace(id: id)
         }
         .disabled(!store.connection.isOnline)
     }
@@ -793,7 +809,7 @@ private struct PaloItem: View {
 private struct WorkspaceRow: View {
     @Environment(WindowModel.self) private var model
     @Environment(\.sidebarHost) private var host
-    let node: SidebarTree.WorkspaceNode
+    let node: SidebarShape.Node
     let expanded: Bool
     let toggle: () -> Void
 
@@ -813,7 +829,7 @@ private struct WorkspaceRow: View {
             } title: {
                 Text(node.title.isEmpty ? String(localized: "工作区") : node.title)
             } subtitle: {
-                Text("\(node.members.count) 个 agent")
+                Text("\(node.memberIDs.count) 个 agent")
             } trailing: {
                 // The count opens what it counts: the 等你 tab of the workspace's pane.
                 if node.waiting > 0 {
@@ -914,28 +930,44 @@ private struct PalListRow: View {
     @Environment(WindowModel.self) private var model
     @Environment(AppStore.self) private var store
     @Environment(\.sidebarHost) private var host
-    let pal: Pal
+    let id: String
     /// Listed under its workspace.
     var inset = false
 
     var body: some View {
+        #if DEBUG || PERF_HARNESS
+        let _ = PerfProbe.count("PalListRow")
+        #endif
+        // One view to the List, whatever the agent does: with the `if` bare,
+        // the List took each new line under a name for rows that may have
+        // come or gone, and went through all of them.
+        HStack(spacing: 0) {
+            if let pal = store.singlePal(id: id) { row(pal) }
+        }
+    }
+
+    @ViewBuilder private func row(_ pal: Pal) -> some View {
         // For a used-up limit, or an expired login: that in place of its last words.
         let stopped = UsageText.stopped(pal, store)
+        let line = stopped ?? Copy.palLine(pal)
+        let waiting = store.palPendingCount(pal.id)
         SidebarRowLayout {
             // The state glyph of the session's indicator, alone (no arc, no label); stopped, the idle one.
             SessionIndicator(pal, size: 28, glyphOnly: true, state: stopped == nil ? nil : .idle)
         } title: {
             Text(pal.displayName)
         } subtitle: {
-            Text(stopped ?? Copy.palLine(pal))
+            Text(line)
         } trailing: {
             // The count opens what it counts: the 等你 tab of its pane.
-            WaitingBadge(count: store.palPendingCount(pal.id))
+            WaitingBadge(count: waiting)
                 .simultaneousGesture(TapGesture().onEnded {
                     model.open(.pal(pal.id), on: host)
                     model.openPendingList(pal: pal.id)
                 })
         }
+        .animation(.snappy, value: line)
+        .animation(.snappy, value: waiting)
         .padding(.leading, inset ? 24 : 0)
         .accessibilityElement(children: .combine)
         // Activated, the row opens the agent, not its count.

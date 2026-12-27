@@ -169,6 +169,15 @@ public struct Pal: Codable, Sendable, Hashable, Identifiable {
             .map(\.element)
     }
 
+    /// Without what changes at every step it takes (its last line, what it's
+    /// doing, its context, when): a page showing none of those follows this
+    /// and isn't updated by them.
+    var still: Pal {
+        var p = self
+        (p.lastLine, p.activity, p.contextPct, p.updatedAt, p.lastWakeUsd, p.waiting) = (nil, nil, nil, nil, nil, nil)
+        return p
+    }
+
     /// What it's called: its name, else its folder's.
     public var displayName: String {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)

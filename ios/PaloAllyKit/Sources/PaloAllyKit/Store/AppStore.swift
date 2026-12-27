@@ -153,7 +153,7 @@ public final class AppStore {
     /// an older host's: the lists the app had built in): an agent's own (it may
     /// run on another than the assistant's), else the assistant's.
     public var harness: HarnessCapabilities {
-        if let id = palID, let h = pal(id: id)?.harness, let c = shared.harnesses[h] { return c }
+        if let id = palID, let h = shared.palSlot(id).harness, let c = shared.harnesses[h] { return c }
         return shared.harnesses[shared.assistantHarness ?? HarnessCapabilities.claudeCodeFallback.id] ?? shared.harnesses.values.first ?? .claudeCodeFallback
     }
     /// The harnesses agents can be started on here, the assistant's first (more than one: a new agent picks by model).
@@ -265,12 +265,16 @@ public final class AppStore {
         set {
             shared.pals = newValue
             shared.syncPalSlots()
+            shared.syncSidebar()
         }
     }
     /// The computer's other live Claude Code sessions, to adopt.
     public internal(set) var otherSessions: [CCSession] {
         get { shared.otherSessions }
-        set { shared.otherSessions = newValue }
+        set {
+            shared.otherSessions = newValue
+            shared.syncSidebar()
+        }
     }
     /// 已归档 N as the host counts it; nil from a host that doesn't.
     public internal(set) var archivedCount: Int? {
@@ -387,10 +391,14 @@ public final class AppStore {
         connection = .connecting
         let rpc = rpc
         let stream = rpc.inbound
-        inboundTask = Task { [weak self] in
+        // Read off the main thread, one at a time and in order; only what an
+        // event changes is done on it.
+        inboundTask = Task.detached(priority: .userInitiated) { [weak self] in
             for await item in stream {
+                var payload = EventPayload.other
+                if case .event(let name, let data) = item { payload = EventPayload(event: name, data: data) }
                 guard let self else { return }
-                self.handle(item)
+                await self.handle(item, payload: payload)
             }
         }
         Task { await rpc.start() }
@@ -498,7 +506,7 @@ public final class AppStore {
         }
     }
 
-    private func handle(_ item: RPCInbound) {
+    private func handle(_ item: RPCInbound, payload: EventPayload) {
         switch item {
         case .connected:
             breadcrumb("link connected → syncing (\(messages.count) msgs)")
@@ -516,7 +524,7 @@ public final class AppStore {
             case .rejected(let m): connection = .rejected(m)
             }
         case .event(let name, let data):
-            apply(event: name, data: data)
+            apply(event: name, data: data, payload: payload)
         }
     }
 
@@ -686,16 +694,20 @@ public final class AppStore {
     /// An event from the host. Unknown ones are ignored (an older host's
     /// `chat.delta`, a reply's pieces, among them: its reply comes whole too).
     public func apply(event name: String, data: JSONValue) {
+        apply(event: name, data: data, payload: EventPayload(event: name, data: data))
+    }
+
+    func apply(event name: String, data: JSONValue, payload: EventPayload) {
         // A Pal's words go to that Pal's store (made only once its page is
         // opened: until then its page loads them when it opens).
         if scope == .palo, name == RPCEventName.chatMessage || name == RPCEventName.chatRewound,
            let pal = data["pal"]?.stringValue, !pal.isEmpty {
-            palStores[pal]?.apply(event: name, data: data)
+            palStores[pal]?.apply(event: name, data: data, payload: payload)
             return
         }
         switch name {
         case RPCEventName.chatMessage:
-            if let m = try? data.decode(ChatMessage.self) {
+            if case .message(let m) = payload {
                 let isNew = !messages.contains { $0.id == m.id }
                 atTheEnd { receive(m) }
                 // Live only: history and sync never touch the clipboard.
@@ -707,7 +719,7 @@ public final class AppStore {
             // 回到这里重来, here or on another device: that message and what came after go.
             if let r = try? data.decode(ChatRewound.self), !r.id.isEmpty { dropRewound(from: r.id, ids: r.ids) }
         case RPCEventName.taskUpdated:
-            if let t = try? data.decode(AllyTask.self) { upsert(task: t) }
+            if case .task(let t) = payload { upsert(task: t) }
         case RPCEventName.approvalUpdated:
             if let a = try? data.decode(Approval.self) { upsert(approval: a) }
         case RPCEventName.questionUpdated:
@@ -739,9 +751,9 @@ public final class AppStore {
         case RPCEventName.allyEntry:
             if let e = AllyEntryEvent(json: data) { upsert(allyEntry: e.entry, allyId: e.allyId) }
         case RPCEventName.sessionsUpdated:
-            apply(sessionsUpdate: SessionsUpdate(json: data))
+            if case .sessions(let u) = payload { apply(sessionsUpdate: u) }
         case RPCEventName.palsUpdated:
-            apply(palsUpdate: PalsUpdate(json: data))
+            if case .pals(let u) = payload { apply(palsUpdate: u) }
         case RPCEventName.workspacesUpdated:
             apply(workspacesUpdate: data)
         case RPCEventName.workbenchUpdated:
@@ -751,7 +763,7 @@ public final class AppStore {
         case RPCEventName.status:
             // The assistant's own state; a Pal's comes with the Pals list.
             guard scope == .palo else { return }
-            if let s = try? (data["status"] ?? data).decode(HostStatus.self) { atTheEnd { applyStatus(s) } }
+            if case .status(let s) = payload { atTheEnd { applyStatus(s) } }
         default:
             break // unknown events are ignored
         }

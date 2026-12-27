@@ -23,7 +23,7 @@ struct StatusDot: View {
                     // Breathing in a view graph of its own (IsolatedHost): a
                     // forever animation in the window's graph re-rendered the
                     // whole window every frame.
-                    IsolatedHost { StatusHalo(size: size, still: reduceMotion) }
+                    IsolatedHost(breath: reduceMotion ? nil : Breath(opacity: StatusHalo.low / StatusHalo.high)) { StatusHalo(size: size) }
                         .frame(width: size * 2.1, height: size * 2.1)
                         .transition(.opacity)
                 }
@@ -55,20 +55,16 @@ extension Color {
     }
 }
 
-/// The working dot's soft halo, breathing.
+/// The working dot's soft halo at its strongest; it breathes down to `low` and back (`Breath`).
 private struct StatusHalo: View {
+    static let high = 0.38
+    static let low = 0.22
     let size: CGFloat
-    let still: Bool
-    @State private var breathing = false
 
     var body: some View {
         Circle()
-            .fill(StatusDot.color(.working).opacity(breathing ? 0.22 : 0.38))
+            .fill(StatusDot.color(.working).opacity(Self.high))
             .frame(width: size * 2.1, height: size * 2.1)
             .blur(radius: size * 0.3)
-            .onAppear {
-                guard !still else { return }
-                withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) { breathing = true }
-            }
     }
 }

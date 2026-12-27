@@ -119,7 +119,7 @@ struct WorkspaceTilesPage: View {
         if let doc = DocumentLeaf(id: id) {
             return TileInfo(name: DocumentCardContent.name(doc, store: store), symbol: DocumentCardContent.symbol(doc))
         }
-        guard let pal = store.singlePal(id: id) else { return TileInfo(name: "") }
+        guard let pal = store.stillPal(id: id) else { return TileInfo(name: "") }
         return TileInfo(name: pal.displayName, dot: pal.dot, running: pal.tasksRunning)
     }
 
@@ -284,8 +284,7 @@ private struct WorkspaceBar: ViewModifier {
         #if DEBUG || PERF_HARNESS
         let _ = PerfProbe.count("WorkspaceBar")
         #endif
-        let workspace = store.workspace(id: workspaceID)
-        let title = workspace?.title(pals: store.pals) ?? ""
+        let title = store.workspaceTitle(workspaceID) ?? ""
         // The title names the window too (the Mac, an iPad's windows).
         bar(content.navigationTitle(title), title: title)
     }
@@ -324,7 +323,7 @@ private struct WorkspaceBar: ViewModifier {
         }
     }
 
-    private func addItems(others: [Pal], online: Bool, palo: Bool, name: String) -> [MacMenuItem] {
+    private func addItems(others: [AgentRef], online: Bool, palo: Bool, name: String) -> [MacMenuItem] {
         let placement = placement
         let actions = actions
         var items: [MacMenuItem] = []

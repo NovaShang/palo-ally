@@ -45,10 +45,10 @@ private struct SidebarRowDragDrop: ViewModifier {
     /// The row's conversation, for a drag out of the window (iPads).
     let conversation: WindowModel.Conversation?
     let target: SidebarDrop.Target
-    let tree: SidebarTree
-    let sessionOrder: [String]?
     let perform: (SidebarDrop.Move) -> Void
     @Environment(WindowModel.self) private var model
+    /// Read as a drag moves over the row, not as the row is drawn.
+    @Environment(AppStore.self) private var store
     @Environment(\.sidebarHost) private var sidebarHost
     @State private var height: CGFloat = 0
     static let enabled = false
@@ -70,7 +70,7 @@ private struct SidebarRowDragDrop: ViewModifier {
 
     private func dragDrop(_ content: Content) -> some View {
         let state = SidebarDragState.shared
-        let delegate = Delegate(target: target, height: height, state: state, tree: tree, sessionOrder: sessionOrder, perform: perform)
+        let delegate = Delegate(target: target, height: height, state: state, store: store, perform: perform)
         return source(content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .overlay { Marker(target: target, state: state) })
@@ -129,12 +129,11 @@ private struct SidebarRowDragDrop: ViewModifier {
         }
     }
 
-    private struct Delegate: DropDelegate {
+    @MainActor private struct Delegate: DropDelegate {
         let target: SidebarDrop.Target
         let height: CGFloat
         let state: SidebarDragState
-        let tree: SidebarTree
-        let sessionOrder: [String]?
+        let store: AppStore
         let perform: (SidebarDrop.Move) -> Void
 
         private func zone(_ info: DropInfo, _ item: SidebarDrop.Item) -> SidebarDrop.Zone {
@@ -150,7 +149,7 @@ private struct SidebarRowDragDrop: ViewModifier {
 
         func dropUpdated(info: DropInfo) -> DropProposal? {
             update(info)
-            guard let item = state.item, SidebarDrop.plan(item, on: target, zone: zone(info, item), tree: tree, sessionOrder: sessionOrder) != nil
+            guard let item = state.item, SidebarDrop.plan(item, on: target, zone: zone(info, item), tree: store.sidebarTree, sessionOrder: store.sessionOrder) != nil
             else { return DropProposal(operation: .forbidden) }
             return DropProposal(operation: .move)
         }
@@ -162,7 +161,7 @@ private struct SidebarRowDragDrop: ViewModifier {
         func performDrop(info: DropInfo) -> Bool {
             defer { state.hover = nil; state.item = nil }
             guard let item = state.item,
-                  let move = SidebarDrop.plan(item, on: target, zone: zone(info, item), tree: tree, sessionOrder: sessionOrder)
+                  let move = SidebarDrop.plan(item, on: target, zone: zone(info, item), tree: store.sidebarTree, sessionOrder: store.sessionOrder)
             else { return false }
             perform(move)
             return true
@@ -172,7 +171,7 @@ private struct SidebarRowDragDrop: ViewModifier {
             guard let item = state.item, SidebarDrop.accepts(item, on: target) else { return }
             let z = zone(info, item)
             // Nothing to show where the drop would change nothing.
-            let useful = SidebarDrop.plan(item, on: target, zone: z, tree: tree, sessionOrder: sessionOrder) != nil
+            let useful = SidebarDrop.plan(item, on: target, zone: z, tree: store.sidebarTree, sessionOrder: store.sessionOrder) != nil
             let next = useful ? SidebarDragState.Hover(target: target, zone: z) : nil
             if state.hover != next { state.hover = next }
         }
@@ -182,9 +181,8 @@ private struct SidebarRowDragDrop: ViewModifier {
 extension View {
     /// A sidebar row that can be dragged (`drags`) and dropped on (`target`).
     func sidebarDragDrop(drags: SidebarDrop.Item?, conversation: WindowModel.Conversation? = nil, target: SidebarDrop.Target,
-                         tree: SidebarTree, sessionOrder: [String]?, perform: @escaping (SidebarDrop.Move) -> Void) -> some View {
-        modifier(SidebarRowDragDrop(drags: drags, conversation: conversation, target: target, tree: tree, sessionOrder: sessionOrder,
-                                    perform: perform))
+                         perform: @escaping (SidebarDrop.Move) -> Void) -> some View {
+        modifier(SidebarRowDragDrop(drags: drags, conversation: conversation, target: target, perform: perform))
     }
 }
 
@@ -192,10 +190,10 @@ extension View {
     /// `sidebarDragDrop` when the host has workspaces (`on`); otherwise the
     /// row as before, still draggable out of the window on iPads.
     @ViewBuilder func sidebarRowDrag(_ on: Bool, drags: SidebarDrop.Item?, conversation: WindowModel.Conversation?,
-                                     target: SidebarDrop.Target, tree: SidebarTree, sessionOrder: [String]?,
+                                     target: SidebarDrop.Target,
                                      perform: @escaping (SidebarDrop.Move) -> Void) -> some View {
         if on {
-            sidebarDragDrop(drags: drags, conversation: conversation, target: target, tree: tree, sessionOrder: sessionOrder, perform: perform)
+            sidebarDragDrop(drags: drags, conversation: conversation, target: target, perform: perform)
         } else if let conversation {
             modifier(OpenInNewWindow(conversation: conversation))
         } else {

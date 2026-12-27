@@ -115,7 +115,7 @@ final class PaneCanvasController: UIViewController {
         edge.layer.cornerCurve = .continuous
         edge.layer.borderWidth = 1
         applyAccent()
-        #if DEBUG
+        #if DEBUG || PERF_HARNESS
         Self.all.add(self)
         #endif
         #if DEBUG || PERF_HARNESS
@@ -222,7 +222,7 @@ final class PaneCanvasController: UIViewController {
     /// the dividers' drag stands in until it settles. A one-off change (a
     /// pane added, the page first shown) is laid out at once, as before.
     private func freezesResize() -> Bool {
-        #if DEBUG
+        #if DEBUG || PERF_HARNESS
         // `-canvasLiveResize YES`: laid out at every step, as before (to compare).
         if Self.liveResize { return false }
         #endif
@@ -231,7 +231,7 @@ final class PaneCanvasController: UIViewController {
         return resizeFrozen || UIView.inheritedAnimationDuration > 0 || CACurrentMediaTime() - lastResize < 0.1
     }
 
-    #if DEBUG
+    #if DEBUG || PERF_HARNESS
     private static let liveResize = UserDefaults.standard.bool(forKey: "canvasLiveResize")
     #endif
 
@@ -243,7 +243,7 @@ final class PaneCanvasController: UIViewController {
         if !resizeFrozen {
             resizeFrozen = true
             beginPreview(divider: nil)
-            #if DEBUG
+            #if DEBUG || PERF_HARNESS
             debugLog("[canvas] resize: preview from \(Int(lastSize.width))x\(Int(lastSize.height))\(animation > 0 ? ", animated \(Int(animation * 1000)) ms" : "")")
             #endif
         }
@@ -270,7 +270,7 @@ final class PaneCanvasController: UIViewController {
         resizeSettle = nil
         UIView.performWithoutAnimation { layoutCanvas() }
         lastResize = 0
-        #if DEBUG
+        #if DEBUG || PERF_HARNESS
         debugLog("[canvas] resize settled at \(Int(lastSize.width))x\(Int(lastSize.height))")
         #endif
         endPreview(at: nil)
@@ -422,7 +422,7 @@ final class PaneCanvasController: UIViewController {
         previewDivider = id
         for card in previewCards.values { card.removeFromSuperview() }
         previewCards = [:]
-        #if DEBUG
+        #if DEBUG || PERF_HARNESS
         let began = Date()
         #endif
         for (pid, pane) in panes {
@@ -434,7 +434,7 @@ final class PaneCanvasController: UIViewController {
             preview.addSubview(card)
             previewCards[pid] = card
         }
-        #if DEBUG
+        #if DEBUG || PERF_HARNESS
         debugLog("[canvas] preview pictured \(panes.count) panes in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
         #endif
         UIView.performWithoutAnimation {
@@ -806,7 +806,7 @@ final class PaneCanvasController: UIViewController {
     #endif
 }
 
-#if DEBUG
+#if DEBUG || PERF_HARNESS
 extension PaneCanvasController {
     /// The canvases on screen (for `-demoActions` `canvas:` steps).
     static let all = NSHashTable<PaneCanvasController>.weakObjects()
@@ -1127,7 +1127,7 @@ final class DividerView: UIView {
         restyle()
     }
 
-    #if DEBUG
+    #if DEBUG || PERF_HARNESS
     func demoHover(_ on: Bool) { hovered = on; restyle() }
     #endif
 

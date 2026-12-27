@@ -102,7 +102,7 @@ final class AppModel {
     private(set) var hosts: [String: PairedHost] = [:]
     private(set) var stores: [String: AppStore] = [:]
     private var demoHosts: [String: DemoHost] = [:]
-    #if DEBUG
+    #if DEBUG || PERF_HARNESS
     /// The demo's computer behind a store (`-demoActions` `tick:` / `reply:`).
     func demoHost(_ id: String) -> DemoHost? { demoHosts[id] }
     #endif
@@ -860,7 +860,7 @@ enum PushEnv {
 @MainActor @Observable
 final class DraftBox {
     var text = "" {
-        didSet { if let persistKey, text != oldValue { Self.store(text, for: persistKey) } }
+        didSet { if let persistKey, text != oldValue { DraftKeeper.shared.keep(text, for: persistKey) } }
     }
     @ObservationIgnored let persistKey: String?
     @ObservationIgnored lazy var binding = Binding<String>(get: { [unowned self] in self.text },
@@ -875,15 +875,50 @@ final class DraftBox {
             debugLog("[draft] \(words.count) characters of an unfinished recording put back")
         }
         text = kept
-        if !kept.isEmpty { Self.store(kept, for: persistKey) }
+        if !kept.isEmpty { DraftKeeper.shared.keep(kept, for: persistKey) }
     }
 
-    private static let defaultsKey = "composerDrafts"
+    fileprivate static let defaultsKey = "composerDrafts"
+}
 
-    private static func store(_ text: String, for key: String) {
+/// Writes the unsent words to the settings a moment after the last key, not
+/// at each one: every write takes the whole table there and back through the
+/// system's settings service (12-26). At once when the app stops being in
+/// front, goes to the background or quits; a crash loses at most that moment.
+@MainActor
+private final class DraftKeeper {
+    static let shared = DraftKeeper()
+    private var waiting: [String: String] = [:]
+    private var timer: Task<Void, Never>?
+
+    private init() {
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification,
+                     UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { DraftKeeper.shared.flush() }
+            }
+        }
+    }
+
+    func keep(_ text: String, for key: String) {
+        waiting[key] = text
+        // Sent or cleared: not brought back by a crash in the next moment.
+        guard !text.isEmpty else { return flush() }
+        guard timer == nil else { return }
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { self?.flush() }
+        }
+    }
+
+    private func flush() {
+        timer?.cancel()
+        timer = nil
+        guard !waiting.isEmpty else { return }
         let d = UserDefaults.standard
-        var all = d.dictionary(forKey: defaultsKey) ?? [:]
-        all[key] = text.isEmpty ? nil : text
-        d.set(all, forKey: defaultsKey)
+        var all = d.dictionary(forKey: DraftBox.defaultsKey) ?? [:]
+        for (key, text) in waiting { all[key] = text.isEmpty ? nil : text }
+        waiting = [:]
+        d.set(all, forKey: DraftBox.defaultsKey)
     }
 }
