@@ -244,8 +244,10 @@ describe("taking over another harness' conversation", () => {
     other.native.set(pal.sessionId, "native-9");
     other.convs.push({ sessionId: "native-9", cwd: work, title: "Palo's own", at: Date.now(), said: [] });
     expect((await hub.pals.earlier()).items.some((i) => i.sessionId === "native-9")).toBe(false);
+    const asked = hub.pending.add({ source: { kind: "pal", id: pal.id, name: "x" }, title: "要不要发版", pal: pal.id });
     // Archived: listed once (as archived), and brought back on its harness.
     await hub.pals.end(pal.id, "app");
+    expect(hub.pending.get(asked.id)!.status).toBe("done"); // no answer can reach it now
     const items = (await hub.pals.earlier()).items.filter((i) => i.sessionId !== "conv-1");
     expect(items.map((i) => [i.kind, i.harness])).toEqual([["ended", "other"]]);
     const back = await hub.pals.resume({ key: items[0]!.key }, "app");

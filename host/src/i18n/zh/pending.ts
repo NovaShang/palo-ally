@@ -2,6 +2,7 @@
 export const zhPending = {
   "pending.decided": "已定",
   "pending.closed": "已经结束，没等到回答",
+  "pending.palGone": "提这件事的 agent 已经不在了",
   "pending.skipped": "跳过了",
   "pending.questions": "{q}（共 {n} 个问题）",
   "pending.allow": "允许",
@@ -16,6 +17,8 @@ export const zhPending = {
   "pending.tool.added": "已放进主人的「等你的事」（id: {id}），现在一共 {n} 件。主人方便时会在 App 里定，定了会作为消息告诉你。先继续别的，不要等。",
   "pending.tool.dup": "这件已经在清单里了（id: {id}），没有重复放。",
   "pending.tool.badTitle": "title 不能为空：写一句话，说清主人要定什么。",
+  "pending.tool.badExpires": "expires 看不懂：写成 YYYY-MM-DD HH:MM 或 YYYY-MM-DD，按主人的时间。没放进清单，改好再放一次。",
+  "pending.tool.pastExpires": "expires 已经过了，没放进清单。时间写错了就改好再放；真过了就不用主人定了。",
   "pending.tool.resolved": "已标为已定：{conclusion}。{rest}",
   "pending.tool.rest": "还剩 {n} 件：\n{lines}",
   "pending.tool.none": "清单里没有别的了。",
@@ -44,6 +47,8 @@ export const zhPending = {
   "pending.surface.turn":
     "[等你的事] 主人点了「聊这件」，想现在定：\nid: {id}\n来自：{source}\n要定的：{title}\n背景：{context}\n选项：{options}\n这件的卡片已经摆在对话最底下（背景、要定什么、选项都在上面）。用一两句补上你的看法或主人还需要知道的，不要重复卡片上的字，然后等主人回答。",
   "pending.talk.note": "（主人引用的是「等你的事」里的 {id}「{title}」。背景：{context}。选项：{options}。这句定下来了就用 resolve_pending 标掉；没定就接着聊。）",
+  "pending.open.note":
+    "（外壳附注，主人看不到。「等你的事」里你放的还有这些没定：\n{lines}\n主人这句话或前面的对话里已经定了的、已经过时的，用 resolve_pending 标掉。其余的不用管，也不要因为这条附注向主人提起清单。）",
   "pending.surface.none": "（无）",
   "pending.brief.stale": "\n\n这几件等主人定的事已经放了三天以上，这次在内容里提一句（一行就够），之后不再提：\n{lines}",
 };

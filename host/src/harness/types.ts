@@ -161,7 +161,7 @@ export interface ToolHandlers {
   remove_watch(args: { id: string }): Promise<string>;
   notify_user(args: { text: string; urgent?: boolean }): Promise<string>;
   // 等你的事 (pending.ts): a decision for the owner, kept by the host; non-blocking.
-  add_pending(args: { title: string; context?: string; options?: string[] }): Promise<string>;
+  add_pending(args: { title: string; context?: string; options?: string[]; expires?: string }): Promise<string>;
   resolve_pending(args: { id: string; conclusion: string }): Promise<string>;
   // 待办 (backlog.ts): the list of the folder it works in (or another, by path).
   backlog_add(args: { text: string; note?: string; folder?: string }): Promise<string>;

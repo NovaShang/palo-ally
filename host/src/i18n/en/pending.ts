@@ -3,6 +3,7 @@ import type { zhPending } from "../zh/pending.ts";
 export const enPending: Record<keyof typeof zhPending, string> = {
   "pending.decided": "Decided",
   "pending.closed": "Ended before it was answered",
+  "pending.palGone": "The agent that asked is gone",
   "pending.skipped": "Skipped",
   "pending.questions": "{q} ({n} questions)",
   "pending.allow": "Allow",
@@ -17,6 +18,8 @@ export const enPending: Record<keyof typeof zhPending, string> = {
   "pending.tool.added": "Put on the owner's pending list (id: {id}); {n} in all now. The owner decides in the app when convenient, and the decision comes back to you as a message. Carry on with other things; don't wait.",
   "pending.tool.dup": "That one is already on the list (id: {id}); not added twice.",
   "pending.tool.badTitle": "title can't be empty: one sentence saying what the owner must decide.",
+  "pending.tool.badExpires": "expires isn't a time I can read: write YYYY-MM-DD HH:MM or YYYY-MM-DD, in the owner's time. Not added; fix it and add it again.",
+  "pending.tool.pastExpires": "expires is already past, so it wasn't added. If the time is wrong, fix it and add it again; if it really has passed, there's nothing left to decide.",
   "pending.tool.resolved": "Marked decided: {conclusion}. {rest}",
   "pending.tool.rest": "{n} left:\n{lines}",
   "pending.tool.none": "Nothing else is on the list.",
@@ -45,6 +48,8 @@ export const enPending: Record<keyof typeof zhPending, string> = {
   "pending.surface.turn":
     "[Pending] The owner tapped \"Talk about this\" and wants to decide it now:\nid: {id}\nFrom: {source}\nTo decide: {title}\nBackground: {context}\nOptions: {options}\nIts card is already at the bottom of the conversation (background, what to decide, the options). Add a sentence or two with your view or what the owner still needs to know, without repeating the card's words, then wait for the answer.",
   "pending.talk.note": "(The owner is quoting {id} \"{title}\" from the pending list. Background: {context}. Options: {options}. If this settles it, close it with resolve_pending; if not, keep talking.)",
+  "pending.open.note":
+    "(A note from the shell; the owner doesn't see it. These items you put on the owner's pending list are still open:\n{lines}\nClose with resolve_pending any that this message or the conversation so far has already settled, or that are out of date. Leave the rest alone, and don't bring up the list because of this note.)",
   "pending.surface.none": "(none)",
   "pending.brief.stale": "\n\nThese items have waited for the owner's decision for over three days; mention them once in this run (one line is enough), not again after:\n{lines}",
 };

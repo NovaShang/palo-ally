@@ -5,7 +5,7 @@ import { FakeDriver } from "./fakeDriver.ts";
 import { probeOptions } from "../src/harness/claude.ts";
 import { ProbeScheduler, dueSlot, nextRunAt, probeHealth, type ProbeHost, type ProbeTrigger } from "../src/probe.ts";
 import type { Watch } from "../src/types.ts";
-import { inWindow, parseHHMM, zonedParts } from "../src/util.ts";
+import { inWindow, parseHHMM, zonedParts, zonedTime } from "../src/util.ts";
 import { WatchStore, scheduleText } from "../src/watches.ts";
 import { cleanup, tmpPaths } from "./helpers.ts";
 
@@ -52,6 +52,15 @@ function mk(over: Partial<ProbeHost> = {}) {
 }
 
 describe("time helpers", () => {
+  test("zonedTime: a wall-clock time in a zone, across its clock change; a date is the end of that day", () => {
+    expect(zonedTime("2026-01-01 07:30", "Asia/Shanghai")).toBe(Date.UTC(2025, 11, 31, 23, 30));
+    expect(zonedTime("2026-07-01", "America/Los_Angeles")).toBe(Date.UTC(2026, 6, 2, 6, 59));
+    // 2026-03-08 02:00: Los Angeles goes from -8 to -7
+    expect(zonedTime("2026-03-08 01:30", "America/Los_Angeles")).toBe(Date.UTC(2026, 2, 8, 9, 30));
+    expect(zonedTime("2026-03-08T03:30", "America/Los_Angeles")).toBe(Date.UTC(2026, 2, 8, 10, 30));
+    for (const bad of ["", "明天", "2026-02-30", "2026-13-01", "2026-01-01 25:00"]) expect(zonedTime(bad, "UTC")).toBeNull();
+  });
+
   test("zoned parts and windows", () => {
     const p = zonedParts(Date.UTC(2026, 0, 1, 7, 30), "Asia/Shanghai");
     expect(p.hour).toBe(15);

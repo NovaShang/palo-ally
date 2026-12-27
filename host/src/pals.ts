@@ -473,6 +473,7 @@ export class Pals {
       pals: this,
       ownerChannel: () => "app",
       ...(this.d.pending ? { pending: this.d.pending } : {}),
+      timezone: () => this.d.settings().timezone,
       ...(this.d.backlog ? { backlog: this.d.backlog } : {}),
       cwd: pal.rec.cwd,
       session: { id: pal.id, name: () => this.shownName(pal), card: (m, tool) => pal.card(m, tool), notice: (text) => pal.pushNotice(text) },

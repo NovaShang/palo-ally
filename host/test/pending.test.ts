@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Audit } from "../src/audit.ts";
 import { Bus } from "../src/bus.ts";
-import { CONTEXT_MAX, PendingStore, SNOOZE_AFTER_REMINDER_MS, STALE_MS } from "../src/pending.ts";
+import { CONTEXT_MAX, PendingStore, PUT_AWAY_MS, SNOOZE_AFTER_REMINDER_MS, STALE_MS } from "../src/pending.ts";
 import { handleRpc } from "../src/rpc.ts";
 import type { FakeScript } from "./fakeDriver.ts";
 import { cleanup, makeHub, tick, tmpPaths } from "./helpers.ts";
@@ -64,6 +64,70 @@ describe("PendingStore", () => {
     cleanup(paths);
   });
 
+  test("a week open with no brief to mention it: put away; one a session is stopped on, or a card's, stays", () => {
+    const { s, paths, now, events } = store();
+    const old = s.add({ source: { kind: "palo", name: "Palo" }, title: "周末去哪" });
+    const card = s.add({ source: { kind: "palo", name: "Palo" }, title: "发给妈妈吗", link: { kind: "allyDraft", id: "e_1" } });
+    const stopped = s.add({ source: { kind: "pal", id: "pal_1", name: "网站" }, title: "方案选哪个", blocking: true, questionId: "q_9" });
+    now.t += PUT_AWAY_MS - 1000;
+    s.sweep();
+    expect(s.open()).toHaveLength(3);
+    now.t += 2000;
+    events.length = 0;
+    s.sweep(); // on the host's own clock, no app asking
+    expect(events.map((e) => [e.id, e.status])).toEqual([[old.id, "snoozed"]]);
+    expect(s.open().map((i) => i.id)).toEqual([card.id, stopped.id]);
+    // put back by the owner: it stays a while
+    s.update(old.id, "reopen", "app");
+    s.sweep();
+    expect(s.get(old.id)!.status).toBe("open");
+    cleanup(paths);
+  });
+
+  test("mentioned by a brief late in the week: it still gets its days after that", () => {
+    const { s, paths, now } = store();
+    const old = s.add({ source: { kind: "palo", name: "Palo" }, title: "周末去哪" });
+    now.t += PUT_AWAY_MS - 3600_000;
+    expect(s.takeStale()).toHaveLength(1);
+    now.t += 2 * 24 * 3600_000;
+    s.sweep();
+    expect(s.get(old.id)!.status).toBe("open");
+    cleanup(paths);
+  });
+
+  test("past its time: put away; the time stays the store's own; put back, it has none", () => {
+    const { s, paths, now } = store();
+    const a = s.add({ source: { kind: "palo", name: "Palo" }, title: "今天四点的会去不去", expiresAt: now.t + 3600_000 });
+    expect(a).not.toHaveProperty("expiresAt");
+    // said again with another time: the item has the new one
+    s.add({ source: { kind: "palo", name: "Palo" }, title: "今天四点的会去不去", expiresAt: now.t + 7200_000 });
+    now.t += 3600_000;
+    s.sweep();
+    expect(s.get(a.id)!.status).toBe("open");
+    now.t += 3600_000;
+    s.sweep();
+    expect(s.get(a.id)!.status).toBe("snoozed");
+    s.update(a.id, "reopen", "app");
+    s.sweep();
+    expect(s.get(a.id)!.status).toBe("open");
+    cleanup(paths);
+  });
+
+  test("an agent gone: what it asked closes for good; others' stay", () => {
+    const { s, paths } = store();
+    const mine = s.add({ source: { kind: "pal", id: "pal_1", name: "网站" }, title: "首页用哪张图", pal: "pal_1" });
+    const away = s.add({ source: { kind: "pal", id: "pal_1", name: "网站" }, title: "要不要发版", pal: "pal_1" });
+    const other = s.add({ source: { kind: "pal", id: "pal_2", name: "报销" }, title: "这张票报不报", pal: "pal_2" });
+    s.update(away.id, "snooze", "app");
+    s.palGone("pal_1");
+    for (const id of [mine.id, away.id]) expect(s.get(id)).toMatchObject({ status: "done", conclusion: "提这件事的 agent 已经不在了" });
+    expect(() => s.update(mine.id, "reopen", "app")).toThrow();
+    expect(s.get(other.id)!.status).toBe("open");
+    s.reconcilePals((id) => id !== "pal_2");
+    expect(s.get(other.id)!.status).toBe("done");
+    cleanup(paths);
+  });
+
   test("a session's question and permission prompt are blocking items, closed when answered", () => {
     const { s, bus, paths } = store();
     const q = { id: "q_1", items: [{ question: "方案选哪个？", header: "方案", options: [{ label: "A" }, { label: "B" }], multiSelect: false }], status: "pending", createdAt: 1, source: { kind: "pal", id: "pal_1", name: "网站" } };
@@ -116,6 +180,45 @@ describe("Hub: 等你的事", () => {
     expect(res).toContain("开报销帮手");
     expect(res).toContain("周四和王老师的会改不改时间"); // what's left
     expect(await tools.resolve_pending({ id: "p_nope", conclusion: "x" })).toContain("没有这件事");
+    cleanup(paths);
+  });
+
+  test("the owner's words bring what the assistant still has on the list: when it changed or an hour on, never with a command", async () => {
+    const { hub, paths, driver } = makeHub({ script: async (_t, ctx) => ctx.emit({ type: "assistant_text", text: "好", parentToolUseId: null }) });
+    const say = async (text: string) => {
+      hub.userMessage(text, "app");
+      await hub.idle();
+      return driver.last!.sent.at(-1)!;
+    };
+    expect(await say("在吗")).toBe("在吗");
+    const a = hub.pending.add({ source: { kind: "palo", name: "Palo" }, title: "周末去哪" });
+    hub.pending.add({ source: { kind: "pal", id: "pal_x", name: "网站" }, title: "首页用哪张图", pal: "pal_x" });
+    const first = await say("去海边吧");
+    expect(first).toStartWith("去海边吧\n\n");
+    expect(first).toContain(a.id);
+    expect(first).toContain("resolve_pending");
+    expect(first).not.toContain("首页用哪张图"); // the agent's own
+    expect(hub.chat.since(0).filter((m) => m.role === "user").at(-1)!.text).toBe("去海边吧"); // nothing of it shows
+    expect(await say("还有呢")).toBe("还有呢"); // said just now
+    const b = hub.pending.add({ source: { kind: "brief", id: "g", name: "晨报" }, title: "会改不改时间" });
+    expect(await say("嗯")).toContain(b.id); // changed
+    (hub as any).pendingNoted.at -= 3600_001;
+    expect(await say("/compact")).toBe("/compact");
+    expect(await say("好")).toContain(a.id); // an hour on
+    hub.pending.resolve(a.id, "海边", "assistant");
+    hub.pending.resolve(b.id, "不改", "assistant");
+    expect(await say("行")).toBe("行");
+    cleanup(paths);
+  });
+
+  test("add_pending with a time it runs out: read on the owner's clock; one it can't read, or past, isn't added", async () => {
+    const { hub, paths } = makeHub();
+    const tools = hub.toolHandlers();
+    expect(await tools.add_pending({ title: "去不去", expires: "明天下午" })).toContain("expires 看不懂");
+    expect(await tools.add_pending({ title: "去不去", expires: "2020-01-01" })).toContain("已经过了");
+    expect(hub.pending.open()).toHaveLength(0);
+    expect(await tools.add_pending({ title: "去不去", expires: "2099-01-01 18:00" })).toContain("已放进");
+    expect((hub.pending as any).items[0].expiresAt).toBe(Date.UTC(2099, 0, 1, 18, 0));
     cleanup(paths);
   });
 
