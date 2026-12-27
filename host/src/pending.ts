@@ -25,6 +25,8 @@ export const CONTEXT_MAX = 20_000;
 export const STALE_MS = 3 * 24 * 3600_000;
 /** Mentioned and still open this much later: put away (已收起), still listed. */
 export const SNOOZE_AFTER_REMINDER_MS = 4 * 24 * 3600_000;
+/** Open this long, mentioned or not (there may be no brief): put away too. */
+export const PUT_AWAY_MS = 7 * 24 * 3600_000;
 /** Done or ignored items are kept this long, then dropped. */
 const KEEP_CLOSED_MS = 30 * 24 * 3600_000;
 /** What the apps get of the closed ones (今天处理过 is the app's cut of these). */
@@ -34,7 +36,8 @@ const LIST_CLOSED_MS = 3 * 24 * 3600_000;
 interface PendingRecord extends PendingItem {
   watchId?: string; // added during a brief's run: linked to the brief's card once it's posted
   question?: string; // the assistant's own question it came from (its words go back with the answer)
-  ended?: boolean; // linked: its card was settled (it can't come back)
+  ended?: boolean; // its card was settled, or the agent it came from is gone (it can't come back)
+  expiresAt?: number; // past this there's nothing left to decide: put away then
 }
 
 export interface NewPending {
@@ -50,6 +53,7 @@ export interface NewPending {
   watchId?: string;
   question?: string;
   link?: PendingLink;
+  expiresAt?: number;
 }
 
 export class PendingStore {
@@ -105,7 +109,10 @@ export class PendingStore {
     const linked = n.link ? this.linked(n.link) : undefined;
     if (linked) return wire(linked);
     const dup = !n.link && this.items.find((i) => i.status === "open" && !i.link && sameSource(i.source, n.source) && i.title === title);
-    if (dup) return wire(dup);
+    if (dup) {
+      if (n.expiresAt && dup.expiresAt !== n.expiresAt) (dup.expiresAt = n.expiresAt), this.persist();
+      return wire(dup);
+    }
     const options = (n.options ?? []).map((o) => String(o).trim()).filter(Boolean).slice(0, 6);
     const item: PendingRecord = {
       id: newId("p_"),
@@ -123,6 +130,7 @@ export class PendingStore {
       ...(n.watchId ? { watchId: n.watchId } : {}),
       ...(n.question ? { question: n.question } : {}),
       ...(n.link ? { link: { kind: n.link.kind, id: n.link.id } } : {}),
+      ...(n.expiresAt ? { expiresAt: n.expiresAt } : {}),
     };
     this.items.push(item);
     this.audit.log("pending.added", { id: item.id, source: item.source.kind, ...(item.source.id ? { sourceId: item.source.id } : {}), blocking: item.blocking });
@@ -159,6 +167,7 @@ export class PendingStore {
       delete item.resolvedAt;
       delete item.conclusion;
       delete item.remindedAt;
+      delete item.expiresAt;
       item.createdAt = Math.max(item.createdAt, this.now() - STALE_MS + 3600_000);
     } else throw new Error(t("pending.err.action"));
     this.audit.log("pending.updated", { id, action, by });
@@ -184,16 +193,48 @@ export class PendingStore {
     return stale.map(wire);
   }
 
-  /** Mentioned in a brief and still open days later: put away. */
+  /**
+   * Put away by themselves: past the time given for them; mentioned in a
+   * brief and still open days later; open a week with no brief to mention
+   * them. One a session is stopped on stays until it's answered, and a
+   * card's goes with its card.
+   */
   sweep(): void {
-    const cutoff = this.now() - SNOOZE_AFTER_REMINDER_MS;
+    const now = this.now();
     for (const i of this.items) {
-      if (i.status !== "open" || !i.remindedAt || i.remindedAt > cutoff) continue;
+      if (i.status !== "open" || i.blocking) continue;
+      const over = i.expiresAt !== undefined && i.expiresAt <= now;
+      const old = i.remindedAt ? i.remindedAt <= now - SNOOZE_AFTER_REMINDER_MS : !i.link && i.createdAt <= now - PUT_AWAY_MS;
+      if (!over && !old) continue;
       i.status = "snoozed";
       i.resolvedAt = this.now();
       this.audit.log("pending.snoozed", { id: i.id, by: "auto" });
       this.changed(i);
     }
+  }
+
+  /**
+   * An agent archived, removed or handed back to the terminal: no answer can
+   * reach it any more, so what it asked closes. (Its questions and prompts
+   * close with its process.)
+   */
+  palGone(palId: string): void {
+    for (const i of this.items) {
+      if (i.source.kind !== "pal" || i.source.id !== palId || i.ended || i.link || i.questionId || i.approvalId) continue;
+      if (i.status !== "open" && i.status !== "snoozed") continue;
+      i.ended = true;
+      i.status = "done";
+      i.conclusion = t("pending.palGone");
+      i.resolvedAt = this.now();
+      this.audit.log("pending.palGone", { id: i.id, pal: palId });
+      this.changed(i);
+    }
+  }
+
+  /** After a restart: the items of agents that left before now close as well. */
+  reconcilePals(has: (palId: string) => boolean): void {
+    const gone = new Set(this.items.flatMap((i) => (i.source.kind === "pal" && i.source.id && !has(i.source.id) ? [i.source.id] : [])));
+    for (const id of gone) this.palGone(id);
   }
 
   /**
@@ -362,7 +403,7 @@ function sameSource(a: PendingSource, b: PendingSource): boolean {
 
 // The item as the apps get it (no store-only fields).
 function wire(i: PendingRecord): PendingItem {
-  const { watchId: _w, question: _q, ended: _e, ...rest } = i;
+  const { watchId: _w, question: _q, ended: _e, expiresAt: _x, ...rest } = i;
   return { ...rest, source: { ...rest.source }, ...(rest.link ? { link: { ...rest.link } } : {}) };
 }
 

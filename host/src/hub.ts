@@ -53,6 +53,12 @@ import { FileWatches } from "./fileWatch.ts";
 import { Presence } from "./presence.ts";
 
 
+/** How often items past their time are put away (等你的事). */
+const PENDING_SWEEP_MS = 5 * 60_000;
+/** The assistant is told again what it still has on the owner's list, unchanged, after this long. */
+const PENDING_NOTE_MS = 3600_000;
+/** At most this many of them, the newest. */
+const PENDING_NOTE_MAX = 12;
 /** How long a pairing link from pair_link / pair.invite works (the relay's longest window). */
 export const PAIR_INVITE_TTL_SEC = 300;
 
@@ -92,6 +98,8 @@ export class Hub {
   readonly questions: QuestionManager;
   /** 等你的事: what the owner must decide (pending.ts). */
   readonly pending: PendingStore;
+  private pendingTimer: ReturnType<typeof setInterval> | null = null;
+  private pendingNoted = { ids: "", at: 0 };
   /** 待办: what the owner wants done later, one list per folder (backlog.ts). */
   readonly backlog: BacklogStore;
   readonly watches: WatchStore;
@@ -534,7 +542,10 @@ export class Hub {
       workspaceExists: (id) => this.workbench?.exists(id) ?? false,
       shownIds: () => this.workbench?.shownIds() ?? new Set<string>(),
       workspaceJoin: (workspaceId, palId) => this.workbench?.join(workspaceId, palId),
-      palGone: (palId) => this.workbench?.gone(palId),
+      palGone: (palId) => {
+        this.workbench?.gone(palId);
+        this.pending.palGone(palId);
+      },
       palAdded: (palId) => this.workbench?.added(palId),
       log: this.log,
       ...deps.pals,
@@ -564,6 +575,7 @@ export class Hub {
     });
     // The last process' questions and prompts are closed: so are their items.
     this.pending.reconcile((i) => (i.questionId ? this.questions.get(i.questionId)?.status === "pending" : this.approvals.get(i.approvalId ?? "")?.status === "pending"));
+    this.pending.reconcilePals((id) => this.pals.list().some((p) => p.id === id));
     // The other cards waiting on the owner are items too (pendingLinks.ts):
     // one for each waiting now, the ones settled meanwhile closed.
     new PendingLinks({
@@ -600,6 +612,9 @@ export class Hub {
     this.planUsage.start();
     this.limits.start();
     this.creditGuard.start();
+    this.pending.sweep();
+    this.pendingTimer ??= setInterval(() => this.pending.sweep(), PENDING_SWEEP_MS);
+    (this.pendingTimer as any).unref?.();
     if (opts.probe !== false) {
       // Work handed to agents: the host follows it itself.
       this.handoffs.start();
@@ -636,6 +651,8 @@ export class Hub {
     this.planUsage.stop();
     this.limits.stop();
     this.creditGuard.stop();
+    if (this.pendingTimer) clearInterval(this.pendingTimer);
+    this.pendingTimer = null;
     this.conversation.stopIdleCompact();
     this.backlog.close();
     this.fileWatches.stop();
@@ -730,7 +747,8 @@ export class Hub {
       const m = a.kind === "image" ? this.media.read(a.id) : null;
       return m ? [{ mediaType: m.mediaType, data: m.data }] : [];
     });
-    this.conversation.sendOwner(this.ownerBody(msg) + (extra.note ? `\n\n${extra.note}` : ""), channel, wechat, images, uuid);
+    const note = extra.note ?? (msg.text.startsWith("/") ? "" : this.pendingOpenNote());
+    this.conversation.sendOwner(this.ownerBody(msg) + (note ? `\n\n${note}` : ""), channel, wechat, images, uuid);
     return msg;
   }
 
@@ -1054,6 +1072,21 @@ export class Hub {
     if (!item || item.status !== "open") return {};
     const none = t("pending.surface.none");
     return { note: t("pending.talk.note", { id, title: item.title, context: item.context ?? none, options: item.options?.join(" / ") ?? none }) };
+  }
+
+  /**
+   * With the owner's words, for the assistant only: what it put on their
+   * list itself that's still open. What's settled in conversation leaves the
+   * list only if the assistant closes it, and it forgets. Said when the list
+   * has changed since it last was, or after an hour; not with every message.
+   */
+  private pendingOpenNote(): string {
+    const open = this.pending.open().filter((i) => !i.blocking && !i.link && i.source.kind !== "pal" && i.source.kind !== "session");
+    if (!open.length) return "";
+    const ids = open.map((i) => i.id).join(" ");
+    if (ids === this.pendingNoted.ids && Date.now() - this.pendingNoted.at < PENDING_NOTE_MS) return "";
+    this.pendingNoted = { ids, at: Date.now() };
+    return t("pending.open.note", { lines: pendingLines(open.slice(-PENDING_NOTE_MAX)) });
   }
 
   surfacePending(id: string, channel: Channel): ChatMessage {

@@ -8,7 +8,7 @@ import type { TaskTracker } from "./tasks.ts";
 import type { HandoffTracker } from "./handoffs.ts";
 import { scheduleText, type WatchStore } from "./watches.ts";
 import { nextRunAt } from "./probe.ts";
-import { hhmm, zonedParts } from "./util.ts";
+import { hhmm, zonedParts, zonedTime } from "./util.ts";
 import type { WechatChannel } from "./channels/types.ts";
 import type { MediaStore } from "./media.ts";
 import type { Allies } from "./allies.ts";
@@ -169,7 +169,7 @@ export interface SessionSink {
   notice: (text: string) => ChatMessage;
 }
 
-export type DeliveryDeps = Pick<ShellToolDeps, "artifacts" | "chat" | "router" | "audit" | "wechat" | "media" | "pals" | "ownerChannel" | "cwd" | "pending" | "pendingOrigin" | "backlog"> & {
+export type DeliveryDeps = Pick<ShellToolDeps, "artifacts" | "chat" | "router" | "audit" | "wechat" | "media" | "pals" | "ownerChannel" | "cwd" | "pending" | "pendingOrigin" | "backlog" | "timezone"> & {
   /** Set for a session's tools; absent for the assistant's. */
   session?: SessionSink;
 };
@@ -256,10 +256,13 @@ export function makeDeliveryTools(d: DeliveryDeps): DeliveryToolHandlers {
       return notifyResultText(r);
     },
     // 等你的事: the item is the host's to keep; the call never waits for the owner.
-    add_pending: async ({ title, context, options }) => {
+    add_pending: async ({ title, context, options, expires }) => {
       const store = d.pending;
       if (!store) return t("pending.err.none");
       if (!String(title ?? "").trim()) return t("pending.tool.badTitle");
+      const until = expires?.trim() ? zonedTime(expires, d.timezone?.() ?? "UTC") : undefined;
+      if (until === null) return t("pending.tool.badExpires");
+      if (until !== undefined && until <= Date.now()) return t("pending.tool.pastExpires");
       const origin = session ? { source: { kind: "pal" as const, id: session.id, name: session.name() } } : (d.pendingOrigin?.() ?? { source: { kind: "palo" as const, name: "Palo" } });
       const before = store.open().length;
       const item = store.add({
@@ -267,6 +270,7 @@ export function makeDeliveryTools(d: DeliveryDeps): DeliveryToolHandlers {
         title,
         context,
         options,
+        ...(until ? { expiresAt: until } : {}),
         ...(session ? { pal: session.id } : {}),
         // The assistant's words the owner last saw: 看原文 goes there.
         ...(!session && !origin.watchId ? { messageId: lastAssistantMessage(d.chat) } : {}),

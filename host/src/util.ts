@@ -144,6 +144,26 @@ export function zonedParts(ms: number, timeZone: string): ZonedParts {
   };
 }
 
+/**
+ * The moment of "2026-12-28 18:00" on the wall clock of that zone; a date
+ * alone is the end of that day. null: not a time like that.
+ */
+export function zonedTime(s: string, timeZone: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?$/.exec(s.trim());
+  if (!m) return null;
+  const [y, mo, d, h, min] = [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ? Number(m[4]) : 23, m[5] ? Number(m[5]) : 59];
+  if (h > 23 || min > 59) return null;
+  const want = Date.UTC(y, mo - 1, d, h, min);
+  if (new Date(want).getUTCDate() !== d || new Date(want).getUTCMonth() !== mo - 1) return null;
+  // The zone's offset at about that time; once more, for a clock change in between.
+  let at = want;
+  for (let i = 0; i < 2; i++) {
+    const p = zonedParts(at, timeZone);
+    at += want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  }
+  return at;
+}
+
 /** HH:MM of a zoned time. */
 export const hhmm = (p: Pick<ZonedParts, "hour" | "minute">): string => `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
 
