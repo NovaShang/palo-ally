@@ -82,9 +82,9 @@ struct AssistantAvatarCanvas: View {
         let _ = calm
         let paused = !onScreen || scenePhase == .background || tempo == .still || Self.held
         let interval: Double = reduceMotion ? 0.5 : tempo.interval
-        TimelineView(.animation(minimumInterval: interval, paused: paused)) { ctx in
+        BeatView(interval: interval, paused: paused) { now in
             let u = engine.frame(
-                now: ctx.date.timeIntervalSinceReferenceDate,
+                now: now.timeIntervalSinceReferenceDate,
                 theme: theme, hostID: hostID, live: live,
                 typingPulse: input?.typingPulse ?? 0,
                 recording: input?.recording ?? false, level: input?.level ?? 0,
@@ -124,6 +124,10 @@ struct AssistantAvatarCanvas: View {
         // control-center pull on iPhone) still shows the pair, one step
         // calmer; at rest it holds still. A Mac window nobody can see
         // (covered, minimized, on another Space) doesn't draw at all.
+        #if PERF_HARNESS
+        // `-alwaysFront YES`: as in the window in front (a measured window opens behind the others).
+        if UserDefaults.standard.bool(forKey: "alwaysFront") { return tempo }
+        #endif
         if scenePhase == .inactive { tempo = tempo.calmer }
         #if targetEnvironment(macCatalyst)
         let mac = MacAppActivity.shared

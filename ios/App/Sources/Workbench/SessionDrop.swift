@@ -78,12 +78,19 @@ struct SessionDropCanvas: View {
         // rate while another app is in front (as Palo's orb does).
         var paused = (resting && !lively) || scenePhase == .background
         var interval = lively ? 1.0 / 30 : 1.0 / 10
-        #if targetEnvironment(macCatalyst)
-        if !MacAppActivity.shared.visible { paused = true }
-        if !MacAppActivity.shared.frontmost { interval = 1.0 / 10 }
+        #if PERF_HARNESS
+        let front = UserDefaults.standard.bool(forKey: "alwaysFront")
+        #else
+        let front = false
         #endif
-        return TimelineView(.animation(minimumInterval: interval, paused: paused)) { ctx in
-            let u = engine.frame(now: ctx.date.timeIntervalSinceReferenceDate, state: state, neutral: neutral, color: listenColor, voiceLevel: voiceLevel,
+        #if targetEnvironment(macCatalyst)
+        if !front {
+            if !MacAppActivity.shared.visible { paused = true }
+            if !MacAppActivity.shared.frontmost { interval = 1.0 / 10 }
+        }
+        #endif
+        return BeatView(interval: interval, paused: paused) { now in
+            let u = engine.frame(now: now.timeIntervalSinceReferenceDate, state: state, neutral: neutral, color: listenColor, voiceLevel: voiceLevel,
                                  reduceMotion: reduceMotion, dark: scheme == .dark, scale: Float(displayScale))
             GeometryReader { geo in
                 let side = min(geo.size.width, geo.size.height)
