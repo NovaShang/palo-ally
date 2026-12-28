@@ -188,12 +188,14 @@ describe("a session's tools that reach the owner", () => {
       "backlog_add", "backlog_list", "backlog_start", "backlog_edit", "backlog_move", "backlog_done",
     ]);
     expect(main.disallowedTools).toEqual(["CronCreate", "CronDelete", "CronList", "ScheduleWakeup"]);
-    // Claude Code's own Artifact is off in sessions started through the SDK; the host turns it on for the assistant (the owner's environment wins), not for a Pal.
+    // Claude Code's own Artifact is off in sessions started through the SDK; the host turns it on for the assistant and for a Pal (the owner's environment wins).
     const mainOpts = { ...(palOpts(t) as any), tools: {} as any, paloSend: undefined, sessionTools: undefined };
     expect((sessionOptions({ ...mainOpts, baseEnv: {} }) as any).env).toMatchObject({ CLAUDE_CODE_ARTIFACT: "1", CLAUDE_CODE_ARTIFACT_AUTO_OPEN: "0" });
     expect((sessionOptions({ ...mainOpts, baseEnv: { CLAUDE_CODE_ARTIFACT: "0" } }) as any).env.CLAUDE_CODE_ARTIFACT).toBe("0");
     expect(main.allowedTools ?? []).not.toContain("Artifact");
-    expect((sessionOptions({ ...(palOpts(t) as any), baseEnv: {} }) as any).env.CLAUDE_CODE_ARTIFACT).toBeUndefined();
+    expect((sessionOptions({ ...(palOpts(t) as any), baseEnv: {} }) as any).env).toMatchObject({ CLAUDE_CODE_ARTIFACT: "1", CLAUDE_CODE_ARTIFACT_AUTO_OPEN: "0" });
+    expect((sessionOptions({ ...(palOpts(t) as any), baseEnv: { CLAUDE_CODE_ARTIFACT: "0" } }) as any).env.CLAUDE_CODE_ARTIFACT).toBe("0");
+    expect(sdk.allowedTools).not.toContain("Artifact"); // publishing to claude.ai asks as any tool does
     await t.hub.pals.stopAndWait();
   });
 
