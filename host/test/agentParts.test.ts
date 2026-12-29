@@ -5,7 +5,7 @@ import { RecordTasks } from "../src/agent/taskProjection.ts";
 import { TranscriptSink } from "../src/agent/outputSink.ts";
 
 describe("TurnLedger", () => {
-  test("adds, consumes in the order asked, expires, and splits what the harness took after a stall", () => {
+  test("adds, consumes in the order asked, and expires", () => {
     const l = new TurnLedger<{ text: string; at: number }>();
     l.add("a", { text: "一", at: 1 });
     l.add("b", { text: "二", at: 2 });
@@ -17,10 +17,6 @@ describe("TurnLedger", () => {
     l.add("d", { text: "四", at: 4 });
     l.expire((_u, p) => p.at < 3);
     expect(l.uuids()).toEqual(["d"]);
-    l.add("e", { text: "五", at: 5 });
-    const s = l.split((u) => u === "d");
-    expect(s.taken.map(([u]) => u)).toEqual(["d"]);
-    expect(s.untaken.map(([u]) => u)).toEqual(["e"]);
     l.clear();
     expect(l.size).toBe(0);
   });

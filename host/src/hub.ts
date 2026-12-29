@@ -33,8 +33,6 @@ import { MediaStore } from "./media.ts";
 import { briefTitle, ensureMorningBrief, isBriefTitle } from "./brief.ts";
 import { HandoffTracker } from "./handoffs.ts";
 import { claudeConfigDir } from "./harness/claude/paths.ts";
-import { readRegistry } from "./harness/claude/registry.ts";
-import { StallWatch, type StallWatchDeps, WATCHDOG_DEFAULTS, apiSockets, diagnoseInto } from "./stallWatch.ts";
 import { PowerWatcher, type PowerReading, readPower } from "./power.ts";
 import { Updater, type UpdaterDeps } from "./update.ts";
 import { type Usage, UsageLedger } from "./usage.ts";
@@ -78,7 +76,6 @@ export interface HubDeps {
   allies?: Partial<AlliesDeps>; // tests connect hosts in memory and move the clock
   sessions?: Partial<SessionsDeps>; // tests fake the claude CLI, the clock and whether the owner is away
   pals?: Partial<PalsDeps>; // tests fake how Pals start, the registry and the timing
-  stallWatch?: Partial<StallWatchDeps>; // tests drive the watchdog's clock and checks
   forkSession?: ForkSession; // tests copy sessions in their own Claude Code folder
   auth?: Partial<AuthDeps>; // tests fake the login process and Claude Code's answers
   limits?: Partial<LimitDeps>; // tests move the clock and the few seconds between those going on
@@ -121,7 +118,6 @@ export class Hub {
   readonly files: FileBrowser;
   /** Previews following their file on disk (`files.watch`). */
   readonly fileWatches: FileWatches;
-  readonly stallWatch: StallWatch;
   /** Claude Code's login: noticed when it runs out, signed in again from the phone (auth.ts). */
   readonly auth: AuthWatch;
   /** How much of the plan of this computer's login is used. */
@@ -344,15 +340,6 @@ export class Hub {
       statusChanged: () => this.emitStatus(),
       // Pals reach the assistant (and it them) by this name with SendMessage.
       peerName: () => PALO_NAME,
-      pid: () => {
-        const sid = this.runtime.data.sessionId;
-        if (!sid) return undefined;
-        try {
-          return readRegistry(`${claudeDir}/sessions`).find((e) => e.sessionId === sid)?.pid;
-        } catch {
-          return undefined;
-        }
-      },
       handoffsInFlight: () => this.handoffs.inFlight(),
       onGoalResult: (id, text) => {
         const w = this.watches.get(id);
@@ -559,20 +546,6 @@ export class Hub {
       palsChanged: () => this.pals.emitNow(),
       log: this.log,
     });
-    // The stall watchdog: the assistant's own process and every Pal's.
-    this.stallWatch = new StallWatch({
-      targets: () => [this.conversation.stallTarget(), ...this.pals.stallTargets()],
-      config: () => ({ ...WATCHDOG_DEFAULTS, ...this.config.watchdog }),
-      notify: (text) => {
-        const msg = this.chat.add({ role: "assistant", kind: "notice", text, channel: "system", proactive: true });
-        void this.router.proactive(msg, { title: t("stall.title") }).catch(() => {});
-      },
-      audit: (type, data) => this.audit.log(type, data),
-      sockets: apiSockets,
-      diagnose: (pid, name) => diagnoseInto(`${this.paths.logs}/stalls`, pid, name),
-      log: (s) => this.log(s),
-      ...deps.stallWatch,
-    });
     // The last process' questions and prompts are closed: so are their items.
     this.pending.reconcile((i) => (i.questionId ? this.questions.get(i.questionId)?.status === "pending" : this.approvals.get(i.approvalId ?? "")?.status === "pending"));
     this.pending.reconcilePals((id) => this.pals.list().some((p) => p.id === id));
@@ -625,8 +598,6 @@ export class Hub {
       this.sessions.start();
       // Every Pal comes back: they stay up so SendMessage always reaches them.
       this.pals.start();
-      // A session stuck mid-work is restarted and resumed, the owner told.
-      this.stallWatch.start();
       // The owner's earlier messages, matched in the transcript, so they can be gone back to.
       const t = setTimeout(() => {
         const n = this.backfillOwnerUuids();
@@ -646,7 +617,6 @@ export class Hub {
     this.allies.stop();
     this.sessions.stop();
     this.pals.stop();
-    this.stallWatch.stop();
     this.auth.stop();
     this.planUsage.stop();
     this.limits.stop();

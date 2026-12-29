@@ -53,11 +53,6 @@ export class TurnQueue {
     this.pump();
   }
 
-  /** Goes first (the turn a stall cut off, asked to go on). */
-  first(turn: Turn): void {
-    this.queue.unshift(turn);
-  }
-
   has(pred: (t: Turn) => boolean): boolean {
     return this.queue.some(pred);
   }

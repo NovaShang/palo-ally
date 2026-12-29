@@ -275,7 +275,6 @@ d("live: Pals run by the host", () => {
       await waitFor("its registry entry to go", () => !readRegistry(join(claudeDir, "sessions")).some((e) => e.sessionId === bgSid), 20_000, 100);
       const saved = (JSON.parse(readFileSync(paths.pals, "utf8")).pals as PalRecord[]).find((r) => r.id === bgPal.id)!;
       expect(saved).toMatchObject({ status: "asleep", sessionId: bgSid });
-      expect(hub.pals.stallTargets().some((s) => s.key === bgPal.id)).toBe(false);
       // the owner's words wake it: the same session resumes, then they go in
       const t1 = Date.now();
       const sent = await hub.pals.send(bgPal.id, "Without using any tools: what is the codeword I asked you to remember at the very start? Reply with just the word.");

@@ -92,10 +92,6 @@ export class DshSession implements MainSession {
     return this._closed;
   }
 
-  get lastActivity(): number {
-    return this.peer.lastActivity;
-  }
-
   ready(): Promise<void> {
     return this.up;
   }

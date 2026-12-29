@@ -156,11 +156,6 @@ export interface Config {
   // apply), else directly; helperApp: where the helper is, if not in
   // ~/Applications or /Applications.
   pals: { launch: "auto" | "direct"; helperApp?: string };
-  // The stall watchdog (stallWatch.ts): a session with work in it that shows
-  // no progress for stallMinutes (toolMinutes while a tool call like a long
-  // Bash runs) is killed and resumed, the owner told; at most
-  // maxRestartsPerHour per session, then the owner is told instead.
-  watchdog: { enabled: boolean; stallMinutes: number; toolMinutes: number; maxRestartsPerHour: number };
   // extra environment for the harness, e.g. ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN for third-party models
   env?: Record<string, string>;
   settings: Settings;
@@ -190,7 +185,6 @@ export function defaultConfig(): Config {
     },
     extraMcpServers: {},
     pals: { launch: "auto" },
-    watchdog: { enabled: true, stallMinutes: 10, toolMinutes: 60, maxRestartsPerHour: 3 },
     settings: {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Los_Angeles",
       quietHours: { start: "23:00", end: "08:00" },
@@ -247,6 +241,7 @@ export function loadConfig(paths: Paths): Config {
   const saved = readJson<Partial<Config>>(paths.config, {});
   const cfg = deepMerge(defaultConfig(), saved) as Config;
   delete (cfg.settings as any).maxProactivePerDay; // removed 2026-10-04 (runaway guard instead)
+  delete (cfg as any).watchdog; // removed 2026-12-29 (nothing is restarted for being quiet any more)
   delete (cfg.settings as any).avatar; // removed 2026-10-05 (one avatar form; color is the choice)
   delete (cfg.session as any).rollAfterTokens; // 2026-10-06: native compaction instead of rolling sessions
   delete (cfg.session as any).compactAfterTokens; // 2026-10-18: Claude Code compacts at session.compactWindowTokens

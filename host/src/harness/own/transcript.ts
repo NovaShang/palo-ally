@@ -87,15 +87,6 @@ export class OwnTranscripts {
       // Nothing reaches it but through the host: there is nothing else to follow.
       follow: () => ({ start() {}, poke() {}, stop() {} }),
       entryMessage: (e, map) => entryMessage(e as OwnEntry, map),
-      took: (ref, uuid) => this.read(ref).some((e) => e.uuid === uuid),
-      growth: (ref) => {
-        try {
-          const st = statSync(this.path(ref));
-          return `${st.size}:${st.mtimeMs}`;
-        } catch {
-          return "";
-        }
-      },
       size: (ref) => {
         try {
           return statSync(this.path(ref)).size;

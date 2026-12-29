@@ -31,7 +31,6 @@ import { peerWrap } from "./harness/claude/process.ts";
 import type { QuestionManager } from "./questions.ts";
 import type { Router } from "./router.ts";
 import type { Sessions } from "./sessions.ts";
-import type { StallTarget } from "./stallWatch.ts";
 import type { Attachment, ChatMessage, EarlierItem, HelperProposal, Pal, PalAdoptProposal, RecentSession } from "./types.ts";
 import { NoDesktop, defaultOpenTerminal, loginShell, removeTerminalFile, sweepTerminalFiles, terminalFile, terminalScript, writeTerminalFile } from "./terminal.ts";
 import { DonePushes } from "./donePush.ts";
@@ -594,11 +593,6 @@ export class Pals {
       if (e instanceof HeldElsewhere) pal.stopFor("elsewhere", msg);
       else pal.stopFor("failed", t("pals.resumeFailed", { msg }));
     }
-  }
-
-  /** What the stall watchdog watches: the Pals that are awake. */
-  stallTargets(): StallTarget[] {
-    return [...this.pals.values()].filter((p) => p.awake).map((p) => p.stallTarget());
   }
 
   /** Nothing in flight in any Pal (safe to restart the host). */

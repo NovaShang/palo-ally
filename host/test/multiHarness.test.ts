@@ -152,7 +152,6 @@ describe("Palo's own transcript", () => {
     const page = await store.page(ref, { map, pick: (all) => all, limit: 50 });
     expect(page.map((m) => [m.role, m.text])).toEqual([["user", "hi (as typed)"], ["assistant", "hello\nthere"]]);
     expect(store.lastLine(store.tail(ref))).toBe("hello");
-    expect(store.took(ref, "u1")).toBe(true);
     expect(store.spentOn(ref, "2026-11-30", "UTC")).toBe(2);
   });
 });

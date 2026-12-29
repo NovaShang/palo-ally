@@ -10,17 +10,15 @@ import { type Config, type Paths, patchConfig } from "./config.ts";
 import { budgetNotice, friendlyError, limitNotice } from "./copy.ts";
 import { behaviorPrompt } from "./home.ts";
 import type { Harness, HarnessDriver, HarnessEvent, ImageInput, LimitHit, MainSession, ModelOption, SlashCommandInfo, ToolHandlers } from "./harness/types.ts";
-import { PALO_NAME } from "./pals.ts";
 import type { Router } from "./router.ts";
 import type { RuntimeState } from "./runtime.ts";
-import { WATCHDOG_DEFAULTS, killHard } from "./stallWatch.ts";
 import type { TaskTracker } from "./tasks.ts";
 import type { Channel, Task } from "./types.ts";
 import type { UsageLedger } from "./usage.ts";
 import { appendJsonl, truncate } from "./util.ts";
 import { ChatLogSink } from "./agent/outputSink.ts";
 import { TrackerTasks } from "./agent/taskProjection.ts";
-import { AgentSession, type LimitEvent, type ModelChoice, type ResultEvent, stallContinue } from "./agent/session.ts";
+import { AgentSession, type LimitEvent, type ModelChoice, type ResultEvent } from "./agent/session.ts";
 import { ASSISTANT_FLAGS } from "./agent/flags.ts";
 import { AllyTurn } from "./agent/allyTurn.ts";
 import { IdleCompact } from "./agent/idleCompact.ts";
@@ -33,15 +31,13 @@ import { type Turn, type TurnEnd, timing } from "./agent/turn.ts";
 
 type InFlightOwner = { origin: Channel; wechat?: WechatReplyTarget; sentAt?: number; text: string; images?: ImageInput[] };
 
-// What the assistant is told after the watchdog restarted it mid-turn (its own turn; a host-initiated one).
-const stallContinueProactive = (): string => t("stall.continueProactive");
-
 // Compaction (PRD §6.1): the host compacts a big context once the assistant
 // has been idle a while, at a clean break (agent/idleCompact.ts); Claude Code
 // compacts natively mid-work only near session.compactWindowTokens (passed as
 // its autoCompactWindow), the backstop. A clean break means nothing is running
 // or waiting and the owner has been quiet this long.
 export const COMPACT_QUIET_MS = 5 * 60_000;
+const UNANSWERED_MS = 20 * 60_000; // owner words never answered hold up the queue no longer than this
 // stripSkip removes the "[skip]" marker a proactive turn uses to stay silent.
 
 export interface ConversationDeps {
@@ -69,8 +65,6 @@ export interface ConversationDeps {
   statusChanged: () => void;
   // the session's name, which other sessions SendMessage it by
   peerName?: () => string;
-  /** Its process' pid, as Claude Code registered it (the stall watchdog's). */
-  pid?: () => number | undefined;
   // a schedule run answered: record it as the goal's progress line
   onGoalResult?: (watchId: string, text: string) => void;
   // work handed to another session the assistant is waiting on
@@ -131,8 +125,6 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
         now: () => Date.now(),
         open: () => ({ proc: this.open() }),
         startError: (why) => why,
-        pid: () => d.pid?.(),
-        killFrozen: (pid) => killHard(pid),
       },
       harness: d.harness,
       kept: d.runtime.data,
@@ -198,8 +190,8 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
     return !!this.ally?.inFlight;
   }
 
-  protected who(): { key: string; name: string; label: string } {
-    return { key: "main", name: this.d.config().settings.assistantName || PALO_NAME, label: "main session" };
+  protected label(): string {
+    return "main session";
   }
 
   protected changed(): void {
@@ -274,10 +266,8 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
 
   // Owner messages the harness never answered (e.g. lost in a crash) stop
   // blocking proactive turns after a while.
-  // (Not before the stall watchdog has had its chance to resend them.)
   private expirePending(): void {
-    const stall = this.d.config().watchdog?.stallMinutes ?? WATCHDOG_DEFAULTS.stallMinutes;
-    const cutoff = Date.now() - Math.max(10, 2 * stall) * 60_000;
+    const cutoff = Date.now() - UNANSWERED_MS;
     this.pending.expire((u, p) => (p.sentAt ?? 0) < cutoff && !this.current?.uuids?.includes(u));
   }
 
@@ -382,8 +372,7 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
       case "error":
         this.d.log(`harness error: ${e.message}`);
         this.host.close();
-        this.pending.clear();
-        this.forgetWaiting();
+        this.forgetWords();
         this.openTools.clear();
         // The Ally's message died with the process; the owner's held words didn't.
         if (this.ally?.active) this.ally.end("harness error");
@@ -410,8 +399,13 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
     this.d.limits?.heard(e);
   }
 
-  protected override resultDone(): void {
+  protected override settled(): void {
     if (this.ally?.active) this.ally.watch();
+  }
+
+  protected override wordsAnswered(): void {
+    this.d.statusChanged();
+    this.turnQueue?.next();
   }
 
   // Claude Code doesn't refuse a permission mode it can't run: it starts in
@@ -589,39 +583,6 @@ export class Conversation extends AgentSession<InFlightOwner, TrackerTasks, Chat
     return true;
   }
 
-  // ---------------- the stall watchdog ----------------
-
-  // Its turn goes on as the same kind of turn (agent/session.ts). An Ally's
-  // turn doesn't: its message died with the process, as after a crash; nor the
-  // host's own /compact.
-  protected goesOn(): boolean {
-    return !this.ally?.active && !this.current?.maintenance;
-  }
-
-  protected override frozenEnded(): void {
-    this.ally?.stalled();
-  }
-
-  protected goOn(turn: Turn | null, taken: InFlightOwner[]): boolean {
-    // The turn it was in (or the one it had just taken the owner's words for) goes on first.
-    const as: Pick<Turn, "origin" | "proactive" | "wechat" | "watchId"> | null = turn ?? (taken.length ? { origin: taken[0]!.origin, proactive: false, wechat: taken[0]!.wechat } : null);
-    if (!as) return false;
-    this.turnQueue?.first({
-      text: as.proactive ? stallContinueProactive() : stallContinue(),
-      origin: as.origin,
-      proactive: as.proactive,
-      wechat: as.wechat,
-      label: "resume",
-      ...(as.watchId ? { watchId: as.watchId } : {}),
-    });
-    return true;
-  }
-
-  protected override recovered(): void {
-    // The owner's words held for the Ally's turn go now, each as it would have.
-    for (const m of this.ally?.takeHeld() ?? []) this.sendOwner(m.text, m.origin, m.wechat, m.images, m.uuid);
-    this.turnQueue?.pump();
-  }
 
   // ---------------- stop ----------------
 

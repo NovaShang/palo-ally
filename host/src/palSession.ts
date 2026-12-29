@@ -13,7 +13,7 @@ import type { PendingRewind } from "./rewind.ts";
 import type { Attachment, CardSource, ChatMessage, Pal, PalAttention, PalStatus } from "./types.ts";
 import { stripTldrMarker } from "./tldr.ts";
 import { newId, sleep } from "./util.ts";
-import { AgentSession, type LimitEvent, type ModelChoice, type ResultEvent, type WentBack, stallContinue } from "./agent/session.ts";
+import { AgentSession, type LimitEvent, type ModelChoice, type ResultEvent, type WentBack } from "./agent/session.ts";
 import { AGENT_FLAGS } from "./agent/flags.ts";
 import { TranscriptSink } from "./agent/outputSink.ts";
 import { HeldElsewhere, type Holder, type OpenContext } from "./agent/processHost.ts";
@@ -574,21 +574,6 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
     return true;
   }
 
-  // ---------------- the stall watchdog ----------------
-
-  // Its turn goes on (agent/session.ts): it's told to, as by the assistant, in its conversation.
-  protected goesOn(): boolean {
-    return this.busy;
-  }
-
-  protected override restarted(): void {
-    this.notice(tr("pals.stuckRestarted"));
-  }
-
-  protected goOn(): Promise<boolean> {
-    return this.send(stallContinue(), { from: this.d.mapOptions().assistantName }).then(() => true);
-  }
-
   // ---------------- the owner's words ----------------
 
   /**
@@ -734,8 +719,8 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
     this.d.changed();
   }
 
-  protected who(): { key: string; name: string; label: string } {
-    return { key: this.rec.id, name: this.rec.name, label: `pal ${this.rec.name}:` };
+  protected label(): string {
+    return `pal ${this.rec.name}:`;
   }
 
   protected changed(): void {
@@ -833,8 +818,8 @@ export class PalSession extends AgentSession<{ text: string; from?: string; imag
     this.rec.lastUsedAt = this.d.now();
   }
 
-  protected override resultDone(e: ResultEvent, stopped: boolean): void {
-    const finished = !this.pending.size && !stopped && !e.isError;
+  protected override settled(ok: boolean, stopped: boolean): void {
+    const finished = !this.pending.size && !stopped && ok;
     // A turn that really ended (not stopped, not failed): the owner has something to look at.
     if (finished) {
       // After the last look, even in the same millisecond (a turn that ends as it's asked).

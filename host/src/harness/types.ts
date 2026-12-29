@@ -24,6 +24,8 @@ export type HarnessEvent =
   | { type: "task_backgrounded"; taskId: string }
   // Where a message put in stands with the harness: waiting for a step to end, being read, answered (or never to be).
   | { type: "words"; uuid: string; state: "queued" | "read" | "done" }
+  // The harness went to work, or has nothing on any more (no turn, no words queued); only from one that says so.
+  | { type: "state"; idle: boolean }
   | { type: "task_notification"; taskId: string; toolUseId?: string; status: "completed" | "failed" | "stopped"; summary: string }
   | { type: "compact"; trigger: string; preTokens: number; postTokens?: number }
   | {
@@ -292,9 +294,6 @@ export interface MainSession {
   ready(): Promise<void>;
   close(): void;
   readonly closed: boolean;
-  // When the process last said anything on its SDK stream (any message, ms):
-  // the stall watchdog's sign of life.
-  readonly lastActivity?: number;
 }
 
 /** What Claude Code says about putting files back (its RewindFilesResult). */
@@ -393,9 +392,6 @@ export interface HistoryStore {
   follow(ref: SessionRef, onEntry: (e: HarnessEntry) => void): { start(): void; poke(): void; stop(): void };
   /** One followed entry as the app shows it (null: nothing to show). */
   entryMessage(e: HarnessEntry, map: HistoryMapOptions): import("../types.ts").ChatMessage | null;
-  /** The stall watchdog: did the session take the message sent under `uuid`; a signature of how far it has written. */
-  took(ref: SessionRef, uuid: string): boolean;
-  growth(ref: SessionRef): string;
   /** How big it is where it is kept (null: not there). */
   size(ref: SessionRef): number | null;
   /** What the session spent on `day` (YYYY-MM-DD in `tz`), its subagents' too. */
@@ -600,7 +596,6 @@ export interface ToolVocabulary {
   subagent: ReadonlySet<string>; // starting a subagent
   handback: string; // a subagent handing its report back
   handbackNote: RegExp; // the harness' note that a subagent's report went to the main agent
-  selfReporting: ReadonlySet<string>; // tools whose progress shows by itself (a subagent writes its own transcript)
   peerSend: string; // a message to another session
   shell: string; // a shell command
   /** A tool of one of the host's MCP servers, as the harness names it. */

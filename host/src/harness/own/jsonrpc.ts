@@ -29,8 +29,6 @@ export class JsonRpcPeer {
   private nextId = 1;
   private waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   private gone: string | null = null;
-  /** When it last said anything (ms): the stall watchdog's sign of life. */
-  lastActivity = Date.now();
   readonly pid: number | undefined;
 
   constructor(
@@ -99,7 +97,6 @@ export class JsonRpcPeer {
   }
 
   private read(d: string): void {
-    this.lastActivity = Date.now();
     this.buf += d;
     let i: number;
     while ((i = this.buf.indexOf("\n")) >= 0) {

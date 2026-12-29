@@ -63,7 +63,6 @@ export const CLAUDE_TOOLS: ToolVocabulary = {
   subagent: new Set(["Agent", "Task"]),
   handback: "SubagentHandback",
   handbackNote: /SubagentHandback|report was delivered to you|agent's report was delivered/i,
-  selfReporting: new Set(["Agent", "Task"]),
   peerSend: "SendMessage",
   shell: "Bash",
   qualified: (server, tool) => `mcp__${server}__${tool}`,

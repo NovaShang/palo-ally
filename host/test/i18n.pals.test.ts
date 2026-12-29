@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { setLang, tIn, DICTIONARIES } from "../src/i18n/index.ts";
 import { PAL_PROMPT } from "../src/pals.ts";
 import { startError } from "../src/harness/claude/process.ts";
-import { stallContinue, stallContinue as convStall } from "../src/agent/session.ts";
 import { rewindBusy, rewindNoFiles, rewindNotFound } from "../src/rewind.ts";
 
 const CJK = /[一-鿿]/;
@@ -13,8 +12,6 @@ afterAll(() => setLang("zh"));
 test("Pal and rewind texts in English have no Chinese", () => {
   const texts = [
     PAL_PROMPT("Palo"),
-    stallContinue(),
-    convStall(),
     rewindBusy(),
     rewindNoFiles(),
     rewindNotFound(),
@@ -28,7 +25,7 @@ test("Pal and rewind texts in English have no Chinese", () => {
 
 test("every pals, sessions, handoff and rewind key has English without Chinese", () => {
   for (const [k, v] of Object.entries(DICTIONARIES.en)) {
-    if (!/^(pals|sessions|handoff|rewind|stall)\./.test(k)) continue;
+    if (!/^(pals|sessions|handoff|rewind)\./.test(k)) continue;
     expect(v, k).not.toMatch(CJK);
     const holes = (x: string) => [...new Set(x.match(/\{\w+\}/g) ?? [])].sort();
     expect(holes(v), k).toEqual(holes((DICTIONARIES.zh as Record<string, string>)[k]!));

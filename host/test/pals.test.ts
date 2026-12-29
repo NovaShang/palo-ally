@@ -684,13 +684,12 @@ describe("asleep and awake (§12)", () => {
   const statusOf = (t: ReturnType<typeof setup>, id: string) => t.hub.pals.list().find((p) => p.id === id)!.status;
   const savedRec = (t: ReturnType<typeof setup>, id: string) => (JSON.parse(readFileSync(t.paths.pals, "utf8")).pals as PalRecord[]).find((r) => r.id === id)!;
 
-  test("idle for the set time, a Pal goes to sleep: its process ends cleanly, its record stays (asleep), the list says so at once, and the watchdog no longer watches it", async () => {
+  test("idle for the set time, a Pal goes to sleep: its process ends cleanly, its record stays (asleep), and the list says so at once", async () => {
     const t = setup({ spawn: true, timing: { sleepIdleMs: 300, sleepCheckMs: 30 } });
     const { pal } = await t.call("pals.adopt", { sessionId: bgSession(t) });
     await t.call("pals.send", { id: pal.id, text: "看一下" });
     await waitFor(() => t.palEvents("chat.message").some((m) => m.role === "assistant"));
     const proc = t.driver.pals[0]!.proc!;
-    expect(t.hub.pals.stallTargets()).toHaveLength(1);
     await tick(100);
     expect(statusOf(t, pal.id)).toBe("idle");
     const t0 = Date.now();
@@ -701,7 +700,6 @@ describe("asleep and awake (§12)", () => {
     await waitFor(() => t.lastList()?.pals[0]?.status === "asleep", 1_000);
     expect(savedRec(t, pal.id)).toMatchObject({ status: "asleep", sessionId: pal.sessionId });
     expect(savedRec(t, pal.id).pid).toBeUndefined();
-    expect(t.hub.pals.stallTargets()).toEqual([]);
     expect(t.hub.pals.quiet()).toBe(true);
     expect(t.hub.audit.tail(20).find((e) => e.type === "pal.slept")).toMatchObject({ pal: pal.id, why: "idle" });
     // its history still reads as usual

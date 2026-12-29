@@ -1,7 +1,6 @@
 import type { zhHub } from "../zh/hub.ts";
 
 export const enHub: Record<keyof typeof zhHub, string> = {
-  "stall.title": "Restarted automatically",
   "hub.probePaused": "{reason}: {titles} won't be checked any more today. To check more, raise budget.probeDailyUsd in config.json.",
   "hub.err.rewindNo": "This message can't be gone back to",
   "hub.err.rewound": "This message was already taken back",
@@ -19,9 +18,6 @@ export const enHub: Record<keyof typeof zhHub, string> = {
   "rpc.err.ownerAdd": "Only the owner's own devices can add a new device",
   "rpc.err.attachment": "The attachment didn't upload. Send it again.",
   "rpc.err.ownerManage": "Only the owner's own devices can manage devices",
-  "stall.gaveUp": "\"{name}\" is stuck again for {minutes} minutes. It was already restarted {n} times in the past hour, so I'm not restarting it this time. Please take a look.",
-  "stall.restarted": "\"{name}\" was stuck for {minutes} minutes and has been restarted and resumed.",
-  "stall.failed": "\"{name}\" was stuck for {minutes} minutes and the automatic restart failed: {msg}",
   "approval.atComputer": "Waiting for you on the host",
   "approval.expired": "The owner didn't confirm in time, so it was cancelled",
   "approval.denied": "The owner declined this action",

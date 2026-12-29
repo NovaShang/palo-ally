@@ -1,5 +1,4 @@
 export const zhHub = {
-  "stall.title": "自动重启",
   "hub.probePaused": "{reason}：{titles}今天先不查了。要多查一些，把 config.json 里的 budget.probeDailyUsd 调高。",
   "hub.err.rewindNo": "这一条不能回到这里",
   "hub.err.rewound": "这一条已经撤回了",
@@ -17,9 +16,6 @@ export const zhHub = {
   "rpc.err.ownerAdd": "只有主人自己的设备能添加新设备",
   "rpc.err.attachment": "附件没传上来，重发一次",
   "rpc.err.ownerManage": "只有主人自己的设备能管理设备",
-  "stall.gaveUp": "「{name}」又卡住了 {minutes} 分钟。一小时里已经自动重启了 {n} 次，这次先不重启，你看一下。",
-  "stall.restarted": "「{name}」卡住了 {minutes} 分钟，已经自动重启并续上。",
-  "stall.failed": "「{name}」卡住了 {minutes} 分钟，自动重启没成功：{msg}",
   "approval.atComputer": "在主机上等你",
   "approval.expired": "没等到主人确认，已取消",
   "approval.denied": "主人拒绝了这个操作",

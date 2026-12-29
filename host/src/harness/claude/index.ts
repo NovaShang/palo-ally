@@ -37,7 +37,7 @@ import { type ForkSession, beforeCompaction, chainTo, findEntry, forkedUuids, ha
 import { PAL_MODES, contextWindowFor, ownerMode, settingsEffort } from "./settings.ts";
 import { pageFromTail } from "./tail.ts";
 import { TERMINAL_UNSET } from "./cli.ts";
-import { type RawSessionMessage, growth, readHead, readTail, transcriptHas } from "./transcript.ts";
+import { type RawSessionMessage, readHead, readTail } from "./transcript.ts";
 
 // Claude Code as PaloAlly's harness (docs/harness-adapter-design.md §2): the
 // parts under harness/claude/ put together behind the Harness interface.
@@ -180,8 +180,6 @@ export class ClaudeHarness implements Harness {
           map,
         );
       },
-      took: (ref, uuid) => transcriptHas(path(ref), uuid),
-      growth: (ref) => growth(path(ref)),
       size: (ref) => {
         try {
           const st = statSync(path(ref));

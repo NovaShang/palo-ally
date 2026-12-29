@@ -1,7 +1,7 @@
 // One AgentSession for the assistant and every agent (docs/harness-adapter-design.md
 // §1.3, step 13): its harness process (ProcessHost), the owner's messages in
 // flight (TurnLedger), its turns, where its words go (OutputSink), its tasks (TaskProjection), its open tool
-// calls, what it's doing, and what the stall watchdog reads, chosen by its
+// calls and what it's doing, chosen by its
 // flags. The assistant (conversation.ts) and an agent (palSession.ts) are
 // this with their flags and what only each has: the assistant's
 // host-initiated queue with its pieces (WeChat, an Ally's gated turn, idle
@@ -13,17 +13,22 @@
 // (`textBlocks`), whether a turn the harness started on its own closes when it
 // goes quiet (`implicitQuiet`), whether a subagent's output is the session's
 // (`subagentTurns`). What's done to a session is written once too: 停止
-// (stopWork, flag `stop`), a frozen process ended and resumed (recoverStall),
+// (stopWork, flag `stop`),
 // 回到这里重来 (goBack) and its model and depth (setModel); where they differ
 // by how its process is started, `startMode` says. What each does at the
 // edges of a turn or of these (its record, its cards, its pushes, what goes
 // next) it says through the hooks below.
+//
+// When its work is over: a result ends a turn, and it's busy until the
+// owner's words in flight are answered. A result may leave out words it
+// answered, or never come; so the words the harness itself says are done
+// count too, and when it says it's idle (event `state`) nothing it had is
+// left on (harnessIdle).
 import { randomUUID } from "node:crypto";
 import { activityBackground, describeActivity } from "../copy.ts";
 import type { FilesRewound, Harness, HarnessEvent, ImageInput, LimitHit, MainSession, RewindChain, RewindPoint, Rewinder, SessionRef } from "../harness/types.ts";
 import { t as tr } from "../i18n/index.ts";
 import { type PendingRewind, rewindBusy, rewindNoFiles, rewindNotFound } from "../rewind.ts";
-import type { StallRecovery, StallTarget } from "../stallWatch.ts";
 import type { ChatMessage } from "../types.ts";
 import { newId, sleep } from "../util.ts";
 import type { AgentFlags } from "./flags.ts";
@@ -69,9 +74,6 @@ export interface SessionParts<T extends TaskProjection, S extends OutputSink> {
 /** What it keeps with each of the owner's messages in flight: the words, and where they came from (the host's turns read it). */
 export type InFlight = { text: string; images?: ImageInput[]; origin?: Turn["origin"]; wechat?: Turn["wechat"]; sentAt?: number };
 
-/** What it's told after the watchdog restarted it mid-turn. */
-export const stallContinue = (): string => tr("stall.continue");
-
 const HANDLE_NOW_MS = 5_000; // 立刻处理: how long what holds the turn may take to go to the background
 const STOP_SETTLE_MS = 250; // a stopped turn not ended by the harness by then is ended here (stop "settle")
 
@@ -111,6 +113,17 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   protected current: Turn | null = null;
   /** The open turn's own tool calls (the main thread's) without a result yet. */
   protected readonly turnTools = new Set<string>();
+  /** What the harness said of the words it was given and hasn't answered by a result: being read, or done with. */
+  private readonly wordStates = new Map<string, "read" | "done">();
+  /** It says where words it was given stand (every harness here does; one that doesn't, only its results tell). */
+  private tellsWords = false;
+  /** The harness says it has nothing on (only one that says so; else its results alone tell). */
+  private harnessIdle = false;
+  /** A result ended a turn with words it didn't list still open: the ones it had read by then, and how it ended. */
+  private leftOpen: { read: Set<string>; ok: boolean; stopped: boolean } | null = null;
+  private takenTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The last events, for the log when a turn's end was missed. */
+  private readonly trail: string[] = [];
   /** Messages put in that wait for a step of the open turn to end (uuid → since when). */
   private readonly waitingWords = new Map<string, number>();
   /** The harness' tasks for tool calls in the foreground that can go on in the background: task → tool call. */
@@ -156,8 +169,8 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
 
   // ---------------- what each says about itself ----------------
 
-  /** What the watchdog knows it by, as the owner does, and in the log. */
-  protected abstract who(): { key: string; name: string; label: string };
+  /** What it's called in the log. */
+  protected abstract label(): string;
 
   /** What it shows changed (the assistant's status line, an agent's line in the list). */
   protected abstract changed(): void;
@@ -196,21 +209,6 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   /** 停止: what of it waits is dropped (its open cards answered no, what's queued). */
   protected dropWaiting(_by: string): void {}
 
-  /** A frozen process is about to be ended: whether what it was doing is asked to go on. */
-  protected abstract goesOn(): boolean;
-
-  /** A frozen process ended: what died with it. */
-  protected frozenEnded(): void {}
-
-  /** Its process is up again after it froze (awaited). */
-  protected restarted(): void {}
-
-  /** It's asked to go on with `turn`, or with the words it had `taken` and not opened a turn for yet. False: there's nothing to go on with. */
-  protected abstract goOn(turn: Turn | null, taken: P[]): boolean | Promise<boolean>;
-
-  /** Back at work after its process froze: what waited meanwhile. */
-  protected recovered(): void {}
-
   /** Something else of it than a turn or words in flight keeps it from going back (回到这里重来). */
   protected abstract occupied(): boolean;
 
@@ -246,8 +244,11 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   /** Its process said where a limit of the plan stands. */
   protected limitHeard(_e: LimitEvent): void {}
 
-  /** A result has settled its turn. */
-  protected resultDone(_e: ResultEvent, _stopped: boolean): void {}
+  /** A turn's end is settled: by its result, or by the harness being done with its words or idle (`ok`: it didn't fail). */
+  protected settled(_ok: boolean, _stopped: boolean): void {}
+
+  /** Words in flight turned out answered after their turn had ended (the host's turns): what waited on them may go. */
+  protected wordsAnswered(): void {}
 
   // ---------------- what it's doing ----------------
 
@@ -325,6 +326,8 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
 
   /** Whether this event, with no turn open, opens one. */
   private opens(e: HarnessEvent): boolean {
+    // (said while it has nothing on, a command's own output say: no result will end it)
+    if (this.harnessIdle && this.flags.turns === "harness") return false;
     switch (e.type) {
       case "init":
         return this.flags.turns === "harness";
@@ -358,6 +361,7 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   protected endTurn(end: TurnEnd<P> = {}): void {
     const turn = this.current;
     this.current = null;
+    for (const u of turn?.uuids ?? []) if (!this.pending.has(u)) this.wordStates.delete(u);
     this.activity = "";
     this.interrupted = false;
     if (this.implicitTimer) clearTimeout(this.implicitTimer);
@@ -369,68 +373,100 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     this.turnEnded(turn, end);
   }
 
-  // ---------------- the stall watchdog (stallWatch.ts) ----------------
+  // ---------------- the end of its work, as the harness says it ----------------
 
-  /** What the stall watchdog watches. */
-  stallTarget(): StallTarget {
-    const { key } = this.who();
-    const name = () => this.who().name;
-    return {
-      key,
-      get name() {
-        return name();
-      },
-      busy: () => this.host.running && (this.current !== null || this.pending.size > 0),
-      waiting: () => this.waitingOnOwner(),
-      openTools: () => [...this.openTools.values()],
-      lastActivity: () => Math.max(this.lastEventAt, this.host.proc?.lastActivity ?? 0),
-      pid: () => this.host.pid,
-      progress: () => (this.ref ? this.harness.history.growth(this.ref) : ""),
-      recover: () => this.recoverStall(),
-    };
+  // Where words it was given stand. Being done with them isn't the turn's end
+  // (its result comes right after, or came right before): only words left open
+  // by a result that came already are settled here.
+  private noteWords(uuid: string, state: "read" | "done"): void {
+    if (!this.pending.has(uuid) && !this.current?.uuids?.includes(uuid)) return;
+    this.wordStates.set(uuid, state);
+    const left = this.leftOpen;
+    if (state !== "done" || this.current || !left?.read.has(uuid)) return;
+    this.log(`${this.label()} had words answered that a result left out (${uuid.slice(0, 8)}); ${this.trail.join(" ")}`);
+    this.answer([uuid]);
+    this.settleLeft(left.ok, left.stopped);
+  }
+
+  /** Words in flight taken off as answered. */
+  private answer(uuids: Iterable<string>): P[] {
+    const out: P[] = [];
+    for (const u of uuids) {
+      out.push(...this.pending.consume([u]));
+      this.wordStates.delete(u);
+      this.waitingWords.delete(u);
+    }
+    return out;
+  }
+
+  // With no turn open, words were taken off: if they were the last, its work is over.
+  private settleLeft(ok: boolean, stopped: boolean): void {
+    if (this.flags.turns === "host") return this.wordsAnswered();
+    if (this.pending.size) return this.touched();
+    this.leftOpen = null;
+    this.endTurn();
+    this.settled(ok, stopped);
   }
 
   /**
-   * Its process froze mid-work: it's ended (killed if it must be) and the
-   * same session resumes. The owner's words it never took go in again (same
-   * ids, so the app shows them once); if there are none, the turn it was in
-   * is asked to go on (how: goOn). A process started awaited is started here;
-   * one started by the words that need it, by those.
+   * The harness went to work, or is idle: then nothing it had is on any more.
+   * Normally its result has said so already. Words it hasn't taken yet (sent
+   * as it went idle) stay in flight: it's about to.
    */
-  protected async recoverStall(): Promise<StallRecovery> {
-    const awaited = this.flags.startMode === "awaited";
+  private heardState(idle: boolean): void {
+    this.harnessIdle = idle;
+    if (this.takenTimer) clearTimeout(this.takenTimer);
+    this.takenTimer = null;
+    if (!idle) return;
+    this.windingDown = false;
+    this.openTools.clear();
+    this.turnTools.clear();
     const turn = this.current;
-    const goes = this.goesOn();
-    const before = this.pending.entries();
-    await this.host.endFrozen();
-    // Nothing writes its transcript now: what's in it was taken. (Awaited,
-    // what was in flight went with the process; else it's still here.)
-    const { taken, untaken } = this.pending.split((uuid) => !!this.ref && this.harness.history.took(this.ref, uuid), awaited ? before : undefined);
-    if (!awaited) this.pending.clear();
-    if (!awaited) this.forgetWaiting();
-    this.frozenEnded();
-    this.log(`${this.who().label} stalled; resuming it (${untaken.length} message(s) to send again)`);
-    let proc: MainSession | null = null;
-    if (awaited) {
-      await this.host.start();
-      proc = this.host.proc;
-      if (!proc || !this.host.up) throw new Error(tr("pals.restartFailed", { name: this.who().name }));
-      this.restarted();
+    const had = this.pending.uuids().filter((u) => this.wordStates.has(u));
+    // The host opens a turn as it sends its words: one the harness hasn't got to isn't over.
+    const over = !!turn && (this.flags.turns === "harness" || !turn.uuids?.length || turn.uuids.some((u) => this.wordStates.has(u)));
+    if (over || had.length) this.missedEnd(over ? turn : null, had);
+    const untaken = this.pending.uuids();
+    if (!untaken.length) return;
+    this.takenTimer = setTimeout(() => {
+      this.takenTimer = null;
+      const lost = untaken.filter((u) => this.pending.has(u) && !this.wordStates.has(u));
+      const turn = this.current;
+      const theirs = turn && (this.flags.turns === "harness" || turn.uuids?.some((u) => lost.includes(u)));
+      if (lost.length) this.missedEnd(theirs ? turn : null, lost);
+    }, timing.takenMs);
+    (this.takenTimer as any).unref?.();
+  }
+
+  // It's idle with a turn still open here, or with words it had (or never took) unanswered.
+  private missedEnd(turn: Turn | null, words: string[]): void {
+    const left = this.leftOpen;
+    this.log(
+      `${this.label()} idle, but ${turn ? "a turn was open" : "no turn was open"} and ${words.length} message(s) unanswered` +
+        ` (${words.map((u) => `${u.slice(0, 8)} ${this.wordStates.get(u) ?? "never taken"}`).join(", ")}); ${this.trail.join(" ")}`,
+    );
+    const stopped = this.interrupted || (left?.stopped ?? false);
+    const answered = this.answer(words);
+    if (!turn) return this.settleLeft(left?.ok ?? true, stopped);
+    if (this.flags.turns === "harness" && this.pending.size) {
+      this.current = null;
+      this.touched();
+      return;
     }
-    let continued = false;
-    if (goes && !untaken.length) {
-      const asked = this.goOn(turn, taken.map(([, p]) => p));
-      continued = typeof asked === "boolean" ? asked : await asked;
-    }
-    if (!awaited) {
-      // (in flight again before its turn ends, so nothing queued goes first)
-      for (const [uuid, p] of untaken) this.pending.add(uuid, { ...p, sentAt: this.now() });
-      if (turn) this.endTurn();
-    }
-    if (untaken.length) this.put(untaken, () => proc ?? this.host.ensure());
-    this.recovered();
-    this.touched();
-    return { resent: untaken.length, continued };
+    const ok = left?.ok ?? (words.length > 0 || this.texts.length > 0);
+    this.leftOpen = null;
+    this.endTurn({ answered });
+    this.settled(ok, stopped);
+  }
+
+  /** Nothing of the owner's is in flight any more (stopped, or its process ended). */
+  protected forgetWords(): void {
+    this.pending.clear();
+    this.wordStates.clear();
+    this.leftOpen = null;
+    if (this.takenTimer) clearTimeout(this.takenTimer);
+    this.takenTimer = null;
+    this.forgetWaiting();
   }
 
   // ---------------- model and thinking depth ----------------
@@ -513,12 +549,12 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     if (this.flags.exclusive) await this.refuseHeld(sessionId);
     const awaited = this.flags.startMode === "awaited";
     const awake = awaited && (this.host.running || this.host.restarting || this.host.queued);
-    const backUp = () => this.host.start().catch((e) => this.log(`${this.who().label} couldn't start again: ${e instanceof Error ? e.message : e}`));
+    const backUp = () => this.host.start().catch((e) => this.log(`${this.label()} couldn't start again: ${e instanceof Error ? e.message : e}`));
     if (awaited) await this.host.shutdown();
     if (o.restoreFiles) {
       const r = await this.filesBack(sessionId, point.uuid);
       if (!r.canRewind) {
-        this.log(`${this.who().label} files not restored (${r.error ?? "no reason"})`);
+        this.log(`${this.label()} files not restored (${r.error ?? "no reason"})`);
         if (awake) await backUp();
         throw new Error(rewindNoFiles());
       }
@@ -583,8 +619,7 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   // The stopped turn ends here: nothing stays blocked, the next words work as usual.
   private cutTurn(): void {
     if (!this.busy) return;
-    this.pending.clear();
-    this.forgetWaiting();
+    this.forgetWords();
     this.endTurn();
     if (this.flags.stop === "cut") this.host.close();
     else this.windingDown = true;
@@ -598,10 +633,10 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
   /** Its process ended (restart "backoff"): its turn and whatever was going on in it end too. */
   protected processDown(): void {
     this.current = null;
-    this.pending.clear();
+    this.forgetWords();
+    this.harnessIdle = false;
     this.openTools.clear();
     this.turnTools.clear();
-    this.forgetWaiting();
     // what was still running ends with its process
     this.taskView.processEnded();
     this.activity = "";
@@ -660,7 +695,7 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
     for (const w of this.movedWaiters.splice(0)) w();
   }
 
-  protected forgetWaiting(): void {
+  private forgetWaiting(): void {
     this.waitingWords.clear();
     this.frontTasks.clear();
     for (const w of this.movedWaiters.splice(0)) w();
@@ -686,12 +721,27 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
 
   // ---------------- harness events ----------------
 
+  // The last events by name, each once in a row, words with whose (no contents).
+  private follow(e: HarnessEvent): void {
+    const s =
+      e.type === "words" ? `${e.uuid.slice(0, 8)}:${e.state}` : e.type === "state" ? (e.idle ? "idle" : "running") : e.type === "result" ? `result(${e.consumedUuids?.map((u) => u.slice(0, 8)).join(",") ?? "none listed"})` : e.type;
+    if (this.trail.at(-1) === s) return;
+    this.trail.push(s);
+    if (this.trail.length > 24) this.trail.shift();
+  }
+
   onHarnessEvent(e: HarnessEvent): void {
     this.lastEventAt = this.now();
     if (e.type === "tool_use") this.openTools.set(e.id, e.name);
     else if (e.type === "tool_result") this.openTools.delete(e.toolUseId);
     this.trackWaiting(e);
-    if (e.type === "words") return;
+    this.follow(e);
+    if (e.type === "words") {
+      this.tellsWords = true;
+      if (e.state !== "queued") this.noteWords(e.uuid, e.state);
+      return;
+    }
+    if (e.type === "state") return this.heardState(e.idle);
     if (e.type === "limit") {
       this.limitsSaid = true;
       const key = `${e.kind ?? ""}/${e.scope ?? ""}`;
@@ -770,11 +820,12 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
         const stopped = this.interrupted || this.windingDown;
         this.windingDown = false;
         this.resultIn(e, turn, stopped);
-        // When the harness doesn't say which it answered (older CLIs): the
-        // host's owner turn answered its own, a host-initiated one none; the
-        // harness' turn all that were in flight.
-        const listed = e.consumedUuids ?? (this.flags.turns === "harness" ? this.pending.uuids() : turn && !turn.proactive ? (turn.uuids ?? []) : []);
-        const answered = this.pending.consume(listed);
+        // When the harness doesn't say which it answered: the host's owner
+        // turn answered its own, a host-initiated one none; the harness' turn
+        // all that were in flight (that it had read, if it says so of words).
+        const listed = e.consumedUuids ?? (this.flags.turns === "harness" ? this.pending.uuids().filter((u) => !this.tellsWords || this.wordStates.has(u)) : turn && !turn.proactive ? (turn.uuids ?? []) : []);
+        const answered = this.answer(new Set([...listed, ...this.pending.uuids().filter((u) => this.wordStates.get(u) === "done")]));
+        this.leftOpen = this.pending.size ? { read: new Set(this.pending.uuids().filter((u) => this.wordStates.has(u))), ok: !e.isError, stopped } : null;
         // its own tool calls end with the turn (a stopped one may not say so)
         for (const id of this.turnTools) this.openTools.delete(id);
         this.turnTools.clear();
@@ -785,7 +836,7 @@ export abstract class AgentSession<P extends InFlight, T extends TaskProjection 
         } else {
           this.endTurn({ costUsd: e.costUsd, contextTokens: e.contextTokens, ...(e.isError ? { error: e.text } : {}), errorCategory: e.errorCategory, answered });
         }
-        this.resultDone(e, stopped);
+        this.settled(!e.isError, stopped);
         break;
       }
     }

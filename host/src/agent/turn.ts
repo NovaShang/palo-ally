@@ -29,5 +29,6 @@ export interface TurnEnd<P = unknown> {
 }
 
 // A turn the harness started by itself is closed if it goes quiet without a
-// result (flag implicitQuiet). Tests shorten it.
-export const timing = { implicitQuietMs: 90_000 };
+// result (flag implicitQuiet); words the harness hasn't taken after being idle
+// this long, it never will. Tests shorten them.
+export const timing = { implicitQuietMs: 90_000, takenMs: 30_000 };

@@ -1,7 +1,7 @@
 // The assistant and agents on one host over the fake harness, for the tests
-// that pin what both runtimes do at their edges (stop, a stall, 回到这里重来,
+// that pin what both runtimes do at their edges (stop, a turn's end, 回到这里重来,
 // model and effort): only public surfaces (RPCs, bus events, the chat log, the
-// fake harness, the watchdog's targets).
+// fake harness).
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,6 @@ import type { PalsDeps } from "../src/pals.ts";
 import { transcriptPath } from "../src/harness/claude/paths.ts";
 import { readTranscript } from "../src/harness/claude/rewind.ts";
 import { handleRpc } from "../src/rpc.ts";
-import type { StallTarget } from "../src/stallWatch.ts";
 import type { WechatChannel } from "../src/channels/types.ts";
 import type { FakeScript } from "./fakeDriver.ts";
 import { FakeClaudeDir, FakeCli } from "./fakeClaude.ts";
@@ -76,8 +75,6 @@ export function both(o: { script?: FakeScript; palScript?: FakeScript; wechat?: 
   /** What the agent's page was sent: `role:text`, notices as `notice:text`. */
   const said = (id: string) => palEvents("chat.message", id).map((m) => `${m.kind === "notice" ? "notice" : m.role}:${m.text}`);
   const replies = () => t.hub.chat.since(0).filter((m) => m.role === "assistant");
-  /** A session the stall watchdog watches. */
-  const stall = (key: string) => ((t.hub.stallWatch as any).d.targets() as StallTarget[]).find((s) => s.key === key)!;
   const pal = (id: string) => t.hub.pals.get(id)!;
-  return { ...t, claude, cli, project, call, agent, statusOf, attentionOf, palEvents, mainEvents, said, replies, stall, pal };
+  return { ...t, claude, cli, project, call, agent, statusOf, attentionOf, palEvents, mainEvents, said, replies, pal };
 }

@@ -110,22 +110,6 @@ export class AllyTurn {
     (this.timer as any).unref?.();
   }
 
-  /** The process froze: the Ally's message died with it (true if there was one); the owner's held words stay for takeHeld(). */
-  stalled(): boolean {
-    const g = this.gate;
-    if (!g) return false;
-    this.gate = null;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
-    this.d.audit().log("ally.turn.end", { allyId: g.allyId, why: "stalled", held: this.held.length });
-    return true;
-  }
-
-  /** The owner's held words, taken to be sent now. */
-  takeHeld(): HeldMessage[] {
-    return this.held.splice(0);
-  }
-
   /** 停止: the Ally's turn and the owner's words held for it are dropped, as words already sent are. */
   stop(): void {
     if (!this.gate) return;

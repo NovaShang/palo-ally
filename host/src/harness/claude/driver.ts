@@ -55,6 +55,14 @@ const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 // already reach the owner through the host's own approvals.
 export const OWN_SESSION_ENV = { PALOALLY_SESSION: "1" } as const;
 
+// Claude Code says when the session goes to work and when it's idle again
+// (session_state_changed; off unless asked for). Its idle comes after the last
+// result, any words still queued run and background agents done: the SDK's own
+// word for a turn being over. Seen on 2.1.355: running, the words' queued and
+// started, the turn, its result, the words' completed, idle. The variable isn't
+// in Claude Code's docs: without the events a result alone ends a turn.
+const SESSION_STATE_ENV = { CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1" } as const;
+
 // Claude Code leaves its own Artifact tool (claude.ai's: a page there with a
 // link, data it keeps, comments; claude.ai/artifact links read) off in
 // sessions started through the SDK, as the host starts its own; this turns it
@@ -147,6 +155,8 @@ export function mapMessage(msg: SDKMessage, state: { lastCost: number; contextTo
           ...(typeof m.effort === "string" ? { effort: m.effort } : {}),
         });
       else if (m.subtype === "status" && typeof m.permissionMode === "string") out.push({ type: "mode", mode: m.permissionMode });
+      // (requires_action: at work, waiting on a card)
+      else if (m.subtype === "session_state_changed") out.push({ type: "state", idle: m.state === "idle" });
       else if (m.subtype === "commands_changed") out.push({ type: "commands", commands: toCommands(m.commands) });
       else if (m.subtype === "local_command_output" && m.content)
         out.push({ type: "assistant_text", text: String(m.content), parentToolUseId: null });
@@ -284,8 +294,7 @@ export function sessionOptions(opts: AnySessionOptions): Options {
       : {}),
     // Partial messages: not for the reply's text (a reply shows whole) but for
     // a tool call being written (tool_start), the owner messages a turn answers
-    // (answering), and a stream that keeps moving while a long block is written
-    // (the stall watchdog's liveness).
+    // (answering).
     includePartialMessages: true,
     forwardSubagentText: true,
     agentProgressSummaries: true, // live one-line progress for subagent tasks
@@ -337,6 +346,7 @@ export function sessionOptions(opts: AnySessionOptions): Options {
       ...(opts.baseEnv ?? process.env),
       ...opts.env,
       ...OWN_SESSION_ENV,
+      ...SESSION_STATE_ENV,
       CLAUDE_AGENT_SDK_CLIENT_APP: `${main ? "paloally" : "paloally-pal"}/${VERSION}`,
     },
     ...(main ? { disallowedTools: MAIN_DISALLOWED } : {}),
@@ -388,7 +398,6 @@ class ClaudeMainSession implements MainSession {
   private readyPromise: Promise<void> | null = null;
   private start: StartWatch;
   closed = false;
-  lastActivity = 0;
 
   constructor(private opts: AnySessionOptions) {
     const main = !!opts.tools; // the assistant's own session (a Pal has none of PaloAlly's tools)
@@ -426,7 +435,6 @@ class ClaudeMainSession implements MainSession {
     let error: string | undefined;
     try {
       for await (const msg of this.q) {
-        this.lastActivity = Date.now();
         this.start.message();
         for (const e of mapMessage(msg, state)) opts.onEvent(e);
       }
