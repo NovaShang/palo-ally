@@ -654,17 +654,24 @@ enum FilePagePresenter {
     }
 }
 
-private final class FileSheetController: UIHostingController<AnyView> {
+/// A file's page over the conversation; on the Mac Esc, ⌘W and ⌘[ close it.
+final class FileSheetController: UIHostingController<AnyView> {
     #if targetEnvironment(macCatalyst)
+    /// ← and → (-1, 1), when there are several files to step through.
+    var step: ((Int) -> Void)?
+
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand.inputEscape, "w", "["].map { input in
-            let k = UIKeyCommand(input: input, modifierFlags: input == UIKeyCommand.inputEscape ? [] : .command,
-                                 action: #selector(closeCommand))
-            k.wantsPriorityOverSystemBehavior = true
-            return k
+        let closes = [UIKeyCommand.inputEscape, "w", "["].map { input in
+            UIKeyCommand(input: input, modifierFlags: input == UIKeyCommand.inputEscape ? [] : .command,
+                         action: #selector(closeCommand))
         }
+        let steps = step == nil ? [] : [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow].map { input in
+            UIKeyCommand(input: input, modifierFlags: [], action: #selector(stepCommand(_:)))
+        }
+        return (closes + steps).map { $0.wantsPriorityOverSystemBehavior = true; return $0 }
     }
 
     @objc private func closeCommand() { dismiss(animated: true) }
+    @objc private func stepCommand(_ command: UIKeyCommand) { step?(command.input == UIKeyCommand.inputLeftArrow ? -1 : 1) }
     #endif
 }

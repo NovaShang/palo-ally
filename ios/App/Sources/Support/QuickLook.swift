@@ -232,36 +232,46 @@ enum QuickLookPresenter {
     static func present(_ items: [Item], startAt start: Int, in scene: UIWindowScene? = nil,
                         openInLibrary: @escaping (String) -> Void) {
         guard !items.isEmpty, let top = topController(in: scene) else { return }
-        let preview = AttachmentPreviewController(items: items, start: min(max(start, 0), items.count - 1), openInLibrary: openInLibrary)
+        let first = min(max(start, 0), items.count - 1)
         #if targetEnvironment(macCatalyst)
-        // Office and iWork documents: Quick Look's own window on the Mac,
-        // crisp. Opened by AppKit (the bundle's QLPreviewPanel): presented by
-        // UIKit, Quick Look went to its window all the same and left our
-        // sheet behind it empty (11-14). Without the bundle, presented bare
-        // (the window is dimmed while it is open).
-        if items.allSatisfy({ PreviewKind.classify(name: $0.url.lastPathComponent) == .office }) {
-            let spec: NSDictionary = ["paths": items.map(\.url.path), "start": min(max(start, 0), items.count - 1)]
-            if let r = AppKitBundle.object?.perform(NSSelectorFromString("nativePreviewPanel:"), with: spec)?
-                .takeUnretainedValue() as? String {
-                debugLog("[ql] \(r)")
-                return
+        // The Mac: our own page over the conversation, as a picture's path in
+        // a reply opens. Quick Look presented here doesn't stay in our sheet:
+        // it goes to a window of its own and leaves the sheet behind it
+        // empty (Office documents 11-14, pictures too 12-28). What only the
+        // system draws opens in that window alone, by AppKit (the bundle's
+        // QLPreviewPanel); without the bundle, presented bare (the window is
+        // dimmed while it is open).
+        let system = SentPreviewPage.bySystem(items[first].url)
+        let same = items.indices.filter { SentPreviewPage.bySystem(items[$0].url) == system }
+        let shown = same.map { items[$0] }
+        let at = same.firstIndex(of: first) ?? 0
+        guard system else {
+            weak var presented: UIViewController?
+            let pager = SentPreviewPager(count: shown.count, index: at)
+            let page = NavigationStack {
+                SentPreviewPage(items: shown, pager: pager) { then in presented?.dismiss(animated: true, completion: then) } openInLibrary: { openInLibrary($0) }
             }
-            preview.modalPresentationStyle = .automatic
-            top.present(preview, animated: true)
+            let controller = FileSheetController(rootView: AnyView(page))
+            controller.modalPresentationStyle = .formSheet
+            controller.preferredContentSize = CGSize(width: 960, height: 720)
+            if shown.count > 1 { controller.step = { pager.step($0) } }
+            presented = controller
+            top.present(controller, animated: true)
             return
         }
-        // The Mac: full screen would put the preview's own bar (and its Done)
-        // under the window toolbar, leaving no way out. A large sheet with its
-        // bar inside it, a visible 关闭, and Esc / ⌘W / ⌘[ to close.
-        let nav = MacPreviewNavigationController(rootViewController: preview)
-        nav.navigationBar.preferredBehavioralStyle = .pad
-        nav.modalPresentationStyle = .formSheet
-        nav.preferredContentSize = CGSize(width: 960, height: 720)
-        top.present(nav, animated: true)
+        let spec: NSDictionary = ["paths": shown.map(\.url.path), "start": at]
+        if let r = AppKitBundle.object?.perform(NSSelectorFromString("nativePreviewPanel:"), with: spec)?
+            .takeUnretainedValue() as? String {
+            debugLog("[ql] \(r)")
+            return
+        }
+        let preview = AttachmentPreviewController(items: shown, start: at, openInLibrary: openInLibrary)
+        preview.modalPresentationStyle = .automatic
+        top.present(preview, animated: true)
         #else
         // A picture: our own viewer, at its full resolution and zooming
         // (QuickLook inside our page drew it small and blurred, 11-05).
-        let tapped = items[min(max(start, 0), items.count - 1)]
+        let tapped = items[first]
         if ImagePreview.handles(tapped.url) {
             let nav = UINavigationController(rootViewController: PhoneImagePage(url: tapped.url, title: tapped.title))
             nav.modalPresentationStyle = .fullScreen
@@ -271,6 +281,7 @@ enum QuickLookPresenter {
         // A page of ours with QuickLook inside it, so the bar (and its ✕) is
         // ours: on its own, QuickLook went full screen on a long docx and
         // hid its Done for good, leaving no way out.
+        let preview = AttachmentPreviewController(items: items, start: first, openInLibrary: openInLibrary)
         let nav = UINavigationController(rootViewController: PhonePreviewPage(preview: preview))
         nav.modalPresentationStyle = .fullScreen
         top.present(nav, animated: true)
@@ -477,26 +488,69 @@ private extension Array {
 }
 
 #if targetEnvironment(macCatalyst)
-/// The Mac's preview sheet: a 关闭 button in its own bar, and the keys a Mac
-/// owner reaches for to close it.
-private final class MacPreviewNavigationController: UINavigationController {
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let close = UIBarButtonItem(title: String(localized: "关闭"), primaryAction: UIAction { [weak self] _ in self?.close() })
-        topViewController?.navigationItem.rightBarButtonItems = [close] + (topViewController?.navigationItem.rightBarButtonItems ?? [])
-    }
+/// Which of a message's files is shown (moved by the page's ‹ › and by the
+/// arrow keys, which its controller takes: a shortcut on the buttons got none
+/// in a sheet).
+@MainActor @Observable
+private final class SentPreviewPager {
+    let count: Int
+    private(set) var index: Int
+    init(count: Int, index: Int) { self.count = count; self.index = index }
+    func canStep(_ by: Int) -> Bool { (0 ..< count).contains(index + by) }
+    func step(_ by: Int) { if canStep(by) { index += by } }
+}
 
-    override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand.inputEscape, "w", "["].map { input in
-            let k = UIKeyCommand(input: input, modifierFlags: input == UIKeyCommand.inputEscape ? [] : .command,
-                                 action: #selector(closeCommand))
-            k.wantsPriorityOverSystemBehavior = true
-            return k
+/// What was sent in one message, over the conversation on the Mac: each file
+/// by `LocalFilePreview` (a picture fits and zooms), the others of the
+/// message a step away (‹ ›, or the arrow keys), closed with ✕, Esc or ⌘W.
+private struct SentPreviewPage: View {
+    let items: [QuickLookPresenter.Item]
+    let pager: SentPreviewPager
+    let close: ((() -> Void)?) -> Void
+    let openInLibrary: (String) -> Void
+
+    /// Drawn by the system's previewer only.
+    static func bySystem(_ url: URL) -> Bool {
+        switch PreviewKind.classify(name: url.lastPathComponent) {
+        case .office, .quickLook: true
+        default: false
         }
     }
 
-    @objc private func closeCommand() { close() }
-
-    private func close() { dismiss(animated: true) }
+    var body: some View {
+        let item = items[pager.index]
+        let name = item.url.lastPathComponent
+        LocalFilePreview(url: item.url, kind: PreviewKind.classify(name: name), name: name,
+                         sandbox: "file-" + FileCache.hashKey(item.url.path))
+            .id(pager.index)
+            .navigationTitle(item.title ?? name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(role: .close) { close(nil) }
+                        .tint(.primary)
+                        .accessibilityLabel(Text("关闭", tableName: "Files"))
+                }
+                if items.count > 1 {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button { pager.step(-1) } label: { Image(systemName: "chevron.left") }
+                            .disabled(!pager.canStep(-1))
+                            .accessibilityLabel(Text("上一个", tableName: "Files"))
+                        Button { pager.step(1) } label: { Image(systemName: "chevron.right") }
+                            .disabled(!pager.canStep(1))
+                            .accessibilityLabel(Text("下一个", tableName: "Files"))
+                    }
+                }
+                if let id = item.artifactID {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { close { openInLibrary(id) } } label: { Image(systemName: "books.vertical") }
+                            .accessibilityLabel(Text("在成果中查看"))
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: item.url) }
+            }
+            .tint(.primary)
+            .accessibilityIdentifier("sent-preview")
+    }
 }
 #endif

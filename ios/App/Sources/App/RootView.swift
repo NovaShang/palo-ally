@@ -660,6 +660,10 @@ private struct LayoutStressTest: ViewModifier {
                     case _ where a.hasPrefix("filetap:"):
                         let parts = a.split(separator: ":", maxSplits: 2).map(String.init)
                         if parts.count == 3, let store = w.store { FilePagePresenter.present(FileTarget(scope: .pal(parts[1]), path: parts[2]), store: store) }
+                    // `sent:/a.png;/b.png`: files on this device opened as those sent in a message do, the first tapped.
+                    case _ where a.hasPrefix("sent:"):
+                        QuickLookPresenter.present(a.dropFirst(5).split(separator: ";").map { .init(url: URL(fileURLWithPath: String($0)), title: nil, artifactID: nil) },
+                                                   startAt: 0, in: w.scene, openInLibrary: { _ in })
                     // `unfocus`: the keyboard leaves whatever has it.
                     case "unfocus":
                         w.scene?.windows.first?.endEditing(true)
