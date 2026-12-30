@@ -1,30 +1,54 @@
 import * as React from "react";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { css } from "@codemirror/lang-css";
-import { html } from "@codemirror/lang-html";
-import { javascript } from "@codemirror/lang-javascript";
-import { json } from "@codemirror/lang-json";
-import { markdown } from "@codemirror/lang-markdown";
-import { python } from "@codemirror/lang-python";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useAppStore } from "@/store/appStore";
 
-function languageExtension(filename: string) {
+async function loadLanguageExtension(filename: string): Promise<Extension> {
   const lower = filename.toLowerCase();
-  if (lower.endsWith(".tsx")) return javascript({ typescript: true, jsx: true });
-  if (lower.endsWith(".ts")) return javascript({ typescript: true });
-  if (lower.endsWith(".jsx")) return javascript({ jsx: true });
-  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) return javascript();
-  if (lower.endsWith(".json")) return json();
-  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return markdown();
-  if (lower.endsWith(".html") || lower.endsWith(".htm") || lower.endsWith(".svg") || lower.endsWith(".xml")) {
+  if (lower.endsWith(".tsx")) {
+    const { javascript } = await import("@codemirror/lang-javascript");
+    return javascript({ typescript: true, jsx: true });
+  }
+  if (lower.endsWith(".ts")) {
+    const { javascript } = await import("@codemirror/lang-javascript");
+    return javascript({ typescript: true });
+  }
+  if (lower.endsWith(".jsx")) {
+    const { javascript } = await import("@codemirror/lang-javascript");
+    return javascript({ jsx: true });
+  }
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+    const { javascript } = await import("@codemirror/lang-javascript");
+    return javascript();
+  }
+  if (lower.endsWith(".json")) {
+    const { json } = await import("@codemirror/lang-json");
+    return json();
+  }
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+    const { markdown } = await import("@codemirror/lang-markdown");
+    return markdown();
+  }
+  if (
+    lower.endsWith(".html") ||
+    lower.endsWith(".htm") ||
+    lower.endsWith(".svg") ||
+    lower.endsWith(".xml")
+  ) {
+    const { html } = await import("@codemirror/lang-html");
     return html();
   }
-  if (lower.endsWith(".css")) return css();
-  if (lower.endsWith(".py")) return python();
+  if (lower.endsWith(".css")) {
+    const { css } = await import("@codemirror/lang-css");
+    return css();
+  }
+  if (lower.endsWith(".py")) {
+    const { python } = await import("@codemirror/lang-python");
+    return python();
+  }
   return [];
 }
 
@@ -146,7 +170,7 @@ export function CodeMirrorEditor({
             onChangeRef.current?.(update.state.doc.toString());
           }
         }),
-        langComp.of(languageExtension(filename)),
+        langComp.of([]),
         themeComp.of([softMinimalTheme(isDark), syntaxHighlighting(softHighlightStyle(isDark))]),
         readOnlyComp.of(EditorState.readOnly.of(readOnly)),
       ],
@@ -163,9 +187,18 @@ export function CodeMirrorEditor({
   }, []);
 
   React.useEffect(() => {
-    const view = viewRef.current;
-    if (!view) return;
-    view.dispatch({ effects: langComp.reconfigure(languageExtension(filename)) });
+    let alive = true;
+    void loadLanguageExtension(filename)
+      .then((ext) => {
+        if (!alive) return;
+        viewRef.current?.dispatch({ effects: langComp.reconfigure(ext) });
+      })
+      .catch(() => {
+        // Fallback to plain text if language chunk fails to load
+      });
+    return () => {
+      alive = false;
+    };
   }, [filename, langComp]);
 
   React.useEffect(() => {
@@ -204,3 +237,5 @@ export function CodeMirrorEditor({
     />
   );
 }
+
+export default CodeMirrorEditor;

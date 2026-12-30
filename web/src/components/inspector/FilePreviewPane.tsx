@@ -7,14 +7,15 @@ import {
   Code2,
   Columns2,
   Eye,
+  FileWarning,
   Loader2,
   Pin,
   RefreshCw,
   Save,
   Trash2,
 } from "lucide-react";
+import { formatBytes } from "@/components/chat/AttachmentViews";
 import { MarkdownContent } from "@/components/chat/MarkdownContent";
-import { CodeMirrorEditor } from "@/components/inspector/CodeMirrorEditor";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,12 +34,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { WORKSPACE_DROP_EVENT } from "@/components/WorkspaceDragCapsule";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { FileScope, PaneTab } from "@/protocol/types";
 import {
   previewKeyOf,
   useAppStore,
 } from "@/store/appStore";
+
+const CodeMirrorEditor = React.lazy(
+  () => import("@/components/inspector/CodeMirrorEditor"),
+);
+
+const LARGE_EDIT_THRESHOLD = 300_000;
 
 function detectRichKind(
   path: string,
@@ -101,17 +109,26 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
   const [keptNotice, setKeptNotice] = React.useState(false);
   const [savedNotice, setSavedNotice] = React.useState(false);
   const [confirmRemoveOpen, setConfirmRemoveOpen] = React.useState(false);
+  const [forceLargeEditor, setForceLargeEditor] = React.useState(false);
+  const { t } = useI18n();
 
   const richKind = cached
     ? detectRichKind(cached.path, cached.mediaType)
     : detectRichKind(path, "");
-  const supportsRichPreview = richKind === "markdown" || richKind === "html" || richKind === "svg";
+  const isBinaryNotice = Boolean(cached?.binary && richKind !== "image");
+  const isTooLargeNotice = Boolean(cached?.truncated && !cached.content);
+  const isTruncated = Boolean(cached?.truncated);
+  const supportsRichPreview =
+    !isBinaryNotice &&
+    !isTooLargeNotice &&
+    (richKind === "markdown" || richKind === "html" || richKind === "svg");
   const [viewMode, setViewMode] = React.useState<"preview" | "code">(
     supportsRichPreview ? "preview" : "code",
   );
 
   React.useEffect(() => {
     setViewMode(supportsRichPreview ? "preview" : "code");
+    setForceLargeEditor(false);
   }, [cacheKey, supportsRichPreview]);
 
   React.useEffect(() => {
@@ -153,11 +170,16 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
   }, [cacheKey]);
 
   const displayContent = dirty ? dirty.content : cached?.content ?? "";
+  const isReadOnly = isArtifact || isBinaryNotice || isTruncated;
+  const isLargePlain =
+    !isReadOnly &&
+    !forceLargeEditor &&
+    displayContent.length > LARGE_EDIT_THRESHOLD;
   const inWorkspace = activeView.kind === "workspace";
-  const canSave = !isArtifact && Boolean(cached) && Boolean(dirty);
+  const canSave = !isReadOnly && Boolean(cached) && Boolean(dirty);
 
   const handleSave = async (force = false) => {
-    if (!cached || isArtifact || !dirty || saving) return;
+    if (!cached || isReadOnly || !dirty || saving) return;
     setSaving(true);
     setSaveError(null);
     setIsConflict(false);
@@ -396,7 +418,17 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
         </div>
       </div>
 
-      {/* Banners: external change / conflict / dirty / saved */}
+      {/* Banners: truncated / external change / conflict / dirty / saved */}
+      {isTruncated && !isTooLargeNotice && !isBinaryNotice && (
+        <div
+          data-slot="truncated-file-banner"
+          className="flex shrink-0 items-center gap-1.5 rounded-[14px] bg-[var(--status-waiting)]/12 px-3 py-1.5 text-[11px] text-[var(--ink-primary)]"
+        >
+          <AlertTriangle className="size-3.5 shrink-0 text-[var(--status-waiting)]" />
+          <span className="min-w-0 truncate">{t("file.truncatedBanner")}</span>
+        </div>
+      )}
+
       {!isArtifact && dirty?.externalChanged && !isConflict && (
         <div
           data-slot="external-change-banner"
@@ -486,7 +518,48 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
 
       {/* Body */}
       <div className="min-h-0 flex-1 overflow-auto">
-        {richKind === "image" ? (
+        {isBinaryNotice ? (
+          <div
+            data-slot="binary-file-notice"
+            className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-subtle)]/55 p-6 text-center"
+          >
+            <FileWarning className="size-6 text-[var(--ink-tertiary)]" />
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+              {t("file.binaryTitle")}
+            </p>
+            <p className="max-w-[260px] text-[12px] text-[var(--ink-secondary)]">
+              {t("file.binaryDesc")}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 font-mono text-[11px] text-[var(--ink-tertiary)]">
+              <span className="rounded-full bg-[var(--bg-sheet)] px-2 py-0.5 ring-1 ring-[var(--ring-subtle)]">
+                {cached.mediaType}
+              </span>
+              {cached.size != null && cached.size > 0 && (
+                <span className="rounded-full bg-[var(--bg-sheet)] px-2 py-0.5 ring-1 ring-[var(--ring-subtle)]">
+                  {formatBytes(cached.size)}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : isTooLargeNotice ? (
+          <div
+            data-slot="too-large-file-notice"
+            className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-subtle)]/55 p-6 text-center"
+          >
+            <FileWarning className="size-6 text-[var(--status-waiting)]" />
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+              {t("file.tooLargeTitle")}
+            </p>
+            <p className="max-w-[260px] text-[12px] text-[var(--ink-secondary)]">
+              {t("file.tooLargeDesc")}
+            </p>
+            {cached.size != null && cached.size > 0 && (
+              <span className="mt-1 rounded-full bg-[var(--bg-sheet)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ink-tertiary)] ring-1 ring-[var(--ring-subtle)]">
+                {formatBytes(cached.size)}
+              </span>
+            )}
+          </div>
+        ) : richKind === "image" ? (
           <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/70 p-4">
             <img
               src={displayContent}
@@ -519,18 +592,52 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
               />
             </div>
           )
+        ) : isLargePlain ? (
+          <div
+            data-slot="large-file-pre"
+            className="flex h-full min-h-[260px] flex-col overflow-hidden rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-code)]"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--bg-subtle)]/80 px-3 py-1.5 text-[11px] text-[var(--ink-secondary)]">
+              <span className="truncate">
+                {t("file.largePlainNotice", {
+                  size: formatBytes(cached.size ?? displayContent.length),
+                })}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="secondary"
+                data-slot="large-file-edit-btn"
+                onClick={() => setForceLargeEditor(true)}
+                className="h-6 shrink-0 px-2.5 text-[11px]"
+              >
+                {t("file.openEditor")}
+              </Button>
+            </div>
+            <pre className="soft-scroll min-h-0 flex-1 overflow-auto p-3.5 font-mono text-[12px] leading-[19px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+              {displayContent}
+            </pre>
+          </div>
         ) : (
-          <CodeMirrorEditor
-            filename={cached.path}
-            value={displayContent}
-            readOnly={isArtifact}
-            onChange={(next) => {
-              if (!isArtifact) {
-                setFileDraft(cacheKey, next, cached.version);
-              }
-            }}
-            onSave={() => void handleSave(false)}
-          />
+          <React.Suspense
+            fallback={
+              <div className="flex h-full min-h-[260px] items-center justify-center rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-code)] text-[var(--ink-tertiary)]">
+                <Loader2 className="size-4 animate-spin" />
+              </div>
+            }
+          >
+            <CodeMirrorEditor
+              filename={cached.path}
+              value={displayContent}
+              readOnly={isReadOnly}
+              onChange={(next) => {
+                if (!isReadOnly) {
+                  setFileDraft(cacheKey, next, cached.version);
+                }
+              }}
+              onSave={() => void handleSave(false)}
+            />
+          </React.Suspense>
         )}
       </div>
 

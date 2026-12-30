@@ -341,9 +341,38 @@ function DocumentPaneCard({
               正在读取文档…
             </div>
           ) : cached ? (
-            <pre className="rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[12px] leading-[19px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
-              {cached.content}
-            </pre>
+            cached.binary && !cached.mediaType.startsWith("image/") ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px] text-[var(--ink-secondary)]">
+                <p className="font-semibold text-[var(--ink-primary)]">无法直接预览二进制文件</p>
+                <p className="font-mono text-[11px] text-[var(--ink-tertiary)]">
+                  {cached.mediaType}
+                </p>
+              </div>
+            ) : cached.truncated && !cached.content ? (
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px] text-[var(--ink-secondary)]">
+                <p className="font-semibold text-[var(--ink-primary)]">文件过大，暂不支持预览</p>
+                <p className="text-[11px] text-[var(--ink-tertiary)]">请使用本地编辑器打开</p>
+              </div>
+            ) : cached.mediaType.startsWith("image/") && cached.content ? (
+              <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/65 p-4">
+                <img
+                  src={cached.content}
+                  alt={cached.title}
+                  className="max-h-full max-w-full rounded-[12px] object-contain"
+                />
+              </div>
+            ) : (
+              <div className="flex min-h-full flex-col gap-2">
+                {cached.truncated && (
+                  <span className="inline-flex w-fit items-center rounded-full bg-[var(--status-waiting)]/15 px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--ink-primary)]">
+                    已截断 · 只读
+                  </span>
+                )}
+                <pre className="rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[12px] leading-[19px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+                  {cached.content}
+                </pre>
+              </div>
+            )
           ) : (
             <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px] text-[var(--ink-tertiary)]">
               文件已不存在或暂不可读取

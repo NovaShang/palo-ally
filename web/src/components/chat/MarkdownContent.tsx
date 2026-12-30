@@ -1,9 +1,13 @@
 import * as React from "react";
 import { Check, Copy, FileCode2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
+import {
+  getCachedMathPlugins,
+  hasMathSyntax,
+  loadMathPlugins,
+  type MathPlugins,
+} from "@/components/chat/mathPlugins";
 import { Button } from "@/components/ui/button";
 import { highlightCode } from "@/lib/shikiHighlighter";
 import { cn } from "@/lib/utils";
@@ -135,12 +139,43 @@ interface MarkdownContentProps {
  * Full Markdown renderer: GFM tables/task lists, lazy Shiki syntax highlighting
  * with copy button, diff coloring, KaTeX math formulas, and clickable inline file links.
  */
-export function MarkdownContent({
+export const MarkdownContent = React.memo(function MarkdownContent({
   text,
   compact = false,
   palId,
 }: MarkdownContentProps) {
   const openFileLink = useAppStore((s) => s.openFileLink);
+  const needsMath = hasMathSyntax(text);
+  const [mathPlugins, setMathPlugins] = React.useState<MathPlugins | null>(() =>
+    needsMath ? getCachedMathPlugins() : null,
+  );
+
+  React.useEffect(() => {
+    if (!needsMath || mathPlugins) return;
+    let alive = true;
+    void loadMathPlugins()
+      .then((plugins) => {
+        if (alive) setMathPlugins(plugins);
+      })
+      .catch(() => {
+        // Gracefully keep plain markdown if math chunk fails to load
+      });
+    return () => {
+      alive = false;
+    };
+  }, [mathPlugins, needsMath]);
+
+  const remarkPlugins = React.useMemo<MathPlugins["remarkPlugins"]>(
+    () =>
+      needsMath && mathPlugins
+        ? [remarkGfm, ...mathPlugins.remarkPlugins]
+        : [remarkGfm],
+    [mathPlugins, needsMath],
+  );
+  const rehypePlugins = React.useMemo<MathPlugins["rehypePlugins"]>(
+    () => (needsMath && mathPlugins ? mathPlugins.rehypePlugins : []),
+    [mathPlugins, needsMath],
+  );
 
   return (
     <div
@@ -152,8 +187,8 @@ export function MarkdownContent({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           p: ({ children }) => (
             <p className="my-1.5 whitespace-pre-wrap first:mt-0 last:mb-0">{children}</p>
@@ -282,4 +317,4 @@ export function MarkdownContent({
       </ReactMarkdown>
     </div>
   );
-}
+});

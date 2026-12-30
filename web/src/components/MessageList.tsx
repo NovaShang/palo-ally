@@ -21,11 +21,15 @@ import { ToolStepsBlock } from "@/components/chat/ToolStepsBlock";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type {
+  Approval,
   ChatMessage,
   HelperProposal,
   PalAdoptProposal,
+  PendingItem,
+  Question,
 } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
@@ -44,6 +48,8 @@ interface MessageListProps {
 
 const GROUP_DIVIDER_GAP_MS = 15 * 60_000;
 const SAME_ROLE_HIDE_TIME_MS = 3 * 60_000;
+const INITIAL_VISIBLE = 60;
+const VISIBLE_STEP = 60;
 
 function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString("zh-CN", {
@@ -88,7 +94,23 @@ function makeExcerpt(text: string): string {
   return clean.length > 72 ? `${clean.slice(0, 72)}…` : clean;
 }
 
-function MessageHoverActions({
+function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+  let node = el?.parentElement ?? null;
+  while (node) {
+    const style = window.getComputedStyle(node);
+    if (
+      style.overflowY === "auto" ||
+      style.overflowY === "scroll" ||
+      node.hasAttribute("data-stick-scroller")
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+const MessageHoverActions = React.memo(function MessageHoverActions({
   msg,
   convKey,
   palId,
@@ -167,7 +189,265 @@ function MessageHoverActions({
       )}
     </div>
   );
+});
+
+interface MessageRowProps {
+  msg: ChatMessage;
+  convKey: string;
+  compact: boolean;
+  palId?: string;
+  showDivider: boolean;
+  hideCompactTime: boolean;
+  isDimmed: boolean;
+  isHighlighted: boolean;
+  pendingItem?: PendingItem;
+  approval?: Approval;
+  question?: Question;
+  onReplyJump: (messageId: string) => void;
 }
+
+const MessageRow = React.memo(function MessageRow({
+  msg,
+  convKey,
+  compact,
+  palId,
+  showDivider,
+  hideCompactTime,
+  isDimmed,
+  isHighlighted,
+  pendingItem,
+  approval,
+  question,
+  onReplyJump,
+}: MessageRowProps) {
+  const divider = showDivider ? (
+    <div className="flex justify-center py-1">
+      <span className="rounded-full bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-tertiary)]">
+        {formatDividerLabel(msg.ts)}
+      </span>
+    </div>
+  ) : null;
+
+  const wrapRow = (content: React.ReactNode) => (
+    <>
+      {divider}
+      <div
+        data-message-id={msg.id}
+        className={cn(
+          "rounded-[18px] transition-[opacity,box-shadow,background-color] duration-200",
+          isDimmed && "opacity-35",
+          isHighlighted &&
+            "bg-[var(--accent-soft)]/55 ring-2 ring-[var(--accent)]/45 p-1.5 -m-1.5",
+        )}
+      >
+        {content}
+      </div>
+    </>
+  );
+
+  if (msg.kind === "notice") {
+    return wrapRow(
+      <div className="flex justify-center">
+        <Badge
+          variant="secondary"
+          className="px-3 py-1 font-normal text-[var(--ink-tertiary)]"
+        >
+          {msg.text}
+        </Badge>
+      </div>,
+    );
+  }
+
+  if (msg.kind === "helper" && msg.proposal) {
+    return wrapRow(
+      <HelperProposalCard
+        proposal={msg.proposal as HelperProposal}
+        text={msg.text}
+        compact={compact}
+      />,
+    );
+  }
+
+  if (msg.kind === "pal_adopt" && msg.proposal) {
+    return wrapRow(
+      <PalAdoptCard
+        proposal={msg.proposal as PalAdoptProposal}
+        compact={compact}
+      />,
+    );
+  }
+
+  if (msg.kind === "pending" && msg.pendingId) {
+    if (!pendingItem) return null;
+    return wrapRow(<GenericPendingCard item={pendingItem} compact={compact} />);
+  }
+
+  if (msg.kind === "approval" && msg.approvalId) {
+    if (!approval) return null;
+    return wrapRow(<ApprovalCard approval={approval} compact={compact} />);
+  }
+
+  if (msg.kind === "question" && msg.questionId) {
+    if (!question) return null;
+    return wrapRow(<QuestionCard question={question} compact={compact} />);
+  }
+
+  if (msg.kind === "task" && msg.taskId) {
+    return wrapRow(
+      <div className="group/msg flex flex-col items-start gap-1.5">
+        <div className="w-full max-w-[92%] space-y-1.5 text-[var(--ink-primary)]">
+          {msg.text && (
+            <MarkdownContent text={msg.text} compact={compact} palId={palId} />
+          )}
+          <ToolStepsBlock taskId={msg.taskId} />
+        </div>
+        <div className="flex items-center gap-2 px-1">
+          <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+            {formatTime(msg.ts)}
+          </span>
+          <MessageHoverActions
+            msg={msg}
+            convKey={convKey}
+            palId={palId}
+            align="start"
+          />
+        </div>
+      </div>,
+    );
+  }
+
+  if (msg.card) {
+    return wrapRow(
+      <Card className="group/msg gap-2 rounded-[18px] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
+            <Sparkles className="h-3.5 w-3.5" />
+            {msg.card.title}
+          </span>
+          <div className="flex items-center gap-2">
+            <MessageHoverActions
+              msg={msg}
+              convKey={convKey}
+              palId={palId}
+              align="end"
+            />
+            <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+              {formatTime(msg.ts)}
+            </span>
+          </div>
+        </div>
+        <MarkdownContent text={msg.text} compact={compact} palId={palId} />
+      </Card>,
+    );
+  }
+
+  const isUser = msg.role === "user" && !msg.from;
+  const isPeer = Boolean(msg.from);
+
+  const replyQuote = msg.replyTo ? (
+    <button
+      type="button"
+      onClick={() => onReplyJump(msg.replyTo!.messageId)}
+      className="inline-flex max-w-[82%] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+    >
+      <CornerUpLeft className="size-3 shrink-0" />
+      <span className="truncate">{msg.replyTo.excerpt}</span>
+    </button>
+  ) : null;
+
+  if (isUser) {
+    return wrapRow(
+      <div className="group/msg flex flex-col items-end gap-1">
+        {replyQuote}
+        {msg.attachments && msg.attachments.length > 0 && (
+          <MessageAttachments attachments={msg.attachments} align="end" />
+        )}
+        {msg.text && (
+          <div
+            className={cn(
+              "max-w-[82%] rounded-[var(--r-bubble)] bg-[var(--bg-bubble-user)] text-[var(--ink-primary)]",
+              compact ? "px-3 py-2" : "px-4 py-2.5",
+            )}
+          >
+            <MarkdownContent text={msg.text} compact={compact} palId={palId} />
+          </div>
+        )}
+        <div className="flex items-center gap-2 px-1">
+          <MessageHoverActions
+            msg={msg}
+            convKey={convKey}
+            palId={palId}
+            align="end"
+          />
+          <span
+            className={cn(
+              "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
+              hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
+            )}
+          >
+            {formatTime(msg.ts)}
+          </span>
+        </div>
+      </div>,
+    );
+  }
+
+  return wrapRow(
+    <div className="group/msg flex flex-col items-start gap-1">
+      {(msg.from || msg.forwardedTo) && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1">
+          {msg.from && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+              <Sparkles className="size-3 shrink-0" />
+              {msg.from.toLowerCase() === "palo"
+                ? "Palo 转来的"
+                : `来自 ${msg.from}`}
+            </span>
+          )}
+          {msg.forwardedTo && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+              <ArrowRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
+              发给了 {msg.forwardedTo}
+            </span>
+          )}
+        </div>
+      )}
+      {replyQuote}
+      {msg.attachments && msg.attachments.length > 0 && (
+        <MessageAttachments attachments={msg.attachments} align="start" />
+      )}
+      {msg.toolSteps && msg.toolSteps.length > 0 && (
+        <div className="w-full max-w-[92%]">
+          <ToolStepsBlock steps={msg.toolSteps} />
+        </div>
+      )}
+      <div
+        className={cn(
+          "w-full max-w-[92%] text-[var(--ink-primary)]",
+          isPeer && "rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5",
+        )}
+      >
+        <MarkdownContent text={msg.text} compact={compact} palId={palId} />
+      </div>
+      <div className="flex items-center gap-2 px-1">
+        <span
+          className={cn(
+            "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
+            hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
+          )}
+        >
+          {formatTime(msg.ts)}
+        </span>
+        <MessageHoverActions
+          msg={msg}
+          convKey={convKey}
+          palId={palId}
+          align="start"
+        />
+      </div>
+    </div>,
+  );
+});
 
 export function MessageList({
   convKey,
@@ -181,6 +461,7 @@ export function MessageList({
   loadingHistory = false,
   onLoadOlder,
 }: MessageListProps) {
+  const { t } = useI18n();
   const approvals = useAppStore((s) => s.approvals);
   const questions = useAppStore((s) => s.questions);
   const pendingItems = useAppStore((s) => s.pendingItems);
@@ -200,6 +481,55 @@ export function MessageList({
     [contentRef],
   );
 
+  // Progressive windowing per conversation to keep long threads snappy
+  const [limitState, setLimitState] = React.useState<{
+    convKey: string;
+    limit: number;
+  }>({ convKey, limit: INITIAL_VISIBLE });
+  const visibleLimit =
+    limitState.convKey === convKey ? limitState.limit : INITIAL_VISIBLE;
+
+  const expandAnchorRef = React.useRef<{
+    scroller: HTMLElement;
+    prevScrollHeight: number;
+  } | null>(null);
+
+  React.useLayoutEffect(() => {
+    const anchor = expandAnchorRef.current;
+    if (!anchor) return;
+    expandAnchorRef.current = null;
+    const diff = anchor.scroller.scrollHeight - anchor.prevScrollHeight;
+    if (diff > 0) {
+      anchor.scroller.scrollTop += diff;
+    }
+  }, [visibleLimit]);
+
+  // Ensure highlighted search target is always inside the rendered window
+  React.useEffect(() => {
+    if (!highlightedMessageId) return;
+    const idx = messages.findIndex((m) => m.id === highlightedMessageId);
+    if (idx === -1) return;
+    const needed = messages.length - idx;
+    if (needed > visibleLimit) {
+      setLimitState({ convKey, limit: Math.max(needed, visibleLimit + VISIBLE_STEP) });
+    }
+  }, [convKey, highlightedMessageId, messages, visibleLimit]);
+
+  const hiddenLocalCount = Math.max(0, messages.length - visibleLimit);
+  const visibleMessages =
+    hiddenLocalCount > 0 ? messages.slice(hiddenLocalCount) : messages;
+
+  const handleExpandLocal = () => {
+    const scroller = findScrollParent(innerRef.current);
+    if (scroller) {
+      expandAnchorRef.current = {
+        scroller,
+        prevScrollHeight: scroller.scrollHeight,
+      };
+    }
+    setLimitState({ convKey, limit: visibleLimit + VISIBLE_STEP });
+  };
+
   const inlineApprovalIds = React.useMemo(() => {
     const ids = new Set<string>();
     for (const m of messages) {
@@ -215,6 +545,24 @@ export function MessageList({
     }
     return ids;
   }, [messages]);
+
+  const approvalById = React.useMemo(() => {
+    const map = new Map<string, Approval>();
+    for (const a of approvals) map.set(a.id, a);
+    return map;
+  }, [approvals]);
+
+  const questionById = React.useMemo(() => {
+    const map = new Map<string, Question>();
+    for (const q of questions) map.set(q.id, q);
+    return map;
+  }, [questions]);
+
+  const pendingById = React.useMemo(() => {
+    const map = new Map<string, PendingItem>();
+    for (const p of pendingItems) map.set(p.id, p);
+    return map;
+  }, [pendingItems]);
 
   const palApprovals = React.useMemo(
     () =>
@@ -238,6 +586,16 @@ export function MessageList({
     [questions, inlineQuestionIds, palId],
   );
 
+  const messagesRef = React.useRef(messages);
+  messagesRef.current = messages;
+  const handleReplyJump = React.useCallback(
+    (messageId: string) => {
+      const found = messagesRef.current.find((m) => m.id === messageId);
+      if (found) void jumpToMessage(found, palId);
+    },
+    [jumpToMessage, palId],
+  );
+
   // Scroll to highlighted message (e.g. from search jump)
   React.useEffect(() => {
     if (!highlightedMessageId || !innerRef.current) return;
@@ -247,7 +605,7 @@ export function MessageList({
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [highlightedMessageId, messages.length]);
+  }, [highlightedMessageId, visibleMessages.length]);
 
   if (
     messages.length === 0 &&
@@ -275,278 +633,73 @@ export function MessageList({
           : "max-w-[740px] gap-4 px-6 pt-6 pb-28",
       )}
     >
-      {/* Older history trigger */}
-      {hasMoreHistory && onLoadOlder && (
+      {/* Progressive local history expansion */}
+      {hiddenLocalCount > 0 ? (
         <div className="flex justify-center pb-1">
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            data-slot="load-older-btn"
-            disabled={loadingHistory}
-            onClick={onLoadOlder}
+            data-slot="expand-local-history-btn"
+            onClick={handleExpandLocal}
             className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
           >
-            {loadingHistory && <Loader2 className="size-3 animate-spin" />}
-            {loadingHistory ? "正在加载…" : "加载更早的消息"}
+            {t("chat.expandLocalHistory", { n: hiddenLocalCount })}
           </Button>
         </div>
+      ) : (
+        hasMoreHistory &&
+        onLoadOlder && (
+          <div className="flex justify-center pb-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              data-slot="load-older-btn"
+              disabled={loadingHistory}
+              onClick={onLoadOlder}
+              className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              {loadingHistory && <Loader2 className="size-3 animate-spin" />}
+              {loadingHistory ? t("chat.loadingOlder") : t("chat.loadOlder")}
+            </Button>
+          </div>
+        )
       )}
 
-      {messages.map((msg, idx) => {
-        const prev = idx > 0 ? messages[idx - 1] : undefined;
+      {visibleMessages.map((msg, idx) => {
+        const prev = idx > 0 ? visibleMessages[idx - 1] : undefined;
         const showDivider =
           !prev ||
           !sameDay(prev.ts, msg.ts) ||
           msg.ts - prev.ts > GROUP_DIVIDER_GAP_MS;
-        const hideCompactTime =
+        const hideCompactTime = Boolean(
           !showDivider &&
-          prev &&
-          prev.role === msg.role &&
-          !prev.card &&
-          !msg.card &&
-          msg.ts - prev.ts < SAME_ROLE_HIDE_TIME_MS;
-
+            prev &&
+            prev.role === msg.role &&
+            !prev.card &&
+            !msg.card &&
+            msg.ts - prev.ts < SAME_ROLE_HIDE_TIME_MS,
+        );
         const isDimmed = Boolean(rewindTarget && msg.seq >= rewindTarget.seq);
         const isHighlighted = highlightedMessageId === msg.id;
 
-        const divider = showDivider ? (
-          <div className="flex justify-center py-1">
-            <span className="rounded-full bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-tertiary)]">
-              {formatDividerLabel(msg.ts)}
-            </span>
-          </div>
-        ) : null;
-
-        const wrapRow = (content: React.ReactNode) => (
-          <React.Fragment key={msg.id}>
-            {divider}
-            <div
-              data-message-id={msg.id}
-              className={cn(
-                "rounded-[18px] transition-[opacity,box-shadow,background-color] duration-200",
-                isDimmed && "opacity-35",
-                isHighlighted &&
-                  "bg-[var(--accent-soft)]/55 ring-2 ring-[var(--accent)]/45 p-1.5 -m-1.5",
-              )}
-            >
-              {content}
-            </div>
-          </React.Fragment>
-        );
-
-        if (msg.kind === "notice") {
-          return wrapRow(
-            <div className="flex justify-center">
-              <Badge
-                variant="secondary"
-                className="px-3 py-1 font-normal text-[var(--ink-tertiary)]"
-              >
-                {msg.text}
-              </Badge>
-            </div>,
-          );
-        }
-
-        if (msg.kind === "helper" && msg.proposal) {
-          return wrapRow(
-            <HelperProposalCard
-              proposal={msg.proposal as HelperProposal}
-              text={msg.text}
-              compact={compact}
-            />,
-          );
-        }
-
-        if (msg.kind === "pal_adopt" && msg.proposal) {
-          return wrapRow(
-            <PalAdoptCard
-              proposal={msg.proposal as PalAdoptProposal}
-              compact={compact}
-            />,
-          );
-        }
-
-        if (msg.kind === "pending" && msg.pendingId) {
-          const item = pendingItems.find((i) => i.id === msg.pendingId);
-          if (!item) return null;
-          return wrapRow(<GenericPendingCard item={item} compact={compact} />);
-        }
-
-        if (msg.kind === "approval" && msg.approvalId) {
-          const apr = approvals.find((a) => a.id === msg.approvalId);
-          if (!apr) return null;
-          return wrapRow(<ApprovalCard approval={apr} compact={compact} />);
-        }
-
-        if (msg.kind === "question" && msg.questionId) {
-          const q = questions.find((x) => x.id === msg.questionId);
-          if (!q) return null;
-          return wrapRow(<QuestionCard question={q} compact={compact} />);
-        }
-
-        if (msg.kind === "task" && msg.taskId) {
-          return wrapRow(
-            <div className="group/msg flex flex-col items-start gap-1.5">
-              <div className="w-full max-w-[92%] space-y-1.5 text-[var(--ink-primary)]">
-                {msg.text && (
-                  <MarkdownContent
-                    text={msg.text}
-                    compact={compact}
-                    palId={palId}
-                  />
-                )}
-                <ToolStepsBlock taskId={msg.taskId} />
-              </div>
-              <div className="flex items-center gap-2 px-1">
-                <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
-                  {formatTime(msg.ts)}
-                </span>
-                <MessageHoverActions
-                  msg={msg}
-                  convKey={convKey}
-                  palId={palId}
-                  align="start"
-                />
-              </div>
-            </div>,
-          );
-        }
-
-        if (msg.card) {
-          return wrapRow(
-            <Card className="group/msg gap-2 rounded-[18px] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {msg.card.title}
-                </span>
-                <div className="flex items-center gap-2">
-                  <MessageHoverActions
-                    msg={msg}
-                    convKey={convKey}
-                    palId={palId}
-                    align="end"
-                  />
-                  <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
-                    {formatTime(msg.ts)}
-                  </span>
-                </div>
-              </div>
-              <MarkdownContent text={msg.text} compact={compact} palId={palId} />
-            </Card>,
-          );
-        }
-
-        const isUser = msg.role === "user" && !msg.from;
-        const isPeer = Boolean(msg.from);
-
-        const replyQuote = msg.replyTo ? (
-          <button
-            type="button"
-            onClick={() => {
-              const found = messages.find((m) => m.id === msg.replyTo?.messageId);
-              if (found) void jumpToMessage(found, palId);
-            }}
-            className="inline-flex max-w-[82%] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
-          >
-            <CornerUpLeft className="size-3 shrink-0" />
-            <span className="truncate">{msg.replyTo.excerpt}</span>
-          </button>
-        ) : null;
-
-        if (isUser) {
-          return wrapRow(
-            <div className="group/msg flex flex-col items-end gap-1">
-              {replyQuote}
-              {msg.attachments && msg.attachments.length > 0 && (
-                <MessageAttachments attachments={msg.attachments} align="end" />
-              )}
-              {msg.text && (
-                <div
-                  className={cn(
-                    "max-w-[82%] rounded-[var(--r-bubble)] bg-[var(--bg-bubble-user)] text-[var(--ink-primary)]",
-                    compact ? "px-3 py-2" : "px-4 py-2.5",
-                  )}
-                >
-                  <MarkdownContent text={msg.text} compact={compact} palId={palId} />
-                </div>
-              )}
-              <div className="flex items-center gap-2 px-1">
-                <MessageHoverActions
-                  msg={msg}
-                  convKey={convKey}
-                  palId={palId}
-                  align="end"
-                />
-                <span
-                  className={cn(
-                    "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
-                    hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
-                  )}
-                >
-                  {formatTime(msg.ts)}
-                </span>
-              </div>
-            </div>,
-          );
-        }
-
-        return wrapRow(
-          <div className="group/msg flex flex-col items-start gap-1">
-            {(msg.from || msg.forwardedTo) && (
-              <div className="flex flex-wrap items-center gap-1.5 px-1">
-                {msg.from && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
-                    <Sparkles className="size-3 shrink-0" />
-                    {msg.from.toLowerCase() === "palo"
-                      ? "Palo 转来的"
-                      : `来自 ${msg.from}`}
-                  </span>
-                )}
-                {msg.forwardedTo && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
-                    <ArrowRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
-                    发给了 {msg.forwardedTo}
-                  </span>
-                )}
-              </div>
-            )}
-            {replyQuote}
-            {msg.attachments && msg.attachments.length > 0 && (
-              <MessageAttachments attachments={msg.attachments} align="start" />
-            )}
-            {msg.toolSteps && msg.toolSteps.length > 0 && (
-              <div className="w-full max-w-[92%]">
-                <ToolStepsBlock steps={msg.toolSteps} />
-              </div>
-            )}
-            <div
-              className={cn(
-                "w-full max-w-[92%] text-[var(--ink-primary)]",
-                isPeer &&
-                  "rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5",
-              )}
-            >
-              <MarkdownContent text={msg.text} compact={compact} palId={palId} />
-            </div>
-            <div className="flex items-center gap-2 px-1">
-              <span
-                className={cn(
-                  "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
-                  hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
-                )}
-              >
-                {formatTime(msg.ts)}
-              </span>
-              <MessageHoverActions
-                msg={msg}
-                convKey={convKey}
-                palId={palId}
-                align="start"
-              />
-            </div>
-          </div>,
+        return (
+          <MessageRow
+            key={msg.id}
+            msg={msg}
+            convKey={convKey}
+            compact={compact}
+            palId={palId}
+            showDivider={showDivider}
+            hideCompactTime={hideCompactTime}
+            isDimmed={isDimmed}
+            isHighlighted={isHighlighted}
+            pendingItem={msg.pendingId ? pendingById.get(msg.pendingId) : undefined}
+            approval={msg.approvalId ? approvalById.get(msg.approvalId) : undefined}
+            question={msg.questionId ? questionById.get(msg.questionId) : undefined}
+            onReplyJump={handleReplyJump}
+          />
         );
       })}
 

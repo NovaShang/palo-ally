@@ -1,5 +1,4 @@
 import * as React from "react";
-import QRCode from "qrcode";
 import {
   Check,
   CheckCircle2,
@@ -117,6 +116,7 @@ function InvitePanel({
     try {
       const res = await createPairInvite();
       setInvite(res);
+      const { default: QRCode } = await import("qrcode");
       const svg = await QRCode.toString(res.link, {
         type: "svg",
         margin: 1,

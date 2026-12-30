@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { DemoHost } from "@/demo/demoHost";
+import type { DemoHost } from "@/demo/demoHost";
 import { resolveLang, translate } from "@/i18n";
 import { dispatchDesktopNotification } from "@/lib/notifications";
 import { pairWithHost, parsePairingLink, probeDirectHost } from "@/protocol/pairing";
@@ -112,6 +112,7 @@ export interface PreviewState {
   scope?: FileScope;
   version?: string;
   syncedAt?: number;
+  size?: number;
   binary?: boolean;
   truncated?: boolean;
 }
@@ -1722,7 +1723,9 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       resetSessionData("demo", null);
       const gen = connectionGen;
-      const host = new DemoHost({ speed: 1, autoConnect: true });
+      const { DemoHost: DemoHostCtor } = await import("@/demo/demoHost");
+      if (gen !== connectionGen) return;
+      const host = new DemoHostCtor({ speed: 1, autoConnect: true });
       const client = new RPCClient(host.transport);
       activeHost = host;
       activeTransport = host.transport;
@@ -3042,6 +3045,7 @@ export const useAppStore = create<AppState>((set, get) => {
           title: art?.title ?? res.path.split("/").pop() ?? id,
           content: res.content,
           mediaType: res.mediaType,
+          size: res.size,
           pinned: art?.pinned,
         };
         set((s) => ({ docCache: { ...s.docCache, [leafId]: preview } }));
@@ -3057,6 +3061,7 @@ export const useAppStore = create<AppState>((set, get) => {
         content: res.content,
         mediaType: res.mediaType,
         version: res.version,
+        size: res.size,
         binary: res.binary,
         truncated: res.truncated,
       };
@@ -3226,6 +3231,7 @@ export const useAppStore = create<AppState>((set, get) => {
       title: artifact?.title ?? res.path.split("/").pop() ?? id,
       content: res.content,
       mediaType: res.mediaType,
+      size: res.size,
       pinned: artifact?.pinned,
     };
     const cacheKey = previewKeyOf("artifact", id);
@@ -3331,6 +3337,7 @@ export const useAppStore = create<AppState>((set, get) => {
       mediaType: res.mediaType,
       scope,
       version: res.version,
+      size: res.size,
       binary: res.binary,
       truncated: res.truncated,
     };

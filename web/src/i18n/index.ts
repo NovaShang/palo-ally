@@ -191,6 +191,19 @@ export const MESSAGES = {
     "notify.questionTitle": "{host} · 有问题等你回答",
     "notify.palDoneTitle": "{name} 已完成",
     "notify.palDoneBody": "点击回到对话查看结果",
+
+    // Performance / Large files / History
+    "chat.expandLocalHistory": "展开更早 {n} 条已加载消息",
+    "chat.loadOlder": "加载更早的消息",
+    "chat.loadingOlder": "正在加载…",
+    "file.binaryTitle": "无法直接预览二进制文件",
+    "file.binaryDesc": "为避免破坏文件内容，编辑器已禁用。",
+    "file.tooLargeTitle": "文件过大，暂不支持预览",
+    "file.tooLargeDesc": "请使用本地编辑器打开此文件。",
+    "file.truncatedBanner": "预览已截断（仅展示前段内容），已切换为只读以防误覆盖原文件",
+    "file.largePlainNotice": "大文件已使用轻量只读预览（{size}）",
+    "file.openEditor": "启用编辑",
+    "file.readOnlyBadge": "已截断 · 只读",
   },
   en: {
     // Common
@@ -380,6 +393,19 @@ export const MESSAGES = {
     "notify.questionTitle": "{host} · Question Waiting",
     "notify.palDoneTitle": "{name} Finished",
     "notify.palDoneBody": "Click to return to the conversation",
+
+    // Performance / Large files / History
+    "chat.expandLocalHistory": "Show {n} earlier loaded messages",
+    "chat.loadOlder": "Load earlier messages",
+    "chat.loadingOlder": "Loading…",
+    "file.binaryTitle": "Binary file preview unavailable",
+    "file.binaryDesc": "Editing is disabled to prevent corrupting file contents.",
+    "file.tooLargeTitle": "File is too large to preview",
+    "file.tooLargeDesc": "Open this file in a local editor instead.",
+    "file.truncatedBanner": "Preview truncated (leading chunk only) — read-only to protect disk contents",
+    "file.largePlainNotice": "Large file opened in lightweight read-only preview ({size})",
+    "file.openEditor": "Enable Editor",
+    "file.readOnlyBadge": "Truncated · Read-only",
   },
 } as const;
 
