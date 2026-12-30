@@ -1,0 +1,162 @@
+import * as React from "react";
+import { ArchivedDialog } from "@/components/ArchivedDialog";
+import { CommandPalette } from "@/components/CommandPalette";
+import { CreateAgentDialog } from "@/components/CreateAgentDialog";
+import { DevicesDialog } from "@/components/DevicesDialog";
+import { MainSheet } from "@/components/MainSheet";
+import { PaloMark } from "@/components/PaloMark";
+import { RightInspector } from "@/components/RightInspector";
+import { SettingsDialog } from "@/components/SettingsDialog";
+import { ShellResizeHandle } from "@/components/ShellResizeHandle";
+import { Sidebar } from "@/components/Sidebar";
+import { TopBar } from "@/components/TopBar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { WorkspaceDragCapsule } from "@/components/WorkspaceDragCapsule";
+import { WorkspaceSplitView } from "@/components/WorkspaceSplitView";
+import {
+  DEFAULT_INSPECTOR_WIDTH,
+  DEFAULT_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+  MIN_INSPECTOR_WIDTH,
+  MIN_MAIN_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  useAppStore,
+} from "@/store/appStore";
+
+const SHELL_PAD_TOTAL = 20;
+const SHELL_GAP = 10;
+
+export function App() {
+  const ready = useAppStore((s) => s.ready);
+  const initialize = useAppStore((s) => s.initialize);
+  const activeView = useAppStore((s) => s.activeView);
+  const workspaces = useAppStore((s) => s.workspaces);
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const sidebarWidth = useAppStore((s) => s.sidebarWidth);
+  const inspectorOpen = useAppStore((s) => s.inspectorOpen);
+  const inspectorWidth = useAppStore((s) => s.inspectorWidth);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const toggleInspector = useAppStore((s) => s.toggleInspector);
+  const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
+  const resetSidebarWidth = useAppStore((s) => s.resetSidebarWidth);
+  const setInspectorWidth = useAppStore((s) => s.setInspectorWidth);
+  const resetInspectorWidth = useAppStore((s) => s.resetInspectorWidth);
+
+  const [windowWidth, setWindowWidth] = React.useState(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1440,
+  );
+
+  React.useEffect(() => {
+    void initialize();
+  }, [initialize]);
+
+  React.useEffect(() => {
+    const onResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        toggleInspector();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleSidebar, toggleInspector]);
+
+  const gapCount = (sidebarCollapsed ? 0 : 1) + (inspectorOpen ? 1 : 0);
+  const availableWidth = Math.max(
+    MIN_MAIN_WIDTH,
+    windowWidth - SHELL_PAD_TOTAL - gapCount * SHELL_GAP,
+  );
+  const maxInspector = Math.max(
+    MIN_INSPECTOR_WIDTH,
+    availableWidth - (sidebarCollapsed ? 0 : sidebarWidth) - MIN_MAIN_WIDTH,
+  );
+  const effectiveInspectorWidth = Math.min(inspectorWidth, maxInspector);
+  const maxSidebar = Math.min(
+    MAX_SIDEBAR_WIDTH,
+    Math.max(
+      MIN_SIDEBAR_WIDTH,
+      availableWidth - (inspectorOpen ? effectiveInspectorWidth : 0) - MIN_MAIN_WIDTH,
+    ),
+  );
+  const effectiveSidebarWidth = Math.min(sidebarWidth, maxSidebar);
+
+  const activeWorkspace =
+    activeView.kind === "workspace"
+      ? workspaces.find((w) => w.id === activeView.workspaceId)
+      : undefined;
+
+  if (!ready) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[var(--bg-chrome)]">
+        <div className="flex flex-col items-center gap-3">
+          <PaloMark size={40} />
+          <p className="text-[13px] text-[var(--ink-tertiary)]">正在连接 Palo 工作台…</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={250}>
+      <div className="flex h-full w-full flex-col gap-2 overflow-hidden bg-[var(--bg-chrome)] p-[var(--shell-pad)]">
+        <TopBar />
+        <div className="flex min-h-0 flex-1">
+          {!sidebarCollapsed && (
+            <>
+              <Sidebar width={effectiveSidebarWidth} />
+              <ShellResizeHandle
+                side="left"
+                value={effectiveSidebarWidth}
+                min={MIN_SIDEBAR_WIDTH}
+                max={maxSidebar}
+                defaultValue={DEFAULT_SIDEBAR_WIDTH}
+                label="调整左侧边栏宽度"
+                onChange={setSidebarWidth}
+                onReset={resetSidebarWidth}
+              />
+            </>
+          )}
+
+          {activeWorkspace ? (
+            <WorkspaceSplitView workspace={activeWorkspace} />
+          ) : (
+            <MainSheet />
+          )}
+
+          {inspectorOpen && (
+            <>
+              <ShellResizeHandle
+                side="right"
+                value={effectiveInspectorWidth}
+                min={MIN_INSPECTOR_WIDTH}
+                max={maxInspector}
+                defaultValue={DEFAULT_INSPECTOR_WIDTH}
+                label="调整右侧边栏宽度"
+                onChange={setInspectorWidth}
+                onReset={resetInspectorWidth}
+              />
+              <RightInspector width={effectiveInspectorWidth} />
+            </>
+          )}
+        </div>
+      </div>
+
+      <WorkspaceDragCapsule />
+      <CommandPalette />
+      <SettingsDialog />
+      <DevicesDialog />
+      <CreateAgentDialog />
+      <ArchivedDialog />
+    </TooltipProvider>
+  );
+}

@@ -1,0 +1,1203 @@
+import { create } from "zustand";
+import { DemoHost } from "@/demo/demoHost";
+import { RPCClient } from "@/protocol/rpcClient";
+import type {
+  Approval,
+  Artifact,
+  ArtifactReadResult,
+  Backlog,
+  ChatDeltaEvent,
+  ChatMessage,
+  EarlierItem,
+  FileEntry,
+  FileReadResult,
+  FileScope,
+  FileSearchHit,
+  HelloResult,
+  LayoutNode,
+  Pal,
+  PalDetail,
+  PairedDevice,
+  PendingItem,
+  Question,
+  Settings,
+  Status,
+  SyncResult,
+  UsageStatus,
+  Workspace,
+} from "@/protocol/types";
+import {
+  applyThemeToDocument,
+  DEFAULT_THEME_ID,
+  getThemePreset,
+  type ColorMode,
+  type ThemePresetId,
+} from "@/theme/themes";
+import {
+  DOC_ARTIFACT_PREFIX,
+  DOC_PREFIX,
+  isDocumentLeaf,
+  LayoutTree,
+  PALO_PANE,
+} from "@/workbench/layoutTree";
+
+export type ActiveView =
+  | { kind: "assistant" }
+  | { kind: "workspace"; workspaceId: string }
+  | { kind: "pal"; palId: string };
+
+export type InspectorTab = "pending" | "library" | "backlog" | "files" | "preview";
+
+export interface PreviewState {
+  kind: "artifact" | "file";
+  id?: string;
+  path: string;
+  title: string;
+  content: string;
+  mediaType: string;
+  pinned?: boolean;
+}
+
+export interface CreateDialogState {
+  open: boolean;
+  mode: "workspace" | "pal";
+  workspaceId?: string;
+}
+
+export interface WorkspaceDragState {
+  sourceKind: "pane" | "sidebar" | "document";
+  id: string;
+  label: string;
+  dotColor?: string;
+  isPalo?: boolean;
+  isDoc?: boolean;
+  clientX: number;
+  clientY: number;
+  docPreview?: PreviewState;
+}
+
+export interface PanePlacement {
+  targetId: string;
+  horizontal: boolean;
+  before?: boolean;
+}
+
+export const DEFAULT_SIDEBAR_WIDTH = 248;
+export const MIN_SIDEBAR_WIDTH = 200;
+export const MAX_SIDEBAR_WIDTH = 400;
+export const DEFAULT_INSPECTOR_WIDTH = 344;
+export const MIN_INSPECTOR_WIDTH = 300;
+export const MIN_MAIN_WIDTH = 340;
+
+const ASSISTANT_FOLDER = "/Users/demo/.paloally/home";
+const DEFAULT_PAL_FOLDER = "/Users/demo/code/site";
+
+function readStoredMode(): ColorMode {
+  if (typeof window === "undefined") return "light";
+  try {
+    const saved = window.localStorage.getItem("palo.colorMode");
+    if (saved === "dark" || saved === "light") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "light";
+}
+
+function readStoredTheme(): ThemePresetId {
+  if (typeof window === "undefined") return DEFAULT_THEME_ID;
+  try {
+    const saved = window.localStorage.getItem("palo.themeId");
+    if (saved) return getThemePreset(saved).id;
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_THEME_ID;
+}
+
+function readStoredNumber(key: string, fallback: number, min: number, max?: number): number {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) {
+        const clamped = max != null ? Math.min(max, Math.max(min, parsed)) : Math.max(min, parsed);
+        return Math.round(clamped);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // ignore
+  }
+}
+
+let activeHost: DemoHost | null = null;
+let activeClient: RPCClient | null = null;
+let initPromise: Promise<void> | null = null;
+let unsubs: Array<() => void> = [];
+
+export interface AppState {
+  connected: boolean;
+  ready: boolean;
+  hostName: string;
+  activeView: ActiveView;
+  sidebarCollapsed: boolean;
+  sidebarWidth: number;
+  inspectorOpen: boolean;
+  inspectorWidth: number;
+  inspectorTab: InspectorTab;
+  previewItem: PreviewState | null;
+  activePanes: Record<string, string>;
+  zoomedPanes: Record<string, string | null>;
+  docCache: Record<string, PreviewState>;
+  workspaceDrag: WorkspaceDragState | null;
+
+  status: Status | null;
+  settings: Settings | null;
+  usage: UsageStatus | null;
+  devices: PairedDevice[];
+
+  messages: ChatMessage[];
+  palMessages: Record<string, ChatMessage[]>;
+  streaming: Record<string, { id: string; text: string }>;
+
+  pals: Pal[];
+  palDetails: Record<string, PalDetail>;
+  workspaces: Workspace[];
+  sessionOrder: string[];
+  earlierItems: EarlierItem[];
+  archivedCount: number;
+
+  pendingItems: PendingItem[];
+  approvals: Approval[];
+  questions: Question[];
+  artifacts: Artifact[];
+  backlogs: Record<string, Backlog>;
+  activeBacklogFolder: string;
+
+  fileScope: FileScope;
+  filePath: string;
+  fileEntries: FileEntry[];
+  fileSearchResults: FileSearchHit[] | null;
+
+  colorMode: ColorMode;
+  themeId: ThemePresetId;
+
+  settingsOpen: boolean;
+  devicesOpen: boolean;
+  archivedOpen: boolean;
+  createDialog: CreateDialogState;
+  error: string | null;
+
+  // Lifecycle
+  initialize: () => Promise<void>;
+
+  // Navigation & layout
+  selectAssistant: () => void;
+  selectWorkspace: (workspaceId: string) => void;
+  selectPal: (palId: string) => void;
+  toggleSidebar: () => void;
+  setSidebarWidth: (width: number, persist?: boolean) => void;
+  resetSidebarWidth: () => void;
+  setInspectorOpen: (open: boolean) => void;
+  toggleInspector: () => void;
+  setInspectorWidth: (width: number, persist?: boolean) => void;
+  resetInspectorWidth: () => void;
+  setInspectorTab: (tab: InspectorTab) => void;
+  closePreviewTab: () => void;
+  openPreviewState: (preview: PreviewState) => void;
+  setActivePane: (workspaceId: string, paneId: string) => void;
+  toggleZoomPane: (workspaceId: string, paneId: string) => void;
+  clearZoomPane: (workspaceId: string) => void;
+  startWorkspaceDrag: (drag: WorkspaceDragState) => void;
+  moveWorkspaceDrag: (clientX: number, clientY: number) => void;
+  endWorkspaceDrag: () => void;
+
+  // Modals
+  setSettingsOpen: (open: boolean) => void;
+  setDevicesOpen: (open: boolean) => void;
+  setArchivedOpen: (open: boolean) => void;
+  openCreateDialog: (mode: "workspace" | "pal", workspaceId?: string) => void;
+  closeCreateDialog: () => void;
+  clearError: () => void;
+
+  // Theme & settings
+  setColorMode: (mode: ColorMode) => void;
+  setThemeId: (themeId: ThemePresetId) => void;
+  updateSettings: (patch: Partial<Settings>) => Promise<void>;
+
+  // Messaging
+  sendAssistantMessage: (text: string) => Promise<void>;
+  sendPalMessage: (palId: string, text: string) => Promise<void>;
+  loadPalHistory: (palId: string) => Promise<void>;
+
+  // Pals & workspaces
+  loadPalDetail: (palId: string) => Promise<void>;
+  createPal: (params: {
+    name: string;
+    cwd?: string;
+    workspaceId?: string;
+    text?: string;
+  }) => Promise<Pal | null>;
+  setPalModel: (palId: string, model: string, effort?: string) => Promise<void>;
+  setPalMode: (palId: string, mode: string) => Promise<void>;
+  compactPal: (palId: string) => Promise<void>;
+  stopPalTask: (palId: string, taskId: string) => Promise<void>;
+  endPal: (palId: string) => Promise<void>;
+  loadEarlier: (query?: string) => Promise<void>;
+  resumeEarlier: (key: string) => Promise<void>;
+  createWorkspace: (name: string, memberIds?: string[]) => Promise<Workspace | null>;
+  renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
+  updateWorkspaceLayout: (workspaceId: string, layout: LayoutNode | null) => Promise<void>;
+  addPaneToWorkspace: (
+    workspaceId: string,
+    paneId: string,
+    placement?: PanePlacement,
+  ) => Promise<void>;
+  openDocumentInSplit: (
+    workspaceId: string,
+    preview: PreviewState,
+    placement?: PanePlacement,
+  ) => Promise<string>;
+  removePaneFromWorkspace: (
+    workspaceId: string,
+    paneId: string,
+    moveOutMember?: boolean,
+  ) => Promise<void>;
+  loadDocumentLeaf: (leafId: string) => Promise<PreviewState | null>;
+  movePalToWorkspace: (palId: string, workspaceId?: string) => Promise<void>;
+  deleteWorkspace: (workspaceId: string) => Promise<void>;
+
+  // Pending / approvals / questions / proposals
+  answerPending: (id: string, answer: string) => Promise<void>;
+  updatePending: (id: string, action: "ignore" | "snooze" | "reopen") => Promise<void>;
+  answerApproval: (id: string, allow: boolean) => Promise<void>;
+  answerQuestion: (id: string, answers: Record<string, string>) => Promise<void>;
+  decideHelper: (proposalId: string, action: "create" | "discard") => Promise<void>;
+
+  // Backlog
+  loadBacklog: (folder?: string) => Promise<void>;
+  addBacklog: (text: string, note?: string) => Promise<void>;
+  startBacklog: (id: string, agent?: string) => Promise<void>;
+  toggleBacklogDone: (id: string, done: boolean) => Promise<void>;
+  moveBacklog: (id: string, to: number) => Promise<void>;
+  removeBacklog: (id: string) => Promise<void>;
+
+  // Artifacts & files
+  openArtifactPreview: (artifact: Artifact) => Promise<void>;
+  togglePinArtifact: (id: string, pinned: boolean) => Promise<void>;
+  loadFiles: (scope: FileScope, path?: string) => Promise<void>;
+  searchFiles: (query: string) => Promise<void>;
+  openFilePreview: (scope: FileScope, path: string) => Promise<void>;
+}
+
+const initialMode = readStoredMode();
+const initialTheme = readStoredTheme();
+const initialSidebarWidth = readStoredNumber(
+  "palo.sidebarWidth",
+  DEFAULT_SIDEBAR_WIDTH,
+  MIN_SIDEBAR_WIDTH,
+  MAX_SIDEBAR_WIDTH,
+);
+const initialInspectorWidth = readStoredNumber(
+  "palo.inspectorWidth",
+  DEFAULT_INSPECTOR_WIDTH,
+  MIN_INSPECTOR_WIDTH,
+);
+applyThemeToDocument(initialTheme, initialMode);
+
+export const useAppStore = create<AppState>((set, get) => ({
+  connected: false,
+  ready: false,
+  hostName: "我的 MacBook",
+  activeView: { kind: "assistant" },
+  sidebarCollapsed: false,
+  sidebarWidth: initialSidebarWidth,
+  inspectorOpen: true,
+  inspectorWidth: initialInspectorWidth,
+  inspectorTab: "pending",
+  previewItem: null,
+  activePanes: {},
+  zoomedPanes: {},
+  docCache: {},
+  workspaceDrag: null,
+
+  status: null,
+  settings: null,
+  usage: null,
+  devices: [],
+
+  messages: [],
+  palMessages: {},
+  streaming: {},
+
+  pals: [],
+  palDetails: {},
+  workspaces: [],
+  sessionOrder: [],
+  earlierItems: [],
+  archivedCount: 0,
+
+  pendingItems: [],
+  approvals: [],
+  questions: [],
+  artifacts: [],
+  backlogs: {},
+  activeBacklogFolder: DEFAULT_PAL_FOLDER,
+
+  fileScope: { kind: "pal", id: "pal-site" },
+  filePath: "",
+  fileEntries: [],
+  fileSearchResults: null,
+
+  colorMode: initialMode,
+  themeId: initialTheme,
+
+  settingsOpen: false,
+  devicesOpen: false,
+  archivedOpen: false,
+  createDialog: { open: false, mode: "pal" },
+  error: null,
+
+  initialize: async () => {
+    if (get().ready) return;
+    if (initPromise) return initPromise;
+
+    initPromise = (async () => {
+      const host = new DemoHost({ speed: 1, autoConnect: true });
+      const client = new RPCClient(host.transport);
+      activeHost = host;
+      activeClient = client;
+
+      for (const u of unsubs) u();
+      unsubs = [];
+
+      unsubs.push(
+        client.onConnectionChange((connected) => {
+          set({ connected });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("chat.message", (raw) => {
+          const msg = raw as ChatMessage;
+          if (!msg || !msg.id) return;
+          if (msg.pal) {
+            set((state) => {
+              const prev = state.palMessages[msg.pal!] ?? [];
+              const existingIdx = prev.findIndex((m) => m.id === msg.id);
+              const next =
+                existingIdx >= 0
+                  ? prev.map((m, i) => (i === existingIdx ? msg : m))
+                  : [...prev, msg];
+              const nextStreaming = { ...state.streaming };
+              if (nextStreaming[msg.pal!]?.id === msg.id) {
+                delete nextStreaming[msg.pal!];
+              }
+              return {
+                palMessages: { ...state.palMessages, [msg.pal!]: next },
+                streaming: nextStreaming,
+              };
+            });
+          } else {
+            set((state) => {
+              const existingIdx = state.messages.findIndex((m) => m.id === msg.id);
+              const next =
+                existingIdx >= 0
+                  ? state.messages.map((m, i) => (i === existingIdx ? msg : m))
+                  : [...state.messages, msg];
+              const nextStreaming = { ...state.streaming };
+              if (nextStreaming.assistant?.id === msg.id) {
+                delete nextStreaming.assistant;
+              }
+              return { messages: next, streaming: nextStreaming };
+            });
+          }
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("chat.delta", (raw) => {
+          const ev = raw as ChatDeltaEvent;
+          if (!ev || !ev.id) return;
+          const key = ev.pal ?? "assistant";
+          set((state) => {
+            const nextStreaming = { ...state.streaming };
+            if (ev.done) {
+              delete nextStreaming[key];
+            } else {
+              nextStreaming[key] = { id: ev.id, text: ev.text };
+            }
+            return { streaming: nextStreaming };
+          });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("status", (raw) => {
+          set({ status: raw as Status });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("pals.updated", (raw) => {
+          const data = raw as { pals?: Pal[]; archived?: number };
+          set((state) => ({
+            pals: data.pals ?? state.pals,
+            archivedCount:
+              typeof data.archived === "number" ? data.archived : state.archivedCount,
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("workspaces.updated", (raw) => {
+          const data = raw as { workspaces?: Workspace[]; sessionOrder?: string[] };
+          set((state) => ({
+            workspaces: data.workspaces ?? state.workspaces,
+            sessionOrder: data.sessionOrder ?? state.sessionOrder,
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("pending.updated", (raw) => {
+          const data = raw as { items?: PendingItem[] };
+          if (data.items) set({ pendingItems: data.items });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("approval.updated", (raw) => {
+          const updated = raw as Approval;
+          set((state) => ({
+            approvals: state.approvals.some((a) => a.id === updated.id)
+              ? state.approvals.map((a) => (a.id === updated.id ? updated : a))
+              : [...state.approvals, updated],
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("question.updated", (raw) => {
+          const updated = raw as Question;
+          set((state) => ({
+            questions: state.questions.some((q) => q.id === updated.id)
+              ? state.questions.map((q) => (q.id === updated.id ? updated : q))
+              : [...state.questions, updated],
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("artifact.updated", (raw) => {
+          const updated = raw as Artifact;
+          set((state) => ({
+            artifacts: state.artifacts.map((a) => (a.id === updated.id ? updated : a)),
+            previewItem:
+              state.previewItem?.kind === "artifact" && state.previewItem.id === updated.id
+                ? { ...state.previewItem, pinned: updated.pinned }
+                : state.previewItem,
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("backlog.updated", (raw) => {
+          const data = raw as { backlog?: Backlog };
+          if (!data.backlog) return;
+          set((state) => ({
+            backlogs: { ...state.backlogs, [data.backlog!.folder]: data.backlog! },
+          }));
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("settings.updated", (raw) => {
+          const next = raw as Settings;
+          set({ settings: next });
+        }),
+      );
+
+      await client.start();
+
+      const [hello, sync, palsRes, usageRes, devRes, earlierRes] =
+        await Promise.all([
+          client.call<HelloResult>("hello", { client: "web", locale: "zh-CN" }),
+          client.call<SyncResult>("sync"),
+          client.call<{ pals: Pal[]; archived: number }>("pals.list"),
+          client.call<{ usage: UsageStatus }>("usage.get"),
+          client.call<{ devices: PairedDevice[] }>("device.list"),
+          client.call<{ items: EarlierItem[] }>("pals.earlier"),
+        ]);
+
+      // Preload history for all seeded pals so split view renders instantly
+      const palHistoryPairs = await Promise.all(
+        palsRes.pals.map(async (p) => {
+          const res = await client.call<{ messages: ChatMessage[] }>("pals.history", {
+            id: p.id,
+          });
+          return [p.id, res.messages] as const;
+        }),
+      );
+      const palMessages = Object.fromEntries(palHistoryPairs);
+
+      // Keep user's locally persisted accent if present, otherwise take host color
+      const storedTheme = (() => {
+        try {
+          return window.localStorage.getItem("palo.themeId");
+        } catch {
+          return null;
+        }
+      })();
+      const resolvedTheme = storedTheme
+        ? getThemePreset(storedTheme).id
+        : getThemePreset(sync.settings.color).id;
+      applyThemeToDocument(resolvedTheme, get().colorMode);
+
+      const tabsState = await client.call<{
+        tabs: Array<{ kind: string }>;
+        active: number;
+        open: boolean;
+      }>("workbench.tabs.get", { key: "main" });
+
+      set({
+        connected: true,
+        ready: true,
+        hostName: hello.hostName,
+        status: sync.status,
+        settings: sync.settings,
+        usage: usageRes.usage,
+        devices: devRes.devices,
+        messages: sync.messages,
+        palMessages,
+        pals: palsRes.pals,
+        archivedCount: palsRes.archived,
+        earlierItems: earlierRes.items,
+        workspaces: sync.workspaces,
+        sessionOrder: sync.sessionOrder,
+        pendingItems: sync.pending,
+        approvals: sync.approvals,
+        questions: sync.questions,
+        artifacts: sync.artifacts,
+        themeId: resolvedTheme,
+        inspectorOpen: tabsState.open,
+      });
+
+      // Load default backlog & files for the right inspector
+      await Promise.all([
+        get().loadBacklog(DEFAULT_PAL_FOLDER),
+        get().loadBacklog(ASSISTANT_FOLDER),
+        get().loadFiles({ kind: "pal", id: "pal-site" }, ""),
+      ]);
+    })();
+
+    return initPromise;
+  },
+
+  selectAssistant: () => {
+    set({ activeView: { kind: "assistant" }, activeBacklogFolder: ASSISTANT_FOLDER });
+    void get().loadBacklog(ASSISTANT_FOLDER);
+  },
+
+  selectWorkspace: (workspaceId) => {
+    const ws = get().workspaces.find((w) => w.id === workspaceId);
+    set({ activeView: { kind: "workspace", workspaceId } });
+    if (ws) {
+      for (const mid of ws.memberIds) {
+        if (!get().palMessages[mid]) {
+          void get().loadPalHistory(mid);
+        }
+        const pal = get().pals.find((p) => p.id === mid);
+        if (pal?.attention === "done" && activeClient) {
+          void activeClient.call("pals.seen", { id: mid });
+        }
+      }
+      const firstPal = get().pals.find((p) => ws.memberIds.includes(p.id));
+      if (firstPal) {
+        set({ activeBacklogFolder: firstPal.cwd });
+        void get().loadBacklog(firstPal.cwd);
+        void get().loadFiles({ kind: "pal", id: firstPal.id }, "");
+      }
+    }
+  },
+
+  selectPal: (palId) => {
+    const pal = get().pals.find((p) => p.id === palId);
+    set({ activeView: { kind: "pal", palId } });
+    void get().loadPalHistory(palId);
+    void get().loadPalDetail(palId);
+    if (pal) {
+      set({ activeBacklogFolder: pal.cwd });
+      void get().loadBacklog(pal.cwd);
+      void get().loadFiles({ kind: "pal", id: pal.id }, "");
+      if (pal.attention === "done" && activeClient) {
+        void activeClient.call("pals.seen", { id: palId });
+      }
+    }
+  },
+
+  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setSidebarWidth: (width, persist = false) => {
+    const clamped = Math.round(
+      Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)),
+    );
+    set({ sidebarWidth: clamped });
+    if (persist) writeStorage("palo.sidebarWidth", String(clamped));
+  },
+  resetSidebarWidth: () => {
+    set({ sidebarWidth: DEFAULT_SIDEBAR_WIDTH });
+    writeStorage("palo.sidebarWidth", String(DEFAULT_SIDEBAR_WIDTH));
+  },
+  setInspectorOpen: (open) => {
+    set({ inspectorOpen: open });
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key: "main",
+        open,
+        tabs: [
+          { kind: "pending" },
+          { kind: "library" },
+          { kind: "backlog" },
+          { kind: "files" },
+        ],
+        active: 0,
+      });
+    }
+  },
+  toggleInspector: () => get().setInspectorOpen(!get().inspectorOpen),
+  setInspectorWidth: (width, persist = false) => {
+    const clamped = Math.round(Math.max(MIN_INSPECTOR_WIDTH, width));
+    set({ inspectorWidth: clamped });
+    if (persist) writeStorage("palo.inspectorWidth", String(clamped));
+  },
+  resetInspectorWidth: () => {
+    set({ inspectorWidth: DEFAULT_INSPECTOR_WIDTH });
+    writeStorage("palo.inspectorWidth", String(DEFAULT_INSPECTOR_WIDTH));
+  },
+  setInspectorTab: (tab) => set({ inspectorTab: tab, inspectorOpen: true }),
+  closePreviewTab: () =>
+    set((s) => ({
+      previewItem: null,
+      inspectorTab: s.inspectorTab === "preview" ? "library" : s.inspectorTab,
+    })),
+  openPreviewState: (preview) =>
+    set({
+      inspectorOpen: true,
+      inspectorTab: "preview",
+      previewItem: preview,
+    }),
+  setActivePane: (workspaceId, paneId) => {
+    const prev = get().activePanes[workspaceId];
+    if (prev === paneId) return;
+    set((s) => ({
+      activePanes: { ...s.activePanes, [workspaceId]: paneId },
+    }));
+    if (paneId === PALO_PANE) {
+      set({ fileScope: { kind: "palo" } });
+      if (get().inspectorOpen && get().inspectorTab === "files") {
+        void get().loadFiles({ kind: "palo" }, "");
+      }
+    } else if (!isDocumentLeaf(paneId)) {
+      const pal = get().pals.find((p) => p.id === paneId);
+      if (pal) {
+        set({ fileScope: { kind: "pal", id: pal.id } });
+        if (get().inspectorOpen && get().inspectorTab === "files") {
+          void get().loadFiles({ kind: "pal", id: pal.id }, "");
+        }
+      }
+    }
+  },
+  toggleZoomPane: (workspaceId, paneId) =>
+    set((s) => ({
+      zoomedPanes: {
+        ...s.zoomedPanes,
+        [workspaceId]: s.zoomedPanes[workspaceId] === paneId ? null : paneId,
+      },
+      activePanes: { ...s.activePanes, [workspaceId]: paneId },
+    })),
+  clearZoomPane: (workspaceId) =>
+    set((s) => ({
+      zoomedPanes: { ...s.zoomedPanes, [workspaceId]: null },
+    })),
+  startWorkspaceDrag: (drag) => set({ workspaceDrag: drag }),
+  moveWorkspaceDrag: (clientX, clientY) =>
+    set((s) =>
+      s.workspaceDrag
+        ? { workspaceDrag: { ...s.workspaceDrag, clientX, clientY } }
+        : s,
+    ),
+  endWorkspaceDrag: () => set({ workspaceDrag: null }),
+
+  setSettingsOpen: (open) => set({ settingsOpen: open }),
+  setDevicesOpen: (open) => set({ devicesOpen: open }),
+  setArchivedOpen: (open) => {
+    set({ archivedOpen: open });
+    if (open) void get().loadEarlier();
+  },
+  openCreateDialog: (mode, workspaceId) =>
+    set({ createDialog: { open: true, mode, workspaceId } }),
+  closeCreateDialog: () =>
+    set((s) => ({ createDialog: { ...s.createDialog, open: false } })),
+  clearError: () => set({ error: null }),
+
+  setColorMode: (mode) => {
+    writeStorage("palo.colorMode", mode);
+    applyThemeToDocument(get().themeId, mode);
+    set({ colorMode: mode });
+  },
+
+  setThemeId: (themeId) => {
+    writeStorage("palo.themeId", themeId);
+    applyThemeToDocument(themeId, get().colorMode);
+    set({ themeId });
+    if (activeClient) {
+      void activeClient.call("settings.update", { patch: { color: themeId } });
+    }
+  },
+
+  updateSettings: async (patch) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<{ settings: Settings }>("settings.update", {
+      patch,
+    });
+    set({ settings: res.settings });
+    if (patch.color) {
+      const id = getThemePreset(patch.color).id;
+      writeStorage("palo.themeId", id);
+      applyThemeToDocument(id, get().colorMode);
+      set({ themeId: id });
+    }
+  },
+
+  sendAssistantMessage: async (text) => {
+    if (!activeClient || !text.trim()) return;
+    await activeClient.call("chat.send", {
+      text: text.trim(),
+      clientMsgId: `c-${Date.now()}`,
+    });
+  },
+
+  sendPalMessage: async (palId, text) => {
+    if (!activeClient || !text.trim()) return;
+    await activeClient.call("pals.send", {
+      id: palId,
+      text: text.trim(),
+      clientMsgId: `c-${Date.now()}`,
+    });
+  },
+
+  loadPalHistory: async (palId) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<{ messages: ChatMessage[] }>("pals.history", {
+      id: palId,
+    });
+    set((state) => ({
+      palMessages: { ...state.palMessages, [palId]: res.messages },
+    }));
+  },
+
+  loadPalDetail: async (palId) => {
+    if (!activeClient) return;
+    const detail = await activeClient.call<PalDetail>("pals.detail", { id: palId });
+    set((state) => ({
+      palDetails: { ...state.palDetails, [palId]: detail },
+    }));
+  },
+
+  createPal: async ({ name, cwd, workspaceId, text }) => {
+    if (!activeClient) return null;
+    const res = await activeClient.call<{ pal: Pal }>("pals.create", {
+      name,
+      cwd: cwd || DEFAULT_PAL_FOLDER,
+      workspaceId,
+      text,
+    });
+    if (workspaceId) {
+      set({ activeView: { kind: "workspace", workspaceId } });
+    } else {
+      set({ activeView: { kind: "pal", palId: res.pal.id } });
+    }
+    await get().loadPalHistory(res.pal.id);
+    await get().loadPalDetail(res.pal.id);
+    return res.pal;
+  },
+
+  setPalModel: async (palId, model, effort) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.setModel", { id: palId, model, effort });
+    await get().loadPalDetail(palId);
+  },
+
+  setPalMode: async (palId, mode) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.setMode", { id: palId, mode });
+    await get().loadPalDetail(palId);
+  },
+
+  compactPal: async (palId) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.compact", { id: palId });
+    await get().loadPalDetail(palId);
+  },
+
+  stopPalTask: async (palId, taskId) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.stopTask", { id: palId, taskId });
+    await get().loadPalDetail(palId);
+  },
+
+  endPal: async (palId) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.end", { id: palId });
+    const view = get().activeView;
+    if (view.kind === "pal" && view.palId === palId) {
+      set({ activeView: { kind: "assistant" } });
+    }
+    await get().loadEarlier();
+  },
+
+  loadEarlier: async (query) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<{ items: EarlierItem[] }>("pals.earlier", {
+      query,
+    });
+    set({ earlierItems: res.items });
+  },
+
+  resumeEarlier: async (key) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<{ pal: Pal }>("pals.resume", { key });
+    await get().loadEarlier();
+    set({ archivedOpen: false, activeView: { kind: "pal", palId: res.pal.id } });
+    await get().loadPalHistory(res.pal.id);
+  },
+
+  createWorkspace: async (name, memberIds = []) => {
+    if (!activeClient) return null;
+    const res = await activeClient.call<{ workspace: Workspace }>("workspaces.create", {
+      name,
+      memberIds,
+    });
+    set({ activeView: { kind: "workspace", workspaceId: res.workspace.id } });
+    return res.workspace;
+  },
+
+  renameWorkspace: async (workspaceId, name) => {
+    if (!activeClient) return;
+    await activeClient.call("workspaces.update", { id: workspaceId, name });
+  },
+
+  updateWorkspaceLayout: async (workspaceId, layout) => {
+    if (!activeClient) return;
+    set((state) => ({
+      workspaces: state.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, layout } : w,
+      ),
+    }));
+    await activeClient.call("workspaces.update", { id: workspaceId, layout });
+  },
+
+  addPaneToWorkspace: async (workspaceId, paneId, placement) => {
+    if (!activeClient) return;
+    const ws = get().workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    const baseTree = LayoutTree.reconciled(ws.layout, ws.memberIds);
+    let nextTree: LayoutNode;
+    if (!baseTree) {
+      nextTree = LayoutTree.single(paneId);
+    } else if (LayoutTree.leafOrder(baseTree).includes(paneId)) {
+      nextTree =
+        placement && placement.targetId !== paneId
+          ? LayoutTree.docking(
+              paneId,
+              placement.targetId,
+              placement.horizontal,
+              Boolean(placement.before),
+              baseTree,
+            ) ?? baseTree
+          : baseTree;
+    } else if (placement) {
+      nextTree =
+        LayoutTree.splitting(
+          placement.targetId,
+          paneId,
+          placement.horizontal,
+          baseTree,
+          Boolean(placement.before),
+        ) ?? LayoutTree.insert(paneId, baseTree);
+    } else {
+      nextTree = LayoutTree.insert(paneId, baseTree);
+    }
+
+    if (
+      paneId !== PALO_PANE &&
+      !isDocumentLeaf(paneId) &&
+      !ws.memberIds.includes(paneId)
+    ) {
+      await activeClient.call("workspaces.move", { palId: paneId, workspaceId });
+      if (!get().palMessages[paneId]) {
+        void get().loadPalHistory(paneId);
+      }
+    }
+    await get().updateWorkspaceLayout(workspaceId, nextTree);
+    get().setActivePane(workspaceId, paneId);
+  },
+
+  openDocumentInSplit: async (workspaceId, preview, placement) => {
+    const leafId =
+      preview.kind === "artifact" && preview.id
+        ? `${DOC_ARTIFACT_PREFIX}${preview.id}`
+        : `${DOC_PREFIX}${preview.path}`;
+    set((s) => ({
+      docCache: { ...s.docCache, [leafId]: preview },
+    }));
+    await get().addPaneToWorkspace(workspaceId, leafId, placement);
+    return leafId;
+  },
+
+  removePaneFromWorkspace: async (workspaceId, paneId, moveOutMember = false) => {
+    const ws = get().workspaces.find((w) => w.id === workspaceId);
+    if (!ws) return;
+    const baseTree = LayoutTree.reconciled(ws.layout, ws.memberIds);
+    const nextFocus = baseTree ? LayoutTree.focusAfterClosing(paneId, baseTree) : null;
+
+    if (moveOutMember && paneId !== PALO_PANE && !isDocumentLeaf(paneId)) {
+      await get().movePalToWorkspace(paneId, undefined);
+    } else if (baseTree) {
+      const next = LayoutTree.remove(paneId, baseTree);
+      await get().updateWorkspaceLayout(workspaceId, next);
+    }
+
+    set((s) => ({
+      zoomedPanes:
+        s.zoomedPanes[workspaceId] === paneId
+          ? { ...s.zoomedPanes, [workspaceId]: null }
+          : s.zoomedPanes,
+      activePanes:
+        s.activePanes[workspaceId] === paneId && nextFocus
+          ? { ...s.activePanes, [workspaceId]: nextFocus }
+          : s.activePanes,
+    }));
+  },
+
+  loadDocumentLeaf: async (leafId) => {
+    const cached = get().docCache[leafId];
+    if (cached) return cached;
+    if (!activeClient || !isDocumentLeaf(leafId)) return null;
+
+    try {
+      if (leafId.startsWith(DOC_ARTIFACT_PREFIX)) {
+        const id = leafId.slice(DOC_ARTIFACT_PREFIX.length);
+        const art = get().artifacts.find((a) => a.id === id);
+        const res = await activeClient.call<ArtifactReadResult>("artifact.read", { id });
+        const preview: PreviewState = {
+          kind: "artifact",
+          id,
+          path: res.path,
+          title: art?.title ?? res.path.split("/").pop() ?? id,
+          content: res.content,
+          mediaType: res.mediaType,
+          pinned: art?.pinned,
+        };
+        set((s) => ({ docCache: { ...s.docCache, [leafId]: preview } }));
+        return preview;
+      }
+
+      const path = leafId.slice(DOC_PREFIX.length);
+      const res = await activeClient.call<FileReadResult>("files.read", {
+        scope: get().fileScope,
+        path,
+      });
+      const preview: PreviewState = {
+        kind: "file",
+        path: res.path,
+        title: path.split("/").pop() ?? path,
+        content: res.content,
+        mediaType: res.mediaType,
+      };
+      set((s) => ({ docCache: { ...s.docCache, [leafId]: preview } }));
+      return preview;
+    } catch {
+      return null;
+    }
+  },
+
+  movePalToWorkspace: async (palId, workspaceId) => {
+    if (!activeClient) return;
+    await activeClient.call("workspaces.move", { palId, workspaceId });
+  },
+
+  deleteWorkspace: async (workspaceId) => {
+    if (!activeClient) return;
+    await activeClient.call("workspaces.delete", { id: workspaceId });
+    const view = get().activeView;
+    if (view.kind === "workspace" && view.workspaceId === workspaceId) {
+      set({ activeView: { kind: "assistant" } });
+    }
+  },
+
+  answerPending: async (id, answer) => {
+    if (!activeClient) return;
+    await activeClient.call("pending.answer", { id, answer });
+  },
+
+  updatePending: async (id, action) => {
+    if (!activeClient) return;
+    await activeClient.call("pending.update", { id, action });
+  },
+
+  answerApproval: async (id, allow) => {
+    if (!activeClient) return;
+    await activeClient.call("approval.answer", { id, allow });
+  },
+
+  answerQuestion: async (id, answers) => {
+    if (!activeClient) return;
+    await activeClient.call("question.answer", { id, answers });
+  },
+
+  decideHelper: async (proposalId, action) => {
+    if (!activeClient) return;
+    await activeClient.call("helper.decide", { proposalId, action });
+  },
+
+  loadBacklog: async (folder) => {
+    if (!activeClient) return;
+    const targetFolder = folder || get().activeBacklogFolder || ASSISTANT_FOLDER;
+    const res = await activeClient.call<{ backlog: Backlog }>("backlog.list", {
+      folder: targetFolder,
+    });
+    set((state) => ({
+      activeBacklogFolder: targetFolder,
+      backlogs: { ...state.backlogs, [res.backlog.folder]: res.backlog },
+    }));
+  },
+
+  addBacklog: async (text, note) => {
+    if (!activeClient || !text.trim()) return;
+    await activeClient.call("backlog.add", {
+      folder: get().activeBacklogFolder,
+      text: text.trim(),
+      note,
+    });
+  },
+
+  startBacklog: async (id, agent) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.start", {
+      folder: get().activeBacklogFolder,
+      id,
+      agent,
+    });
+  },
+
+  toggleBacklogDone: async (id, done) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.done", {
+      folder: get().activeBacklogFolder,
+      id,
+      done,
+    });
+  },
+
+  moveBacklog: async (id, to) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.move", {
+      folder: get().activeBacklogFolder,
+      id,
+      to,
+    });
+  },
+
+  removeBacklog: async (id) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.remove", {
+      folder: get().activeBacklogFolder,
+      id,
+    });
+  },
+
+  openArtifactPreview: async (artifact) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<ArtifactReadResult>("artifact.read", {
+      id: artifact.id,
+    });
+    set({
+      inspectorOpen: true,
+      inspectorTab: "preview",
+      previewItem: {
+        kind: "artifact",
+        id: artifact.id,
+        path: res.path,
+        title: artifact.title,
+        content: res.content,
+        mediaType: res.mediaType,
+        pinned: artifact.pinned,
+      },
+    });
+  },
+
+  togglePinArtifact: async (id, pinned) => {
+    if (!activeClient) return;
+    await activeClient.call("artifact.pin", { id, pinned });
+  },
+
+  loadFiles: async (scope, path = "") => {
+    if (!activeClient) return;
+    const res = await activeClient.call<{ entries: FileEntry[]; path: string }>(
+      "files.list",
+      { scope, path },
+    );
+    set({
+      fileScope: scope,
+      filePath: res.path,
+      fileEntries: res.entries,
+      fileSearchResults: null,
+    });
+  },
+
+  searchFiles: async (query) => {
+    if (!activeClient) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      set({ fileSearchResults: null });
+      return;
+    }
+    const res = await activeClient.call<{ hits: FileSearchHit[] }>("files.search", {
+      scope: get().fileScope,
+      query: trimmed,
+    });
+    set({ fileSearchResults: res.hits });
+  },
+
+  openFilePreview: async (scope, path) => {
+    if (!activeClient) return;
+    const res = await activeClient.call<FileReadResult>("files.read", { scope, path });
+    const name = path.split("/").pop() ?? path;
+    set({
+      inspectorOpen: true,
+      inspectorTab: "preview",
+      previewItem: {
+        kind: "file",
+        path: res.path,
+        title: name,
+        content: res.content,
+        mediaType: res.mediaType,
+      },
+    });
+  },
+}));
+
+export function getDemoHost(): DemoHost | null {
+  return activeHost;
+}

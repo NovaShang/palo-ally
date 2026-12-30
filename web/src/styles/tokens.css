@@ -1,0 +1,242 @@
+/* Soft Minimal Design Tokens — Strictly NO backdrop-filter: blur / NO Liquid Glass */
+
+:root {
+  color-scheme: light;
+
+  /* Core surfaces */
+  --bg-chrome: #F2F3F6;
+  --bg-sheet: #FFFFFF;
+  --bg-sheet-rgb: 255, 255, 255;
+  --bg-chrome-rgb: 242, 243, 246;
+  --bg-subtle: #F4F5F8;
+  --bg-hover: #EBEDF2;
+  --bg-active: #E4E6EE;
+  --bg-composer: #F6F7FA;
+  --bg-track: #ECEEF3;
+  --bg-card: #F8F9FB;
+  --bg-bubble-user: color-mix(in srgb, var(--accent) 11%, var(--bg-sheet));
+  --bg-bubble-assistant: transparent;
+  --bg-code: #F1F2F6;
+
+  /* Typography colors */
+  --ink-primary: #16171B;
+  --ink-secondary: #5B606E;
+  --ink-tertiary: #8B91A0;
+  --ink-on-accent: #FFFFFF;
+
+  /* Subtle strokes (avoid unnecessary divider lines; use tonal separation first) */
+  --ring-subtle: rgba(22, 23, 27, 0.06);
+  --ring-hover: rgba(22, 23, 27, 0.11);
+  --ring-focus: color-mix(in srgb, var(--accent) 45%, transparent);
+  --divider-soft: rgba(22, 23, 27, 0.05);
+
+  /* Elevation — ultra-soft ambient shadows (zero glass blur) */
+  --shadow-sheet: 0 1px 2px rgba(15, 18, 28, 0.04), 0 6px 20px rgba(15, 18, 28, 0.035);
+  --shadow-composer: 0 1px 2px rgba(15, 18, 28, 0.04), 0 4px 14px rgba(15, 18, 28, 0.05);
+  --shadow-popover: 0 10px 32px rgba(15, 18, 28, 0.10), 0 2px 6px rgba(15, 18, 28, 0.05);
+  --shadow-tab: 0 1px 3px rgba(15, 18, 28, 0.08), 0 1px 1px rgba(15, 18, 28, 0.04);
+
+  /* Semantic status colors */
+  --status-working: #2F6FE0;
+  --status-waiting: #D97706;
+  --status-done: #0F9F6E;
+  --status-idle: #9CA3AF;
+  --status-danger: #DC2626;
+  --status-danger-bg: rgba(220, 38, 38, 0.08);
+  --status-warning-bg: rgba(217, 119, 6, 0.10);
+  --status-done-bg: rgba(15, 159, 110, 0.10);
+
+  /* Active assistant accent (default: magenta, updated dynamically via themes.ts) */
+  --accent: #D156A7;
+  --accent-partner: #8B6BFF;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-soft-strong: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000000);
+
+  /* Concentric Radii */
+  --r-sheet: 28px;
+  --r-composer: 20px;
+  --r-composer-btn: 15px;
+  --r-pane-comp: 18px;
+  --r-pane-btn: 14px;
+  --r-popover: 26px;
+  --r-tile: 14px;
+  --r-tab-track: 999px;
+  --r-tab: 999px;
+  --r-bubble: 18px;
+  --r-chip: 999px;
+
+  /* Layout metrics */
+  --sidebar-width: 248px;
+  --inspector-width: 344px;
+  --shell-gap: 10px;
+  --shell-pad: 10px;
+  --sheet-header-h: 40px;
+  --sheet-header-pad: 8px;
+  --pane-toolbar-h: 30px;
+  --pane-header-h: 38px;
+  --pane-header-pad: 10px;
+  --composer-single-h: 40px;
+  --composer-pad: 5px;
+  --pane-composer-pad: 4px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Motion */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+
+  /* shadcn/ui semantic variable mapping */
+  --background: var(--bg-chrome);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-sheet);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-sheet);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--accent);
+  --primary-foreground: var(--ink-on-accent);
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: var(--ink-primary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--ink-secondary);
+  --accent-ui: var(--bg-hover);
+  --accent-ui-foreground: var(--ink-primary);
+  --destructive: var(--status-danger);
+  --destructive-foreground: #FFFFFF;
+  --border: var(--ring-subtle);
+  --input: var(--ring-subtle);
+  --ring: var(--ring-focus);
+  --radius: 14px;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg-chrome: #101014;
+  --bg-sheet: #19191E;
+  --bg-sheet-rgb: 25, 25, 30;
+  --bg-chrome-rgb: 16, 16, 20;
+  --bg-subtle: #212128;
+  --bg-hover: #282831;
+  --bg-active: #30303B;
+  --bg-composer: #222229;
+  --bg-track: #141419;
+  --bg-card: #202027;
+  --bg-bubble-user: color-mix(in srgb, var(--accent) 18%, var(--bg-sheet));
+  --bg-code: #121216;
+
+  --ink-primary: #F2F2F7;
+  --ink-secondary: #A1A1B0;
+  --ink-tertiary: #6C6C7B;
+  --ink-on-accent: #FFFFFF;
+
+  --ring-subtle: rgba(255, 255, 255, 0.07);
+  --ring-hover: rgba(255, 255, 255, 0.13);
+  --divider-soft: rgba(255, 255, 255, 0.06);
+
+  --shadow-sheet: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-composer: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 6px 18px rgba(0, 0, 0, 0.36);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --shadow-tab: 0 1px 3px rgba(0, 0, 0, 0.45);
+
+  --status-working: #5B8FF0;
+  --status-waiting: #F59E0B;
+  --status-done: #34D399;
+  --status-idle: #6C6C7B;
+  --status-danger: #F87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-warning-bg: rgba(245, 158, 11, 0.14);
+  --status-done-bg: rgba(52, 211, 153, 0.13);
+
+  /* Default dark magenta accent */
+  --accent: #E06BB8;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-soft-strong: color-mix(in srgb, var(--accent) 26%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 90%, #FFFFFF);
+}
+
+/* 5-stop solid-to-transparent edge fades (strictly NO backdrop-filter: blur) */
+.edge-fade-top {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--bg-sheet-rgb), 1) 0%,
+    rgba(var(--bg-sheet-rgb), 0.96) 28%,
+    rgba(var(--bg-sheet-rgb), 0.72) 56%,
+    rgba(var(--bg-sheet-rgb), 0.24) 82%,
+    rgba(var(--bg-sheet-rgb), 0) 100%
+  );
+  pointer-events: none;
+}
+
+.edge-fade-bottom {
+  background: linear-gradient(
+    to top,
+    rgba(var(--bg-sheet-rgb), 1) 0%,
+    rgba(var(--bg-sheet-rgb), 0.96) 30%,
+    rgba(var(--bg-sheet-rgb), 0.74) 58%,
+    rgba(var(--bg-sheet-rgb), 0.25) 84%,
+    rgba(var(--bg-sheet-rgb), 0) 100%
+  );
+  pointer-events: none;
+}
+
+.edge-fade-top-chrome {
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--bg-chrome-rgb), 1) 0%,
+    rgba(var(--bg-chrome-rgb), 0.95) 28%,
+    rgba(var(--bg-chrome-rgb), 0.70) 56%,
+    rgba(var(--bg-chrome-rgb), 0.22) 82%,
+    rgba(var(--bg-chrome-rgb), 0) 100%
+  );
+  pointer-events: none;
+}
+
+.edge-fade-bottom-chrome {
+  background: linear-gradient(
+    to top,
+    rgba(var(--bg-chrome-rgb), 1) 0%,
+    rgba(var(--bg-chrome-rgb), 0.95) 28%,
+    rgba(var(--bg-chrome-rgb), 0.70) 56%,
+    rgba(var(--bg-chrome-rgb), 0.22) 82%,
+    rgba(var(--bg-chrome-rgb), 0) 100%
+  );
+  pointer-events: none;
+}
+
+/* Split-pane edge fades: 100% opaque --pane-surface fading smoothly to transparent (zero blur, zero white-band mismatch) */
+.edge-fade-pane-top {
+  background: linear-gradient(
+    to bottom,
+    var(--pane-surface, var(--bg-sheet)) 0%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 98%, transparent) 48%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 76%, transparent) 66%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 28%, transparent) 84%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.edge-fade-pane-bottom {
+  background: linear-gradient(
+    to top,
+    var(--pane-surface, var(--bg-sheet)) 0%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 98%, transparent) 38%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 74%, transparent) 64%,
+    color-mix(in srgb, var(--pane-surface, var(--bg-sheet)) 26%, transparent) 84%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+/* Unclipped inset border strokes for split panes */
+.pane-ring-idle {
+  box-shadow: inset 0 0 0 1px var(--ring-subtle);
+}
+
+.pane-ring-active {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 52%, transparent);
+}

@@ -1,0 +1,2103 @@
+import { InMemoryTransport } from "@/protocol/transport";
+import type {
+  Approval,
+  Artifact,
+  Backlog,
+  BacklogItem,
+  ChatDeltaEvent,
+  ChatMessage,
+  EarlierItem,
+  FileEntry,
+  FileScope,
+  FileSearchHit,
+  HarnessInfo,
+  HelloResult,
+  HelperProposal,
+  LayoutNode,
+  Pal,
+  PalDetail,
+  PalTask,
+  PaneTab,
+  PastPalTask,
+  PairedDevice,
+  PendingItem,
+  Question,
+  Settings,
+  Status,
+  TabsState,
+  Task,
+  UsageStatus,
+  Watch,
+  Workspace,
+} from "@/protocol/types";
+import { LayoutTree } from "@/workbench/layoutTree";
+
+interface RpcRequestEnvelope {
+  id?: number;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+interface VirtualFile {
+  content: string;
+  mediaType: string;
+  mtime: number;
+}
+
+const ASSISTANT_FOLDER = "/Users/demo/.paloally/home";
+const SITE_FOLDER = "/Users/demo/code/site";
+const NOTES_FOLDER = "/Users/demo/Documents/notes";
+const BLOG_FOLDER = "/Users/demo/code/blog";
+const PHOTOS_FOLDER = "/Users/demo/Pictures/整理";
+
+const CLAUDE_MODES = ["default", "acceptEdits", "auto", "dontAsk"];
+
+const CLAUDE_MODELS = [
+  {
+    id: "claude-opus-4-6",
+    name: "Opus 4.6",
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+  },
+  {
+    id: "claude-sonnet-4-6",
+    name: "Sonnet 4.6",
+    efforts: ["low", "medium", "high"],
+  },
+  {
+    id: "claude-haiku-4-5",
+    name: "Haiku 4.5",
+    efforts: ["low", "medium"],
+  },
+];
+
+function basename(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+
+function nowMs(): number {
+  return Date.now();
+}
+
+export class DemoHost {
+  readonly transport: InMemoryTransport;
+  readonly hostName = "我的 MacBook";
+  speed: number;
+
+  private seq = 0;
+  private idCounter = 1;
+  private messages: ChatMessage[] = [];
+  private tasks: Task[] = [];
+  private approvals: Approval[] = [];
+  private questions: Question[] = [];
+  private pendingItems: PendingItem[] = [];
+  private watches: Watch[] = [];
+  private artifacts: Artifact[] = [];
+  private artifactContents = new Map<string, { content: string; mediaType: string }>();
+  private pals: Pal[] = [];
+  private palLogs = new Map<string, ChatMessage[]>();
+  private palTasks = new Map<string, { running: PalTask[]; past: PastPalTask[] }>();
+  private workspaces: Workspace[] = [];
+  private sessionOrder: string[] = [];
+  private earlierItems: EarlierItem[] = [];
+  private tabStates = new Map<string, TabsState>();
+  private backlogs = new Map<string, Backlog>();
+  private virtualFiles = new Map<string, Map<string, VirtualFile>>();
+  private devices: PairedDevice[] = [];
+  private usage: UsageStatus;
+  private status: Status;
+  private settings: Settings;
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+
+  constructor(options?: { speed?: number; autoConnect?: boolean }) {
+    this.speed = options?.speed ?? 1;
+    this.transport = new InMemoryTransport(options?.autoConnect ?? true);
+
+    const now = nowMs();
+    const min = 60_000;
+    const hour = 60 * min;
+    const day = 24 * hour;
+
+    this.settings = {
+      timezone: "Asia/Shanghai",
+      quietHours: { start: "23:00", end: "08:00" },
+      probeIntervalMinutes: 10,
+      approvalTimeoutMinutes: 30,
+      wechatProactive: "hint",
+      assistantName: "Palo",
+      language: "zh",
+      color: "magenta",
+      foldDays: 3,
+      maxAwake: 8,
+      useCredit: false,
+    };
+
+    this.status = {
+      online: true,
+      busy: false,
+      model: "claude-opus-4-6",
+      effort: "high",
+      sessionId: "demo-palo",
+      wechat: "connected",
+      version: "0.2.0-demo",
+      metAt: now - 41 * day,
+      contextTokens: 68_000,
+      contextWindow: 200_000,
+      contextPct: 34,
+    };
+
+    this.usage = {
+      state: "limits",
+      limits: [
+        {
+          kind: "session",
+          group: "session",
+          used: 42,
+          resetsAt: now + 118 * min,
+          windowMs: 5 * hour,
+        },
+        {
+          kind: "weekly_all",
+          group: "weekly",
+          used: 57,
+          resetsAt: now + 64 * hour,
+          windowMs: 7 * day,
+        },
+        {
+          kind: "weekly_scoped",
+          group: "weekly",
+          used: 44,
+          resetsAt: now + 64 * hour,
+          windowMs: 7 * day,
+          scope: "Opus",
+        },
+      ],
+      extraUsage: false,
+      useCredit: false,
+      account: {
+        email: "lin@example.com",
+        organization: "Lin Studio",
+        plan: "max",
+      },
+      at: now - min,
+    };
+
+    this.seed(now);
+
+    this.transport.onSend = async (raw) => {
+      await this.handleRaw(raw);
+    };
+  }
+
+  dispose(): void {
+    for (const timer of this.timers) {
+      clearTimeout(timer);
+    }
+    this.timers.clear();
+  }
+
+  private nextId(prefix: string): string {
+    return `${prefix}_${this.idCounter++}`;
+  }
+
+  private nextSeq(): number {
+    this.seq += 1;
+    return this.seq;
+  }
+
+  private seed(now: number): void {
+    const min = 60_000;
+    const hour = 60 * min;
+    const day = 24 * hour;
+
+    this.watches = [
+      {
+        id: "w1",
+        title: "晨报",
+        kind: "schedule",
+        instruction: "每天早上 8:30 汇总今天的日程、待办和需要决定的事。",
+        at: ["08:30"],
+        cron: "30 8 * * *",
+        enabled: true,
+        createdBy: "user",
+        createdAt: now - 14 * day,
+        lastTriggeredAt: now - 3 * hour,
+        state: "tracking",
+        progress: "今天晨报已发出，含 2 条机票价格提醒",
+        progressAt: now - 3 * hour,
+      },
+      {
+        id: "w2",
+        title: "网站构建检查",
+        kind: "check",
+        instruction: "留意官网改版的构建与测试状态。",
+        intervalMinutes: 15,
+        enabled: true,
+        createdBy: "agent",
+        createdAt: now - 2 * day,
+        state: "waiting",
+        progress: "等待你确认运行测试命令",
+        progressAt: now - 2 * min,
+        ratio: 0.78,
+      },
+    ];
+
+    this.tasks = [
+      {
+        id: "task_1",
+        title: "整理官网改版验收清单",
+        summary: "已收集 12 项页面指标与移动端字体检查，等待最终确认",
+        status: "running",
+        source: "report",
+        createdAt: now - 25 * min,
+        updatedAt: now - 4 * min,
+        activityCount: 7,
+        peer: "网站帮手",
+      },
+    ];
+
+    this.approvals = [
+      {
+        id: "pa1",
+        tool: "Bash",
+        title: "运行构建与列表页测试",
+        detail: "npm run build && npm test -- tests/list-page.spec.ts",
+        careful: false,
+        status: "pending",
+        createdAt: now - 2 * min,
+        reason: "改动了排序逻辑，需要验证测试和生产构建。",
+        source: { kind: "pal", id: "pal-site", name: "网站帮手" },
+      },
+    ];
+
+    this.questions = [
+      {
+        id: "q_layout",
+        items: [
+          {
+            question: "官网文章页的目录默认收起还是展开？",
+            header: "交互细节",
+            options: [
+              { label: "默认展开", description: "桌面宽屏下直接看到章节跳转" },
+              { label: "默认收起", description: "正文更宽，点击右上角再展开" },
+            ],
+            multiSelect: false,
+          },
+        ],
+        status: "pending",
+        createdAt: now - 9 * min,
+        source: { kind: "pal", id: "pal-blog", name: "博客改版" },
+      },
+    ];
+
+    const addAssistantMsg = (partial: Omit<ChatMessage, "seq" | "id">): ChatMessage => {
+      const seq = this.nextSeq();
+      const msg: ChatMessage = { seq, id: `m${seq}`, ...partial };
+      this.messages.push(msg);
+      return msg;
+    };
+
+    addAssistantMsg({
+      role: "assistant",
+      kind: "text",
+      text: "早上好，今天的晨报整理好了。",
+      card: { title: "晨报", goalId: "w1" },
+      channel: "schedule",
+      ts: now - 3 * hour,
+      proactive: true,
+    });
+
+    addAssistantMsg({
+      role: "user",
+      kind: "text",
+      text: "今天先帮我盯一下官网改版的进度，另外周四和王老师的会改到周五行不行？",
+      channel: "app",
+      ts: now - 2 * hour - 12 * min,
+      uuid: "u-m2",
+    });
+
+    const m3 = addAssistantMsg({
+      role: "assistant",
+      kind: "text",
+      text: "好的，我看了日历和两个 agent 的进展：\n\n- **网站帮手**：列表页已完成日期排序，刚提交了构建和测试命令等你放行。\n- **博客改版**：评论区样式已调宽，正在等你定文章页目录是否默认展开。\n- **周四会议**：王老师提议改到周五下午 3 点，你周五下午目前是空的，可以直接改过去。",
+      channel: "app",
+      ts: now - 2 * hour - 10 * min,
+    });
+
+    addAssistantMsg({
+      role: "assistant",
+      kind: "text",
+      text: "另外我帮你看了下回国机票，目前最低 ¥4,860，比上周低了 6%，离出发还有 5 周。右侧「等你」里已经帮你列好了，什么时候定都可以。",
+      channel: "app",
+      ts: now - 45 * min,
+    });
+
+    const proposalMsg = addAssistantMsg({
+      role: "assistant",
+      kind: "helper",
+      text: "报销单每周都要理一遍，要不要开一个 agent 专门管？",
+      channel: "app",
+      ts: now - 14 * min,
+      proposal: {
+        id: "hp1",
+        name: "报销帮手",
+        cwd: "/Users/demo/Documents/报销",
+        duty: "每周把下载文件夹里的发票整理进报销表，缺的项直接告诉你。",
+        status: "pending",
+      } satisfies HelperProposal,
+    });
+
+    this.pendingItems = [
+      {
+        id: "p_pa1",
+        source: { kind: "pal", id: "pal-site", name: "网站帮手" },
+        title: "运行构建与列表页测试",
+        context: "npm run build && npm test -- tests/list-page.spec.ts",
+        options: ["允许", "拒绝"],
+        createdAt: now - 2 * min,
+        blocking: true,
+        status: "open",
+        pal: "pal-site",
+        approvalId: "pa1",
+      },
+      {
+        id: "p_q_layout",
+        source: { kind: "pal", id: "pal-blog", name: "博客改版" },
+        title: "官网文章页的目录默认收起还是展开？",
+        context: "交互细节",
+        options: ["默认展开", "默认收起"],
+        createdAt: now - 9 * min,
+        blocking: true,
+        status: "open",
+        pal: "pal-blog",
+        questionId: "q_layout",
+      },
+      {
+        id: "p_meeting",
+        source: { kind: "palo", name: "Palo" },
+        title: "周四和王老师的会改不改时间",
+        context: "他提议改到周五下午 3 点，你那天下午是空的。",
+        options: ["改到周五", "维持周四"],
+        createdAt: now - 2 * hour,
+        blocking: false,
+        status: "open",
+        messageId: m3.id,
+      },
+      {
+        id: "p_hp1",
+        source: { kind: "palo", name: "Palo" },
+        title: proposalMsg.text,
+        context: "每周把下载文件夹里的发票整理进报销表，缺的项直接告诉你。",
+        options: ["开吧", "不用"],
+        createdAt: now - 14 * min,
+        blocking: false,
+        status: "open",
+        messageId: proposalMsg.id,
+        link: { kind: "proposal", id: "hp1" },
+      },
+      {
+        id: "p_flight",
+        source: { kind: "brief", id: "w1", name: "晨报" },
+        title: "回国机票：现在买还是再等等",
+        context: "现在最低 ¥4,860，比上周低 6%；离出发还有 5 周。",
+        createdAt: now - 3 * hour,
+        blocking: false,
+        status: "open",
+        messageId: "m1",
+      },
+      {
+        id: "p_hotel",
+        source: { kind: "palo", name: "Palo" },
+        title: "上海的酒店订全季还是亚朵",
+        options: ["全季", "亚朵"],
+        createdAt: now - 5 * hour,
+        blocking: false,
+        status: "done",
+        conclusion: "订静安的全季",
+        resolvedAt: now - 4 * hour,
+      },
+    ];
+
+    this.pals = [
+      {
+        id: "pal-site",
+        name: "网站帮手",
+        cwd: SITE_FOLDER,
+        sessionId: "5d821f3c-7a1e-4c55-9b0e-2f6d81a4c901",
+        status: "waiting",
+        lastLine: "列表页做完了，等你放行构建和测试。",
+        pending: 1,
+        model: "claude-opus-4-6",
+        effort: "high",
+        permissionMode: "auto",
+        createdBy: "palo",
+        updatedAt: now - 2 * min,
+        attention: "waiting",
+        workspaceId: "ws-site",
+        contextPct: 62,
+        tasksRunning: 2,
+        folded: false,
+      },
+      {
+        id: "pal-blog",
+        name: "博客改版",
+        cwd: BLOG_FOLDER,
+        sessionId: "3e7b9d21-6c4a-4f8e-b2d0-8a1c5e9f7b34",
+        status: "waiting",
+        lastLine: "评论区间距改好了，想确认一下文章页目录。",
+        pending: 1,
+        model: "claude-sonnet-4-6",
+        effort: "medium",
+        permissionMode: "acceptEdits",
+        createdBy: "owner",
+        updatedAt: now - 9 * min,
+        attention: "waiting",
+        workspaceId: "ws-site",
+        contextPct: 38,
+        tasksRunning: 0,
+        folded: false,
+      },
+      {
+        id: "pal-notes",
+        name: "笔记整理",
+        cwd: NOTES_FOLDER,
+        sessionId: "9a40c2e7-1b3d-4e8f-a6c5-77d0e3b2f418",
+        status: "idle",
+        lastLine: "这周的 12 篇笔记都归好类了，标签也补上了。",
+        pending: 0,
+        model: "claude-sonnet-4-6",
+        effort: "medium",
+        permissionMode: "auto",
+        createdBy: "owner",
+        updatedAt: now - 40 * min,
+        finishedAt: now - 40 * min,
+        attention: "done",
+        contextPct: 23,
+        tasksRunning: 0,
+        folded: false,
+      },
+      {
+        id: "pal-photos",
+        name: "照片整理",
+        cwd: PHOTOS_FOLDER,
+        sessionId: "b5c1e8a4-2d7f-4a3b-9e60-4f2d8c1a7e95",
+        status: "asleep",
+        lastLine: "去年的照片按月份分好了，重复的挪进了「待删」。",
+        pending: 0,
+        model: "claude-haiku-4-5",
+        effort: "low",
+        permissionMode: "default",
+        createdBy: "palo",
+        updatedAt: now - 2 * day,
+        lastWakeUsd: 0.04,
+        attention: "idle",
+        contextPct: 16,
+        tasksRunning: 0,
+        folded: false,
+      },
+    ];
+
+    this.sessionOrder = ["pal-notes", "pal-photos"];
+
+    const initialLayout: LayoutNode =
+      LayoutTree.tiledPreset(["pal-site", "pal-blog"]) ?? LayoutTree.single("pal-site");
+
+    this.workspaces = [
+      {
+        id: "ws-site",
+        name: "官网改版",
+        memberIds: ["pal-site", "pal-blog"],
+        layout: initialLayout,
+        createdAt: now - 3 * day,
+        updatedAt: now - 9 * min,
+      },
+    ];
+
+    const makePalLog = (
+      palId: string,
+      lines: Array<{
+        role: "user" | "assistant" | "system";
+        text: string;
+        ago: number;
+        from?: string;
+        channel?: ChatMessage["channel"];
+      }>,
+    ): ChatMessage[] =>
+      lines.map((line, i) => ({
+        seq: i + 1,
+        id: `${palId}-${i + 1}`,
+        role: line.role,
+        kind: "text",
+        text: line.text,
+        channel: line.channel ?? "app",
+        ts: now - line.ago,
+        pal: palId,
+        from: line.from,
+      }));
+
+    this.palLogs.set(
+      "pal-site",
+      makePalLog("pal-site", [
+        {
+          role: "user",
+          from: "Palo",
+          channel: "system",
+          text: "你好，我是 Palo。主人的网站在 ~/code/site，先完成列表页日期排序，再跑构建验证。",
+          ago: 3 * hour,
+        },
+        {
+          role: "assistant",
+          text: "收到，我先看了 `ListPage.tsx` 和 `useItems.ts`，默认排序已经改为按 `updatedAt` 倒序。",
+          ago: 2 * hour + 40 * min,
+        },
+        {
+          role: "user",
+          text: "间距统一用 8 的倍数，表头保留简洁。",
+          ago: 52 * min,
+        },
+        {
+          role: "assistant",
+          text: "已调整完成：\n\n- `src/pages/ListPage.tsx`：表头加了日期排序切换按钮\n- `src/hooks/useItems.ts`：默认倒序并缓存排序状态\n- `tests/list-page.spec.ts`：补充 2 条回归用例\n\n接下来需要运行构建和测试确认没有报错，已在「等你」里发起确认。",
+          ago: 2 * min,
+        },
+      ]),
+    );
+
+    this.palLogs.set(
+      "pal-blog",
+      makePalLog("pal-blog", [
+        {
+          role: "user",
+          text: "博客评论区有点挤，把卡片间距放宽一点。",
+          ago: 65 * min,
+        },
+        {
+          role: "assistant",
+          text: "已经把评论条目间距从 8px 调到 16px，头像略微缩小，视觉松弛多了。文章页右侧的目录你希望默认展开还是收起？",
+          ago: 9 * min,
+        },
+      ]),
+    );
+
+    this.palLogs.set(
+      "pal-notes",
+      makePalLog("pal-notes", [
+        {
+          role: "user",
+          from: "Palo",
+          channel: "system",
+          text: "这周新记了 12 篇笔记，请按现有 8 个分类归档并补全标签。",
+          ago: 2 * hour,
+        },
+        {
+          role: "assistant",
+          text: "全部整理好了：\n\n- 12 篇笔记已按主题归类\n- 合并了「读书 / 阅读」等 3 组同义标签\n- 会议记录里的 4 条待办已汇总到 `本周待办.md`",
+          ago: 40 * min,
+        },
+      ]),
+    );
+
+    this.palLogs.set(
+      "pal-photos",
+      makePalLog("pal-photos", [
+        {
+          role: "assistant",
+          text: "去年的 1,482 张照片已按月份分好，发现 63 组疑似重复照片，已经挪到「待删」文件夹等你决定。",
+          ago: 2 * day,
+        },
+      ]),
+    );
+
+    this.palTasks.set("pal-site", {
+      running: [
+        {
+          id: "t_sub1",
+          title: "检查移动端导航对比度",
+          kind: "subagent",
+          startedAt: now - 6 * min,
+          summary: "正在扫描 4 个深色主题色阶",
+        },
+        {
+          id: "t_bg1",
+          title: "监听类型检查",
+          kind: "bg",
+          startedAt: now - 11 * min,
+          summary: "tsc --noEmit --watch",
+        },
+      ],
+      past: [
+        {
+          id: "t_p1",
+          title: "查列表页的调用方",
+          kind: "subagent",
+          startedAt: now - 50 * min,
+          endedAt: now - 46 * min,
+          status: "done",
+          summary: "找到 3 处，都在 ListPage.tsx 里",
+        },
+        {
+          id: "t_p2",
+          title: "跑全量单元测试",
+          kind: "bg",
+          startedAt: now - 3 * hour,
+          endedAt: now - 3 * hour + 4 * min,
+          status: "failed",
+          summary: "2 个失败：排序和分页边界",
+        },
+      ],
+    });
+
+    this.earlierItems = [
+      {
+        kind: "recent",
+        key: "recent:7c1e9a52-3f0b-4d8e-9a61-0b5c2e7d4f10",
+        sessionId: "7c1e9a52-3f0b-4d8e-9a61-0b5c2e7d4f10",
+        name: "首页改成两栏布局",
+        cwd: SITE_FOLDER,
+        at: now - 20 * hour,
+      },
+      {
+        kind: "recent",
+        key: "recent:5f2c8e1a-7d4b-4a9c-a3e6-1c8b0d5f7e24",
+        sessionId: "5f2c8e1a-7d4b-4a9c-a3e6-1c8b0d5f7e24",
+        name: "整理十一月东京行程",
+        cwd: "/Users/demo/Documents/旅行",
+        at: now - 5 * hour,
+      },
+      {
+        kind: "ended",
+        key: "ended:e4a7c3d9-1b6f-4e2a-b8c5-9d0e7f3a2c61",
+        sessionId: "e4a7c3d9-1b6f-4e2a-b8c5-9d0e7f3a2c61",
+        name: "收藏页按标签筛选",
+        cwd: "/Users/demo/code/recipes",
+        at: now - 3 * day,
+      },
+    ];
+
+    this.artifacts = [
+      {
+        id: "art-design",
+        title: "Soft Minimal 视觉规范",
+        type: "markdown",
+        mainFile: "soft-minimal.md",
+        pinned: true,
+        folder: "设计",
+        source: "palo",
+        updatedAt: now - 35 * min,
+        files: [{ path: "soft-minimal.md", size: 2480 }],
+        path: `${ASSISTANT_FOLDER}/artifacts/soft-minimal.md`,
+        view: "file",
+      },
+      {
+        id: "art-list",
+        title: "列表页改版验收清单",
+        type: "markdown",
+        mainFile: "list-checklist.md",
+        pinned: false,
+        folder: "官网改版",
+        source: "pal-site",
+        updatedAt: now - 18 * min,
+        files: [{ path: "list-checklist.md", size: 1520 }],
+        path: `${ASSISTANT_FOLDER}/artifacts/list-checklist.md`,
+        view: "file",
+      },
+      {
+        id: "art-weekly",
+        title: "12 月第 4 周周报草稿",
+        type: "markdown",
+        mainFile: "weekly-w4.md",
+        pinned: false,
+        folder: "笔记",
+        source: "pal-notes",
+        updatedAt: now - 4 * hour,
+        files: [{ path: "weekly-w4.md", size: 1940 }],
+        path: `${ASSISTANT_FOLDER}/artifacts/weekly-w4.md`,
+        view: "file",
+      },
+    ];
+
+    this.artifactContents.set("art-design", {
+      mediaType: "text/markdown",
+      content: `# Soft Minimal 视觉规范
+
+## 色彩层级
+- 浅色外壳：\`#F2F3F6\`，主画布：\`#FFFFFF\`
+- 深色外壳：\`#101014\`，主画布：\`#19191E\`
+- 严格禁用 \`backdrop-filter: blur\`，使用 5 段实色到透明的边缘渐隐替代模糊。
+
+## 同心圆角
+- 主画布 / 分屏面板：\`24px\`
+- 主输入框：\`23px\`（内按钮 \`17px\` + \`6px\` 内边距）
+- 分屏小输入框：\`16px\`（内按钮 \`12px\` + \`4px\` 内边距）
+- 右侧 Tab 轨道：\`13px\`（内标签 \`10px\` + \`3px\` 内边距）
+- 弹层 / 对话框：\`26px\`
+`,
+    });
+
+    this.artifactContents.set("art-list", {
+      mediaType: "text/markdown",
+      content: `# 列表页改版验收清单
+
+- [x] 默认按 \`updatedAt\` 倒序排列
+- [x] 表头日期点击可切换升序 / 降序
+- [x] 空态文案清晰，无多余边框分割线
+- [ ] 构建与 \`list-page.spec.ts\` 自动化回归通过
+- [ ] 深色模式下检查辅助文字对比度
+`,
+    });
+
+    this.artifactContents.set("art-weekly", {
+      mediaType: "text/markdown",
+      content: `# 12 月第 4 周周报草稿
+
+## 本周完成
+1. 官网改版：完成列表页排序逻辑与评论区间距调整。
+2. 知识库：归档 12 篇新笔记，合并 3 组重复标签。
+3. 桌面工作台：启动 Phase 1 Web 端重构（Soft Minimal）。
+
+## 下周计划
+- 推进博客文章页目录交互确认
+- 跟进报销帮手 agent 创建
+`,
+    });
+
+    this.backlogs.set(ASSISTANT_FOLDER, {
+      folder: ASSISTANT_FOLDER,
+      name: "home",
+      assistant: true,
+      editable: true,
+      items: [
+        {
+          id: "b_receipts",
+          text: "整理十月的报销单",
+          note: "发票在邮箱里，打车凭证在下载目录",
+          state: "queued",
+          addedAt: now - 2 * day,
+        },
+        {
+          id: "b_car",
+          text: "车险月底到期，对比三家报价",
+          state: "queued",
+          addedAt: now - day,
+        },
+        {
+          id: "b_train",
+          text: "订下周去上海的高铁",
+          state: "done",
+          addedAt: now - 4 * day,
+          doneAt: now - 5 * hour,
+        },
+      ],
+    });
+
+    this.backlogs.set(SITE_FOLDER, {
+      folder: SITE_FOLDER,
+      name: "site",
+      editable: true,
+      items: [
+        {
+          id: "b_sort",
+          text: "列表页按日期排序",
+          state: "doing",
+          pal: "pal-site",
+          palName: "网站帮手",
+          addedAt: now - 2 * day,
+        },
+        {
+          id: "b_lazy",
+          text: "首页图片懒加载",
+          note: "首屏 3.2 MB，主要来自未压缩大图",
+          state: "queued",
+          addedAt: now - 3 * day,
+        },
+        {
+          id: "b_toc",
+          text: "文章页加右侧目录",
+          note: "等确认默认展开还是收起",
+          state: "queued",
+          pal: "pal-blog",
+          palName: "博客改版",
+          addedAt: now - day,
+        },
+        {
+          id: "b_404",
+          text: "404 页面重做",
+          state: "queued",
+          addedAt: now - day,
+        },
+        {
+          id: "b_nav",
+          text: "导航栏固定在顶部",
+          state: "done",
+          addedAt: now - 5 * day,
+          doneAt: now - day,
+        },
+      ],
+    });
+
+    this.backlogs.set(NOTES_FOLDER, {
+      folder: NOTES_FOLDER,
+      name: "notes",
+      editable: true,
+      items: [
+        {
+          id: "b_tags",
+          text: "把去年的读书笔记补上标签",
+          state: "queued",
+          addedAt: now - day,
+        },
+        {
+          id: "b_index",
+          text: "生成按主题整理的索引页",
+          state: "queued",
+          addedAt: now - 2 * day,
+        },
+      ],
+    });
+
+    this.backlogs.set(BLOG_FOLDER, {
+      folder: BLOG_FOLDER,
+      name: "blog",
+      editable: true,
+      items: [
+        {
+          id: "b_blog_toc",
+          text: "确认文章页目录默认状态",
+          state: "queued",
+          addedAt: now - hour,
+        },
+      ],
+    });
+
+    const siteFiles = new Map<string, VirtualFile>([
+      [
+        "README.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 2 * hour,
+          content: `# 官网项目\n\n个人官网前端工程，包含列表页与详情页。\n\n- 列表页：\`src/pages/ListPage.tsx\`\n- 排序 Hook：\`src/hooks/useItems.ts\`\n- 规范：\`docs/列表页规范.md\`\n`,
+        },
+      ],
+      [
+        "package.json",
+        {
+          mediaType: "application/json",
+          mtime: now - day,
+          content: `{\n  "name": "site",\n  "private": true,\n  "scripts": {\n    "dev": "vite",\n    "build": "vite build",\n    "test": "vitest run"\n  }\n}\n`,
+        },
+      ],
+      [
+        "src/pages/ListPage.tsx",
+        {
+          mediaType: "text/typescript",
+          mtime: now - 15 * min,
+          content: `import { useItems } from "../hooks/useItems";\n\nexport function ListPage() {\n  const { items, sortBy, toggleDateSort } = useItems();\n\n  return (\n    <section className="space-y-4">\n      <button onClick={toggleDateSort}>\n        日期（{sortBy === "desc" ? "最新" : "最早"}）\n      </button>\n      <ul>\n        {items.map((item) => (\n          <li key={item.id}>{item.title}</li>\n        ))}\n      </ul>\n    </section>\n  );\n}\n`,
+        },
+      ],
+      [
+        "src/hooks/useItems.ts",
+        {
+          mediaType: "text/typescript",
+          mtime: now - 18 * min,
+          content: `export function useItems() {\n  // 按 updatedAt 默认倒序\n  const items: Array<{ id: string; title: string; updatedAt: number }> = [];\n  return {\n    items: [...items].sort((a, b) => b.updatedAt - a.updatedAt),\n    sortBy: "desc" as const,\n    toggleDateSort: () => {},\n  };\n}\n`,
+        },
+      ],
+      [
+        "docs/列表页规范.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 3 * hour,
+          content: `# 列表页规范\n\n1. 所有间距采用 8 的倍数。\n2. 表头默认隐藏多余边框，用背景明暗分层。\n3. 空列表显示简短引导语。\n`,
+        },
+      ],
+    ]);
+
+    const paloFiles = new Map<string, VirtualFile>([
+      [
+        "CLAUDE.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 6 * day,
+          content: `# Palo 指令\n\n以简洁、可靠的中文协助主人管理日常事务与编程 agent。\n`,
+        },
+      ],
+      [
+        "soul.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 12 * day,
+          content: `# Palo\n\n温和、克制、有条理的桌面个人助理。\n`,
+        },
+      ],
+      [
+        "user.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 8 * day,
+          content: `# 偏好\n\n- 喜欢 Soft Minimal 界面\n- 时区：Asia/Shanghai\n`,
+        },
+      ],
+      [
+        "artifacts/soft-minimal.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 35 * min,
+          content: this.artifactContents.get("art-design")?.content ?? "",
+        },
+      ],
+      [
+        "artifacts/list-checklist.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 18 * min,
+          content: this.artifactContents.get("art-list")?.content ?? "",
+        },
+      ],
+    ]);
+
+    const notesFiles = new Map<string, VirtualFile>([
+      [
+        "本周待办.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 40 * min,
+          content: `# 本周待办\n\n- 跟进周四会议改期\n- 复核 12 月第 4 周周报\n- 整理 10 月报销凭证\n`,
+        },
+      ],
+      [
+        "设计笔记/排版原则.md",
+        {
+          mediaType: "text/markdown",
+          mtime: now - 5 * day,
+          content: `# 排版原则\n\n圆角遵循同心公式：外圆角 = 内圆角 + 内边距。\n`,
+        },
+      ],
+    ]);
+
+    this.virtualFiles.set(SITE_FOLDER, siteFiles);
+    this.virtualFiles.set(ASSISTANT_FOLDER, paloFiles);
+    this.virtualFiles.set(NOTES_FOLDER, notesFiles);
+    this.virtualFiles.set(BLOG_FOLDER, siteFiles);
+    this.virtualFiles.set(PHOTOS_FOLDER, notesFiles);
+
+    this.devices = [
+      {
+        deviceId: "dev-web-current",
+        label: "当前浏览器 (Desktop Web)",
+        platform: "web",
+        pairedAt: now - 1 * day,
+        lastSeen: now,
+        online: true,
+        current: true,
+      },
+      {
+        deviceId: "dev-imac",
+        label: "书房的 MacBook Pro",
+        platform: "mac",
+        pairedAt: now - 20 * day,
+        lastSeen: now - 3 * min,
+        online: true,
+        current: false,
+      },
+      {
+        deviceId: "dev-iphone",
+        label: "iPhone 16 Pro",
+        platform: "ios",
+        pairedAt: now - 41 * day,
+        lastSeen: now - 28 * min,
+        online: false,
+        current: false,
+      },
+      {
+        deviceId: "dev-ipad",
+        label: "iPad Air",
+        platform: "ios",
+        pairedAt: now - 36 * day,
+        lastSeen: now - 2 * day,
+        online: false,
+        current: false,
+      },
+    ];
+  }
+
+  private emit(event: string, data: unknown): void {
+    this.transport.deliverJson({ event, data });
+  }
+
+  private emitPals(): void {
+    this.emit("pals.updated", {
+      pals: this.pals,
+      others: [],
+      hooks: true,
+      archived: this.earlierItems.length,
+    });
+  }
+
+  private emitWorkspaces(): void {
+    this.emit("workspaces.updated", {
+      workspaces: this.workspaces,
+      sessionOrder: this.sessionOrder,
+    });
+  }
+
+  private emitPending(): void {
+    this.emit("pending.updated", { items: this.pendingItems });
+  }
+
+  private emitBacklog(backlog: Backlog): void {
+    this.emit("backlog.updated", { backlog });
+  }
+
+  private harnessInfo(): Record<string, HarnessInfo> {
+    return {
+      "claude-code": {
+        id: "claude-code",
+        name: "Claude Code",
+        commandPrefix: "/",
+        login: { kind: "oauth-code", account: "Claude", fromPhone: false },
+        models: CLAUDE_MODELS.map((m) => ({
+          value: m.id,
+          displayName: m.name,
+          description: "",
+          efforts: m.efforts,
+        })),
+        efforts: ["low", "medium", "high", "xhigh", "max"],
+        permissionModes: CLAUDE_MODES,
+        labels: {},
+        features: {
+          rewind: true,
+          restoreFiles: true,
+          compact: true,
+          autoCompact: true,
+          takeOverTerminal: true,
+          handBackToTerminal: true,
+          rename: true,
+          subagents: true,
+          backgroundTasks: true,
+          images: true,
+          files: true,
+          questions: { multiSelect: true, maxOptions: 4 },
+          liveModelSwitch: true,
+          liveModeSwitch: true,
+          projectMemory: true,
+          globalHooks: true,
+        },
+        terminal: {
+          exitCommand: "/exit",
+          resumeCommand: "claude --resume {sessionId}",
+          newCommand: "claude",
+        },
+        memory: { projectFile: "CLAUDE.md" },
+      },
+    };
+  }
+
+  private scopeRoot(scope: FileScope | undefined): string {
+    if (!scope || scope.kind === "palo" || scope.kind === "home") {
+      return ASSISTANT_FOLDER;
+    }
+    if (scope.kind === "pal") {
+      return this.pals.find((p) => p.id === scope.id)?.cwd ?? SITE_FOLDER;
+    }
+    if (scope.kind === "artifact") {
+      return ASSISTANT_FOLDER;
+    }
+    return SITE_FOLDER;
+  }
+
+  private backlogFolderFromParams(params: Record<string, unknown>): string {
+    if (typeof params.pal === "string" && params.pal) {
+      return this.pals.find((p) => p.id === params.pal)?.cwd ?? ASSISTANT_FOLDER;
+    }
+    if (typeof params.folder === "string" && params.folder) {
+      return params.folder;
+    }
+    return ASSISTANT_FOLDER;
+  }
+
+  private ensureBacklog(folder: string): Backlog {
+    let b = this.backlogs.get(folder);
+    if (!b) {
+      b = {
+        folder,
+        name: basename(folder),
+        assistant: folder === ASSISTANT_FOLDER ? true : undefined,
+        editable: true,
+        items: [],
+      };
+      this.backlogs.set(folder, b);
+    }
+    return b;
+  }
+
+  private sortBacklogItems(items: BacklogItem[]): BacklogItem[] {
+    const doing = items.filter((i) => i.state === "doing");
+    const queued = items.filter((i) => i.state === "queued");
+    const done = items.filter((i) => i.state === "done");
+    return [...doing, ...queued, ...done];
+  }
+
+  private schedule(ms: number, fn: () => void): void {
+    if (this.speed <= 0 || ms <= 0) {
+      queueMicrotask(fn);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      fn();
+    }, ms * this.speed);
+    this.timers.add(timer);
+  }
+
+  private streamReply(target: { pal?: string; replyText: string }): void {
+    const msgId = target.pal ? `${target.pal}-${this.nextId("r")}` : `m${this.nextSeq()}`;
+    const chunks = target.replyText.match(/.{1,10}/gs) ?? [target.replyText];
+    let acc = "";
+
+    const step = (idx: number) => {
+      if (idx < chunks.length) {
+        const delta = chunks[idx];
+        acc += delta;
+        const payload: ChatDeltaEvent = {
+          id: msgId,
+          pal: target.pal,
+          delta,
+          text: acc,
+          done: false,
+        };
+        this.emit("chat.delta", payload);
+        this.schedule(idx === 0 ? 90 : 45, () => step(idx + 1));
+        return;
+      }
+
+      const finalMsg: ChatMessage = {
+        seq: target.pal ? (this.palLogs.get(target.pal)?.length ?? 0) + 1 : this.seq,
+        id: msgId,
+        role: "assistant",
+        kind: "text",
+        text: target.replyText,
+        channel: "app",
+        ts: nowMs(),
+        pal: target.pal,
+      };
+
+      if (target.pal) {
+        const log = this.palLogs.get(target.pal) ?? [];
+        log.push(finalMsg);
+        this.palLogs.set(target.pal, log);
+        const pal = this.pals.find((p) => p.id === target.pal);
+        if (pal) {
+          pal.status = pal.pending > 0 ? "waiting" : "idle";
+          pal.attention = pal.pending > 0 ? "waiting" : "done";
+          pal.lastLine = target.replyText.replace(/\n+/g, " ").slice(0, 60);
+          pal.finishedAt = nowMs();
+          pal.updatedAt = nowMs();
+          pal.activity = undefined;
+          this.emitPals();
+        }
+      } else {
+        this.messages.push(finalMsg);
+        this.status = {
+          ...this.status,
+          busy: false,
+          activity: undefined,
+          contextPct: Math.min(92, (this.status.contextPct ?? 34) + 1),
+        };
+        this.emit("status", this.status);
+      }
+
+      this.emit("chat.delta", {
+        id: msgId,
+        pal: target.pal,
+        delta: "",
+        text: target.replyText,
+        done: true,
+      } satisfies ChatDeltaEvent);
+      this.emit("chat.message", finalMsg);
+    };
+
+    if (target.pal) {
+      const pal = this.pals.find((p) => p.id === target.pal);
+      if (pal) {
+        pal.status = "busy";
+        pal.attention = "working";
+        pal.activity = "正在整理回复…";
+        pal.updatedAt = nowMs();
+        this.emitPals();
+      }
+    } else {
+      this.status = { ...this.status, busy: true, activity: "正在思考…" };
+      this.emit("status", this.status);
+    }
+
+    this.schedule(80, () => step(0));
+  }
+
+  private buildAssistantReply(input: string): string {
+    if (input.includes("进度") || input.includes("汇报")) {
+      return "当前进展很顺畅：\n\n- **网站帮手**：列表页排序已完成，等你在「等你」中放行构建命令。\n- **博客改版**：评论区样式已调宽，等待确认文章页目录默认状态。\n- **笔记整理**：本周 12 篇笔记已全部归档。";
+    }
+    if (input.includes("待办")) {
+      return "好的，我帮你核对了待办清单。右侧「待办」里可以随时新增、拖拽顺序或一键派发给对应 agent。";
+    }
+    return `收到「${input.slice(0, 36)}」。我已经记下了你的要求，会同步跟进相关 agent 的进展；如有需要拍板的地方会放到右侧「等你」面板。`;
+  }
+
+  private buildPalReply(palName: string, input: string): string {
+    return `好的，我是${palName}。已收到「${input.slice(0, 32)}」，我先核对相关文件，按最小改动完成修改后再跑一遍验证告诉你结果。`;
+  }
+
+  private async handleRaw(raw: string): Promise<void> {
+    let req: RpcRequestEnvelope;
+    try {
+      req = JSON.parse(raw) as RpcRequestEnvelope;
+    } catch {
+      return;
+    }
+    if (typeof req.id !== "number" || typeof req.method !== "string") return;
+
+    try {
+      const result = await this.dispatch(req.method, req.params ?? {});
+      this.transport.deliverJson({ id: req.id, result: result ?? null });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.transport.deliverJson({ id: req.id, error: { message } });
+    }
+  }
+
+  private async dispatch(
+    method: string,
+    p: Record<string, unknown>,
+  ): Promise<unknown> {
+    switch (method) {
+      case "hello": {
+        const res: HelloResult = {
+          hostName: this.hostName,
+          version: this.status.version,
+          status: this.status,
+          language: "zh",
+          machineId: "demo-macbook-web",
+          harnesses: this.harnessInfo(),
+          harness: "claude-code",
+        };
+        return res;
+      }
+
+      case "sync": {
+        return {
+          seq: this.seq,
+          messages: this.messages,
+          tasks: this.tasks,
+          approvals: this.approvals,
+          questions: this.questions,
+          pending: this.pendingItems,
+          watches: this.watches,
+          artifacts: this.artifacts,
+          settings: this.settings,
+          status: this.status,
+          workspaces: this.workspaces,
+          sessionOrder: this.sessionOrder,
+          workbenchTabs: Object.fromEntries(this.tabStates.entries()),
+        };
+      }
+
+      case "chat.send": {
+        const text = String(p.text ?? "").trim();
+        if (!text) throw new Error("消息不能为空");
+        const seq = this.nextSeq();
+        const msg: ChatMessage = {
+          seq,
+          id: `m${seq}`,
+          role: "user",
+          kind: "text",
+          text,
+          channel: "app",
+          ts: nowMs(),
+          clientMsgId: typeof p.clientMsgId === "string" ? p.clientMsgId : undefined,
+        };
+        this.messages.push(msg);
+        this.emit("chat.message", msg);
+        this.streamReply({ replyText: this.buildAssistantReply(text) });
+        return { id: msg.id, seq: msg.seq };
+      }
+
+      case "pals.list":
+        return {
+          pals: this.pals,
+          others: [],
+          hooks: true,
+          archived: this.earlierItems.length,
+          terminal: true,
+        };
+
+      case "pals.history": {
+        const id = String(p.id ?? "");
+        const log = this.palLogs.get(id);
+        if (!log) throw new Error("找不到这个 agent");
+        const limit = typeof p.limit === "number" ? p.limit : 50;
+        return { messages: log.slice(-limit) };
+      }
+
+      case "pals.send": {
+        const id = String(p.id ?? "");
+        const text = String(p.text ?? "").trim();
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        if (!text) throw new Error("消息不能为空");
+        const log = this.palLogs.get(id) ?? [];
+        const msg: ChatMessage = {
+          seq: log.length + 1,
+          id: `${id}-${this.nextId("u")}`,
+          role: "user",
+          kind: "text",
+          text,
+          channel: "app",
+          ts: nowMs(),
+          pal: id,
+          clientMsgId: typeof p.clientMsgId === "string" ? p.clientMsgId : undefined,
+        };
+        log.push(msg);
+        this.palLogs.set(id, log);
+        pal.lastLine = text;
+        pal.updatedAt = nowMs();
+        this.emit("chat.message", msg);
+        this.emitPals();
+        this.streamReply({ pal: id, replyText: this.buildPalReply(pal.name, text) });
+        return { id: msg.id, seq: msg.seq };
+      }
+
+      case "pals.detail": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        const tasks = this.palTasks.get(id) ?? { running: [], past: [] };
+        const model = pal.model ?? "claude-opus-4-6";
+        const modelObj =
+          CLAUDE_MODELS.find((m) => m.id === model) ?? CLAUDE_MODELS[0];
+        const detail: PalDetail = {
+          pal,
+          contextTokens: (pal.contextPct ?? 30) * 2000,
+          contextWindow: 200_000,
+          costTotalUsd: 2.48,
+          spentToday: 0.94,
+          model,
+          effort: pal.effort ?? "high",
+          models: CLAUDE_MODELS,
+          modelOption: modelObj.id,
+          efforts: modelObj.efforts,
+          permissionMode: pal.permissionMode ?? "auto",
+          permissionModes: CLAUDE_MODES,
+          tasks: tasks.running,
+          pastTasks: tasks.past,
+        };
+        return detail;
+      }
+
+      case "pals.create": {
+        const cwd = String(p.cwd ?? SITE_FOLDER).trim() || SITE_FOLDER;
+        const rawName = String(p.name ?? "").trim();
+        const text = String(p.text ?? "").trim();
+        const workspaceId =
+          typeof p.workspaceId === "string" && p.workspaceId
+            ? p.workspaceId
+            : undefined;
+        const id = this.nextId("pal");
+        const pal: Pal = {
+          id,
+          name: rawName || `新任务 ${this.idCounter}`,
+          cwd,
+          sessionId: `sess-${id}`,
+          status: "idle",
+          lastLine: text || "准备好了，随时可以开始。",
+          pending: 0,
+          model: typeof p.model === "string" ? p.model : "claude-sonnet-4-6",
+          effort: "medium",
+          permissionMode: "auto",
+          createdBy: "owner",
+          updatedAt: nowMs(),
+          attention: "idle",
+          workspaceId,
+          contextPct: 6,
+          tasksRunning: 0,
+          folded: false,
+        };
+        this.pals.unshift(pal);
+        this.palLogs.set(id, []);
+        this.palTasks.set(id, { running: [], past: [] });
+        if (workspaceId) {
+          const ws = this.workspaces.find((w) => w.id === workspaceId);
+          if (ws) {
+            ws.memberIds.push(id);
+            ws.layout = ws.layout
+              ? LayoutTree.insert(id, ws.layout)
+              : LayoutTree.single(id);
+            ws.updatedAt = nowMs();
+            this.emitWorkspaces();
+          }
+        } else {
+          this.sessionOrder.unshift(id);
+          this.emitWorkspaces();
+        }
+        this.emitPals();
+        if (text) {
+          await this.dispatch("pals.send", { id, text });
+        }
+        return { pal };
+      }
+
+      case "pals.setModel": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        if (typeof p.model === "string") pal.model = p.model;
+        if (typeof p.effort === "string") pal.effort = p.effort;
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return { pal };
+      }
+
+      case "pals.setMode": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        if (typeof p.mode === "string") pal.permissionMode = p.mode;
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return { pal };
+      }
+
+      case "pals.compact": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        pal.contextPct = Math.max(8, Math.round((pal.contextPct ?? 40) * 0.35));
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return { ok: true, contextPct: pal.contextPct };
+      }
+
+      case "pals.stopTask": {
+        const id = String(p.id ?? "");
+        const taskId = String(p.taskId ?? "");
+        const bucket = this.palTasks.get(id);
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal || !bucket) throw new Error("找不到这个任务");
+        const idx = bucket.running.findIndex((t) => t.id === taskId);
+        if (idx < 0) return { ok: false };
+        const [removed] = bucket.running.splice(idx, 1);
+        bucket.past.unshift({
+          ...removed,
+          endedAt: nowMs(),
+          status: "stopped",
+        });
+        pal.tasksRunning = bucket.running.length;
+        this.emitPals();
+        return { ok: true };
+      }
+
+      case "pals.seen": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        pal.seenAt = Math.max(nowMs(), pal.finishedAt ?? 0);
+        if (pal.attention === "done") pal.attention = "idle";
+        this.emitPals();
+        return { pal };
+      }
+
+      case "pals.end": {
+        const id = String(p.id ?? "");
+        const idx = this.pals.findIndex((x) => x.id === id);
+        if (idx < 0) throw new Error("找不到这个 agent");
+        const [pal] = this.pals.splice(idx, 1);
+        const item: EarlierItem = {
+          kind: "ended",
+          key: `ended:${pal.sessionId}`,
+          sessionId: pal.sessionId,
+          name: pal.name,
+          cwd: pal.cwd,
+          at: nowMs(),
+          workspaceId: pal.workspaceId,
+        };
+        this.earlierItems.unshift(item);
+        this.sessionOrder = this.sessionOrder.filter((sid) => sid !== id);
+        if (pal.workspaceId) {
+          const ws = this.workspaces.find((w) => w.id === pal.workspaceId);
+          if (ws) {
+            ws.memberIds = ws.memberIds.filter((mid) => mid !== id);
+            ws.layout = ws.layout ? LayoutTree.remove(id, ws.layout) : null;
+            ws.updatedAt = nowMs();
+          }
+        }
+        this.emitWorkspaces();
+        this.emitPals();
+        return { earlier: item };
+      }
+
+      case "pals.earlier": {
+        const query = String(p.query ?? "").trim().toLowerCase();
+        const items = query
+          ? this.earlierItems.filter(
+              (item) =>
+                item.name.toLowerCase().includes(query) ||
+                item.cwd.toLowerCase().includes(query),
+            )
+          : [...this.earlierItems];
+        return { items };
+      }
+
+      case "pals.resume": {
+        const key = String(p.key ?? "");
+        const idx = this.earlierItems.findIndex(
+          (e) => e.key === key || e.sessionId === p.sessionId,
+        );
+        if (idx < 0) throw new Error("这一项已经不在了");
+        const [item] = this.earlierItems.splice(idx, 1);
+        const id = this.nextId("pal");
+        const pal: Pal = {
+          id,
+          name: item.name,
+          cwd: item.cwd,
+          sessionId: item.sessionId,
+          status: "idle",
+          lastLine: "已从归档中恢复。",
+          pending: 0,
+          model: "claude-sonnet-4-6",
+          effort: "medium",
+          permissionMode: "auto",
+          createdBy: "owner",
+          updatedAt: nowMs(),
+          attention: "idle",
+          contextPct: 18,
+          tasksRunning: 0,
+          folded: false,
+        };
+        this.pals.unshift(pal);
+        this.palLogs.set(id, [
+          {
+            seq: 1,
+            id: `${id}-1`,
+            role: "system",
+            kind: "notice",
+            text: `已恢复「${item.name}」。`,
+            channel: "system",
+            ts: nowMs(),
+            pal: id,
+          },
+        ]);
+        this.palTasks.set(id, { running: [], past: [] });
+        this.sessionOrder.unshift(id);
+        this.emitWorkspaces();
+        this.emitPals();
+        return { pal };
+      }
+
+      case "workspaces.list":
+        return { workspaces: this.workspaces, sessionOrder: this.sessionOrder };
+
+      case "workspaces.create": {
+        const name = String(p.name ?? "新工作区").trim() || "新工作区";
+        const memberIds = Array.isArray(p.memberIds)
+          ? p.memberIds.map(String)
+          : [];
+        const ws: Workspace = {
+          id: this.nextId("ws"),
+          name,
+          memberIds,
+          layout:
+            memberIds.length > 0 ? LayoutTree.tiledPreset(memberIds) : null,
+          createdAt: nowMs(),
+          updatedAt: nowMs(),
+        };
+        this.workspaces.push(ws);
+        for (const mid of memberIds) {
+          const pal = this.pals.find((x) => x.id === mid);
+          if (pal) pal.workspaceId = ws.id;
+        }
+        this.sessionOrder = this.sessionOrder.filter(
+          (id) => !memberIds.includes(id),
+        );
+        this.emitWorkspaces();
+        this.emitPals();
+        return { workspace: ws };
+      }
+
+      case "workspaces.update": {
+        const id = String(p.id ?? "");
+        const ws = this.workspaces.find((w) => w.id === id);
+        if (!ws) throw new Error("找不到这个工作区");
+        if (typeof p.name === "string") ws.name = p.name.trim();
+        if (Array.isArray(p.memberIds)) {
+          ws.memberIds = p.memberIds.map(String);
+        }
+        if ("layout" in p) {
+          ws.layout = (p.layout as LayoutNode | null) ?? null;
+        }
+        ws.updatedAt = nowMs();
+        this.emitWorkspaces();
+        return { workspace: ws };
+      }
+
+      case "workspaces.move": {
+        const palId = String(p.palId ?? p.sessionId ?? "");
+        const targetWs =
+          typeof p.workspaceId === "string" && p.workspaceId
+            ? p.workspaceId
+            : undefined;
+        const pal = this.pals.find((x) => x.id === palId);
+        if (!pal) throw new Error("找不到这个 agent");
+        if (pal.workspaceId) {
+          const prev = this.workspaces.find((w) => w.id === pal.workspaceId);
+          if (prev) {
+            prev.memberIds = prev.memberIds.filter((m) => m !== palId);
+            prev.layout = prev.layout ? LayoutTree.remove(palId, prev.layout) : null;
+            prev.updatedAt = nowMs();
+          }
+        }
+        pal.workspaceId = targetWs;
+        if (targetWs) {
+          const next = this.workspaces.find((w) => w.id === targetWs);
+          if (next && !next.memberIds.includes(palId)) {
+            next.memberIds.push(palId);
+            next.layout = next.layout
+              ? LayoutTree.insert(palId, next.layout)
+              : LayoutTree.single(palId);
+            next.updatedAt = nowMs();
+          }
+          this.sessionOrder = this.sessionOrder.filter((id) => id !== palId);
+        } else if (!this.sessionOrder.includes(palId)) {
+          this.sessionOrder.unshift(palId);
+        }
+        this.emitWorkspaces();
+        this.emitPals();
+        return { workspaces: this.workspaces, sessionOrder: this.sessionOrder };
+      }
+
+      case "workspaces.delete": {
+        const id = String(p.id ?? "");
+        const idx = this.workspaces.findIndex((w) => w.id === id);
+        if (idx < 0) throw new Error("找不到这个工作区");
+        const [ws] = this.workspaces.splice(idx, 1);
+        for (const mid of ws.memberIds) {
+          const pal = this.pals.find((x) => x.id === mid);
+          if (pal && pal.workspaceId === id) {
+            pal.workspaceId = undefined;
+            if (!this.sessionOrder.includes(mid)) {
+              this.sessionOrder.push(mid);
+            }
+          }
+        }
+        this.emitWorkspaces();
+        this.emitPals();
+        return { ok: true };
+      }
+
+      case "workbench.tabs.get": {
+        const key = String(p.key ?? "main");
+        const state =
+          this.tabStates.get(key) ?? {
+            tabs: [
+              { kind: "pending" },
+              { kind: "library" },
+              { kind: "backlog" },
+              { kind: "files" },
+            ],
+            active: 0,
+            open: true,
+            updatedAt: nowMs(),
+          };
+        return state;
+      }
+
+      case "workbench.tabs.set": {
+        const key = String(p.key ?? "main");
+        const state: TabsState = {
+          tabs: Array.isArray(p.tabs) ? (p.tabs as PaneTab[]) : [],
+          active: typeof p.active === "number" ? p.active : 0,
+          open: p.open !== false,
+          updatedAt: nowMs(),
+        };
+        this.tabStates.set(key, state);
+        this.emit("workbench.updated", { key, state });
+        return state;
+      }
+
+      case "pending.list":
+        return { items: this.pendingItems };
+
+      case "pending.answer": {
+        const id = String(p.id ?? "");
+        const answer = String(p.answer ?? "").trim();
+        const item = this.pendingItems.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这一项");
+        if (item.approvalId) {
+          const allow = answer === "允许" || answer === "allow";
+          await this.dispatch("approval.answer", { id: item.approvalId, allow });
+        } else if (item.questionId) {
+          const q = this.questions.find((x) => x.id === item.questionId);
+          const qText = q?.items[0]?.question ?? "";
+          await this.dispatch("question.answer", {
+            id: item.questionId,
+            answers: { [qText]: answer },
+          });
+        } else if (item.link?.kind === "proposal") {
+          const action =
+            answer === "开吧" || answer === "create" ? "create" : "discard";
+          await this.dispatch("helper.decide", {
+            proposalId: item.link.id,
+            action,
+          });
+        } else {
+          item.status = "done";
+          item.conclusion = answer || "已处理";
+          item.resolvedAt = nowMs();
+          this.emitPending();
+        }
+        return { item };
+      }
+
+      case "pending.update": {
+        const id = String(p.id ?? "");
+        const action = String(p.action ?? "");
+        const item = this.pendingItems.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这一项");
+        if (action === "ignore") {
+          item.status = "ignored";
+          item.resolvedAt = nowMs();
+        } else if (action === "snooze") {
+          item.status = "snoozed";
+          item.resolvedAt = nowMs();
+        } else if (action === "reopen") {
+          item.status = "open";
+          item.resolvedAt = undefined;
+          item.conclusion = undefined;
+        }
+        this.emitPending();
+        return { item };
+      }
+
+      case "approval.answer": {
+        const id = String(p.id ?? "");
+        const allow = Boolean(p.allow);
+        const approval = this.approvals.find((a) => a.id === id);
+        if (!approval) throw new Error("找不到这个授权请求");
+        approval.status = allow ? "allowed" : "denied";
+        approval.decidedAt = nowMs();
+        approval.decidedBy = "app";
+        this.emit("approval.updated", approval);
+        const pendingItem = this.pendingItems.find((i) => i.approvalId === id);
+        if (pendingItem) {
+          pendingItem.status = "done";
+          pendingItem.conclusion = allow ? "已允许" : "已拒绝";
+          pendingItem.resolvedAt = nowMs();
+          this.emitPending();
+        }
+        if (approval.source?.kind === "pal") {
+          const pal = this.pals.find((x) => x.id === approval.source?.id);
+          if (pal) {
+            pal.pending = Math.max(0, pal.pending - 1);
+            pal.status = "idle";
+            pal.attention = "done";
+            pal.lastLine = allow
+              ? "命令已允许执行，构建与测试全部通过。"
+              : "已按你的决定跳过这次命令。";
+            pal.updatedAt = nowMs();
+            this.emitPals();
+            this.streamReply({
+              pal: pal.id,
+              replyText: allow
+                ? "已运行构建和 `list-page.spec.ts`，全部通过，没有报错。"
+                : "好的，先不执行这条命令，等你告诉我下一步。",
+            });
+          }
+        }
+        return { status: approval.status };
+      }
+
+      case "question.answer": {
+        const id = String(p.id ?? "");
+        const rawAnswers =
+          p.answers && typeof p.answers === "object"
+            ? (p.answers as Record<string, unknown>)
+            : {};
+        const answers = Object.fromEntries(
+          Object.entries(rawAnswers).map(([k, v]) => [k, String(v ?? "")]),
+        );
+        const q = this.questions.find((x) => x.id === id);
+        if (!q) throw new Error("找不到这个问题");
+        q.status = "answered";
+        q.answers = answers;
+        q.answeredAt = nowMs();
+        q.answeredBy = "app";
+        this.emit("question.updated", q);
+        const summary = Object.values(answers).join("、") || "已回答";
+        const pendingItem = this.pendingItems.find((i) => i.questionId === id);
+        if (pendingItem) {
+          pendingItem.status = "done";
+          pendingItem.conclusion = summary;
+          pendingItem.resolvedAt = nowMs();
+          this.emitPending();
+        }
+        if (q.source?.kind === "pal") {
+          const pal = this.pals.find((x) => x.id === q.source?.id);
+          if (pal) {
+            pal.pending = Math.max(0, pal.pending - 1);
+            pal.status = "idle";
+            pal.attention = "done";
+            pal.updatedAt = nowMs();
+            this.emitPals();
+            this.streamReply({
+              pal: pal.id,
+              replyText: `收到，按「${summary}」来配置文章页目录。`,
+            });
+          }
+        }
+        return { question: q };
+      }
+
+      case "helper.decide": {
+        const proposalId = String(p.proposalId ?? "");
+        const action = String(p.action ?? "");
+        const msg = this.messages.find((m) => m.proposal?.id === proposalId);
+        if (!msg || !msg.proposal) throw new Error("找不到这个提议");
+        const prop = msg.proposal as HelperProposal;
+        if (action === "create") {
+          prop.status = "created";
+          const created = (await this.dispatch("pals.create", {
+            name: prop.name,
+            cwd: prop.cwd,
+          })) as { pal: Pal };
+          prop.palId = created.pal.id;
+        } else {
+          prop.status = "discarded";
+        }
+        this.emit("chat.message", msg);
+        const pendingItem = this.pendingItems.find(
+          (i) => i.link?.kind === "proposal" && i.link.id === proposalId,
+        );
+        if (pendingItem) {
+          pendingItem.status = "done";
+          pendingItem.conclusion = action === "create" ? "已创建" : "不用了";
+          pendingItem.resolvedAt = nowMs();
+          this.emitPending();
+        }
+        return { proposal: prop };
+      }
+
+      case "backlog.list": {
+        const folder = this.backlogFolderFromParams(p);
+        return { backlog: this.ensureBacklog(folder) };
+      }
+
+      case "backlog.add": {
+        const folder = this.backlogFolderFromParams(p);
+        const text = String(p.text ?? "").trim();
+        if (!text) throw new Error("待办内容不能为空");
+        const b = this.ensureBacklog(folder);
+        const item: BacklogItem = {
+          id: this.nextId("b"),
+          text,
+          note: typeof p.note === "string" && p.note.trim() ? p.note.trim() : undefined,
+          state: "queued",
+          addedAt: nowMs(),
+        };
+        if (p.top === true) {
+          const doing = b.items.filter((i) => i.state === "doing");
+          const rest = b.items.filter((i) => i.state !== "doing");
+          b.items = [...doing, item, ...rest];
+        } else {
+          b.items = this.sortBacklogItems([...b.items, item]);
+        }
+        this.emitBacklog(b);
+        return { item, backlog: b };
+      }
+
+      case "backlog.move": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const to = Number(p.to ?? 0);
+        const b = this.ensureBacklog(folder);
+        const doing = b.items.filter((i) => i.state === "doing");
+        const queued = b.items.filter((i) => i.state === "queued");
+        const done = b.items.filter((i) => i.state === "done");
+        const fromIdx = queued.findIndex((i) => i.id === id);
+        if (fromIdx >= 0) {
+          const [item] = queued.splice(fromIdx, 1);
+          queued.splice(Math.max(0, Math.min(to, queued.length)), 0, item);
+          b.items = [...doing, ...queued, ...done];
+          this.emitBacklog(b);
+        }
+        return { backlog: b };
+      }
+
+      case "backlog.start": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const b = this.ensureBacklog(folder);
+        const item = b.items.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这条待办");
+        item.state = "doing";
+        const agentId = typeof p.agent === "string" ? p.agent : undefined;
+        const pal = agentId
+          ? this.pals.find((x) => x.id === agentId)
+          : this.pals.find((x) => x.cwd === folder);
+        if (pal) {
+          item.pal = pal.id;
+          item.palName = pal.name;
+        }
+        b.items = this.sortBacklogItems(b.items);
+        this.emitBacklog(b);
+        return { backlog: b };
+      }
+
+      case "backlog.done": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const markDone = p.done !== false;
+        const b = this.ensureBacklog(folder);
+        const item = b.items.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这条待办");
+        item.state = markDone ? "done" : "queued";
+        item.doneAt = markDone ? nowMs() : undefined;
+        b.items = this.sortBacklogItems(b.items);
+        this.emitBacklog(b);
+        return { backlog: b };
+      }
+
+      case "backlog.remove": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const b = this.ensureBacklog(folder);
+        b.items = b.items.filter((i) => i.id !== id);
+        this.emitBacklog(b);
+        return { backlog: b };
+      }
+
+      case "artifact.list":
+        return { artifacts: this.artifacts };
+
+      case "artifact.read": {
+        const id = String(p.id ?? "");
+        const art = this.artifacts.find((a) => a.id === id);
+        const entry = this.artifactContents.get(id);
+        if (!art || !entry) throw new Error("找不到这个成果");
+        return {
+          content: entry.content,
+          mediaType: entry.mediaType,
+          size: entry.content.length,
+          offset: 0,
+          eof: true,
+          path: art.mainFile,
+        };
+      }
+
+      case "artifact.pin": {
+        const id = String(p.id ?? "");
+        const art = this.artifacts.find((a) => a.id === id);
+        if (!art) throw new Error("找不到这个成果");
+        art.pinned = Boolean(p.pinned);
+        this.emit("artifact.updated", art);
+        return { artifact: art };
+      }
+
+      case "files.list": {
+        const root = this.scopeRoot(p.scope as FileScope | undefined);
+        const relDir = String(p.path ?? "").replace(/^\/+|\/+$/g, "");
+        const map = this.virtualFiles.get(root) ?? new Map<string, VirtualFile>();
+        const prefix = relDir ? `${relDir}/` : "";
+        const entriesMap = new Map<string, FileEntry>();
+
+        for (const [filePath, meta] of map.entries()) {
+          if (prefix && !filePath.startsWith(prefix)) continue;
+          const rest = prefix ? filePath.slice(prefix.length) : filePath;
+          const slashIdx = rest.indexOf("/");
+          if (slashIdx >= 0) {
+            const dirName = rest.slice(0, slashIdx);
+            if (!entriesMap.has(dirName)) {
+              entriesMap.set(dirName, {
+                name: dirName,
+                kind: "dir",
+                size: 0,
+                mtime: meta.mtime,
+              });
+            }
+          } else {
+            entriesMap.set(rest, {
+              name: rest,
+              kind: "file",
+              size: meta.content.length,
+              mtime: meta.mtime,
+            });
+          }
+        }
+
+        const entries = Array.from(entriesMap.values()).sort((a, b) => {
+          if (a.kind !== b.kind) return a.kind === "dir" ? -1 : 1;
+          return a.name.localeCompare(b.name, "zh-CN");
+        });
+        return { root, path: relDir, entries };
+      }
+
+      case "files.read": {
+        const root = this.scopeRoot(p.scope as FileScope | undefined);
+        const relPath = String(p.path ?? "").replace(/^\/+/, "");
+        const map = this.virtualFiles.get(root) ?? new Map<string, VirtualFile>();
+        const file = map.get(relPath);
+        if (!file) throw new Error(`找不到文件：${relPath}`);
+        return {
+          path: relPath,
+          content: file.content,
+          size: file.content.length,
+          mediaType: file.mediaType,
+          version: String(file.mtime),
+          truncated: false,
+          binary: false,
+        };
+      }
+
+      case "files.search": {
+        const root = this.scopeRoot(p.scope as FileScope | undefined);
+        const query = String(p.query ?? "").trim().toLowerCase();
+        const limit = typeof p.limit === "number" ? p.limit : 50;
+        const map = this.virtualFiles.get(root) ?? new Map<string, VirtualFile>();
+        const hits: FileSearchHit[] = [];
+        for (const [filePath, meta] of map.entries()) {
+          if (
+            !query ||
+            filePath.toLowerCase().includes(query) ||
+            meta.content.toLowerCase().includes(query)
+          ) {
+            hits.push({
+              path: filePath,
+              name: basename(filePath),
+              kind: "file",
+              size: meta.content.length,
+              mtime: meta.mtime,
+            });
+          }
+          if (hits.length >= limit) break;
+        }
+        return { root, query, hits };
+      }
+
+      case "usage.get":
+        return { usage: this.usage };
+
+      case "device.list":
+        return { devices: this.devices };
+
+      case "settings.update": {
+        const patch =
+          p.patch && typeof p.patch === "object"
+            ? (p.patch as Partial<Settings>)
+            : {};
+        this.settings = { ...this.settings, ...patch };
+        this.emit("settings.updated", this.settings);
+        return { settings: this.settings };
+      }
+
+      default:
+        throw new Error(`unknown method: ${method}`);
+    }
+  }
+}
