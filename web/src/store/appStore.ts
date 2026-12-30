@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { DemoHost } from "@/demo/demoHost";
+import { resolveLang, translate } from "@/i18n";
+import { dispatchDesktopNotification } from "@/lib/notifications";
 import { pairWithHost, parsePairingLink, probeDirectHost } from "@/protocol/pairing";
 import {
   checkLocalServerAvailable,
@@ -242,6 +244,33 @@ export const MIN_MAIN_WIDTH = 340;
 
 const DEFAULT_PAL_FOLDER = "/Users/demo/code/site";
 const DRAFTS_STORAGE_KEY = "palo.drafts.v1";
+
+export type FontScale = "compact" | "default" | "large";
+
+function readStoredFontScale(): FontScale {
+  if (typeof window === "undefined") return "default";
+  try {
+    const saved = window.localStorage.getItem("palo.fontScale");
+    if (saved === "compact" || saved === "default" || saved === "large") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "default";
+}
+
+function readStoredNotifications(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem("palo.notificationsEnabled") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function applyFontScaleToDocument(scale: FontScale): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.fontScale = scale;
+}
 
 function readStoredMode(): ColorMode {
   if (typeof window === "undefined") return "light";
@@ -518,8 +547,11 @@ export interface AppState {
 
   colorMode: ColorMode;
   themeId: ThemePresetId;
+  fontScale: FontScale;
+  notificationsEnabled: boolean;
 
   settingsOpen: boolean;
+  shortcutsOpen: boolean;
   devicesOpen: boolean;
   archivedOpen: boolean;
   createDialog: CreateDialogState;
@@ -583,6 +615,7 @@ export interface AppState {
 
   // Modals
   setSettingsOpen: (open: boolean) => void;
+  setShortcutsOpen: (open: boolean) => void;
   setDevicesOpen: (open: boolean) => void;
   setArchivedOpen: (open: boolean) => void;
   openCreateDialog: (
@@ -596,6 +629,8 @@ export interface AppState {
   // Theme & settings
   setColorMode: (mode: ColorMode) => void;
   setThemeId: (themeId: ThemePresetId) => void;
+  setFontScale: (scale: FontScale) => void;
+  setNotificationsEnabled: (enabled: boolean) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
 
   // Messaging & Phase 2B chat UX
@@ -774,6 +809,8 @@ export interface AppState {
 
 const initialMode = readStoredMode();
 const initialTheme = readStoredTheme();
+const initialFontScale = readStoredFontScale();
+const initialNotifications = readStoredNotifications();
 const initialDrafts = readStoredDrafts();
 const initialSidebarWidth = readStoredNumber(
   "palo.sidebarWidth",
@@ -787,6 +824,7 @@ const initialInspectorWidth = readStoredNumber(
   MIN_INSPECTOR_WIDTH,
 );
 applyThemeToDocument(initialTheme, initialMode);
+applyFontScaleToDocument(initialFontScale);
 
 export const useAppStore = create<AppState>((set, get) => {
   const wireClientEvents = (
@@ -1140,8 +1178,26 @@ export const useAppStore = create<AppState>((set, get) => {
     unsubs.push(
       client.onEvent("pals.updated", (raw) => {
         const data = raw as { pals?: Pal[]; archived?: number };
+        const prevPals = get().pals;
+        const nextPals = data.pals ?? prevPals;
+        if (data.pals && get().notificationsEnabled) {
+          const lang = resolveLang(get().settings?.language);
+          const prevById = new Map(prevPals.map((p) => [p.id, p]));
+          for (const pal of nextPals) {
+            const prev = prevById.get(pal.id);
+            if (prev?.attention === "working" && pal.attention === "done") {
+              dispatchDesktopNotification({
+                enabled: true,
+                key: `pal-done:${pal.id}:${pal.finishedAt ?? pal.updatedAt}`,
+                title: translate(lang, "notify.palDoneTitle", { name: pal.name }),
+                body: pal.lastLine || translate(lang, "notify.palDoneBody"),
+                onClick: () => get().selectPal(pal.id),
+              });
+            }
+          }
+        }
         set((state) => ({
-          pals: data.pals ?? state.pals,
+          pals: nextPals,
           archivedCount:
             typeof data.archived === "number" ? data.archived : state.archivedCount,
         }));
@@ -1170,22 +1226,51 @@ export const useAppStore = create<AppState>((set, get) => {
     unsubs.push(
       client.onEvent("approval.updated", (raw) => {
         const updated = raw as Approval;
+        const isNew = !get().approvals.some((a) => a.id === updated.id);
         set((state) => ({
           approvals: state.approvals.some((a) => a.id === updated.id)
             ? state.approvals.map((a) => (a.id === updated.id ? updated : a))
             : [...state.approvals, updated],
         }));
+        if (isNew && updated.status === "pending" && get().notificationsEnabled) {
+          const lang = resolveLang(get().settings?.language);
+          dispatchDesktopNotification({
+            enabled: true,
+            key: `approval:${updated.id}`,
+            title: translate(lang, "notify.approvalTitle", { host: get().hostName }),
+            body: updated.title || updated.detail || "",
+            onClick: () => {
+              if (updated.source?.kind === "pal") get().selectPal(updated.source.id);
+              get().setInspectorTab("pending");
+            },
+          });
+        }
       }),
     );
 
     unsubs.push(
       client.onEvent("question.updated", (raw) => {
         const updated = raw as Question;
+        const isNew = !get().questions.some((q) => q.id === updated.id);
         set((state) => ({
           questions: state.questions.some((q) => q.id === updated.id)
             ? state.questions.map((q) => (q.id === updated.id ? updated : q))
             : [...state.questions, updated],
         }));
+        if (isNew && updated.status === "pending" && get().notificationsEnabled) {
+          const lang = resolveLang(get().settings?.language);
+          const firstQ = updated.items?.[0]?.question ?? "";
+          dispatchDesktopNotification({
+            enabled: true,
+            key: `question:${updated.id}`,
+            title: translate(lang, "notify.questionTitle", { host: get().hostName }),
+            body: firstQ,
+            onClick: () => {
+              if (updated.source?.kind === "pal") get().selectPal(updated.source.id);
+              get().setInspectorTab("pending");
+            },
+          });
+        }
       }),
     );
 
@@ -1500,8 +1585,11 @@ export const useAppStore = create<AppState>((set, get) => {
 
     colorMode: initialMode,
     themeId: initialTheme,
+    fontScale: initialFontScale,
+    notificationsEnabled: initialNotifications,
 
     settingsOpen: false,
+    shortcutsOpen: false,
     devicesOpen: false,
     archivedOpen: false,
     createDialog: { open: false, mode: "pal" },
@@ -2114,6 +2202,7 @@ export const useAppStore = create<AppState>((set, get) => {
   endWorkspaceDrag: () => set({ workspaceDrag: null }),
 
   setSettingsOpen: (open) => set({ settingsOpen: open }),
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
   setDevicesOpen: (open) => set({ devicesOpen: open }),
   setArchivedOpen: (open) => {
     set({ archivedOpen: open });
@@ -2138,6 +2227,17 @@ export const useAppStore = create<AppState>((set, get) => {
     if (activeClient) {
       void activeClient.call("settings.update", { patch: { color: themeId } });
     }
+  },
+
+  setFontScale: (scale) => {
+    writeStorage("palo.fontScale", scale);
+    applyFontScaleToDocument(scale);
+    set({ fontScale: scale });
+  },
+
+  setNotificationsEnabled: (enabled) => {
+    writeStorage("palo.notificationsEnabled", enabled ? "1" : "0");
+    set({ notificationsEnabled: enabled });
   },
 
   updateSettings: async (patch) => {

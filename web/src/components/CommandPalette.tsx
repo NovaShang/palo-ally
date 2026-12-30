@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   Archive,
   FolderKanban,
+  Keyboard,
   Laptop,
   Moon,
   PanelLeft,
@@ -21,6 +22,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
+import { useI18n } from "@/i18n";
 import { workspaceTitle } from "@/lib/utils";
 import { useAppStore } from "@/store/appStore";
 
@@ -40,8 +42,10 @@ export function CommandPalette() {
   const toggleInspector = useAppStore((s) => s.toggleInspector);
   const openCreateDialog = useAppStore((s) => s.openCreateDialog);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
+  const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
   const setArchivedOpen = useAppStore((s) => s.setArchivedOpen);
+  const { t } = useI18n();
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -65,32 +69,32 @@ export function CommandPalette() {
     <CommandDialog
       open={open}
       onOpenChange={setOpen}
-      title="命令面板"
-      description="快速跳转对话、工作区或执行操作"
+      title={t("cmd.title")}
+      description={t("cmd.desc")}
     >
-      <CommandInput placeholder="搜索工作区、agent 或快捷操作…" />
+      <CommandInput placeholder={t("cmd.placeholder")} />
       <CommandList>
-        <CommandEmpty>没有找到匹配的项目</CommandEmpty>
+        <CommandEmpty>{t("cmd.empty")}</CommandEmpty>
 
-        <CommandGroup heading="跳转">
+        <CommandGroup heading={t("cmd.group.jump")}>
           <CommandItem
-            value={`palo ${assistantName} 助理 对话`}
+            value={`palo ${assistantName} 助理 对话 assistant`}
             onSelect={() => run(selectAssistant)}
           >
             <PaloMark size={16} />
             <span>{assistantName}</span>
-            <CommandShortcut>主助理</CommandShortcut>
+            <CommandShortcut>{t("cmd.assistantTag")}</CommandShortcut>
           </CommandItem>
 
           {workspaces.map((ws) => (
             <CommandItem
               key={ws.id}
-              value={`工作区 ${ws.name}`}
+              value={`工作区 workspace ${ws.name}`}
               onSelect={() => run(() => selectWorkspace(ws.id))}
             >
               <FolderKanban />
               <span>{workspaceTitle(ws, pals)}</span>
-              <CommandShortcut>{ws.memberIds.length} 屏</CommandShortcut>
+              <CommandShortcut>{t("common.screens", { n: ws.memberIds.length })}</CommandShortcut>
             </CommandItem>
           ))}
 
@@ -123,20 +127,22 @@ export function CommandPalette() {
 
         <CommandSeparator />
 
-        <CommandGroup heading="操作">
+        <CommandGroup heading={t("cmd.group.actions")}>
           <CommandItem
-            value="新建 agent"
+            value="新建 agent new agent"
             onSelect={() => run(() => openCreateDialog("pal"))}
           >
             <Plus />
-            <span>新建 agent</span>
+            <span>{t("cmd.newAgent")}</span>
+            <CommandShortcut>⌘N</CommandShortcut>
           </CommandItem>
           <CommandItem
-            value="新建工作区"
+            value="新建工作区 new workspace"
             onSelect={() => run(() => openCreateDialog("workspace"))}
           >
             <FolderKanban />
-            <span>新建工作区</span>
+            <span>{t("cmd.newWorkspace")}</span>
+            <CommandShortcut>⌘⇧N</CommandShortcut>
           </CommandItem>
           <CommandItem
             value={colorMode === "dark" ? "切换到浅色外观 light" : "切换到深色外观 dark"}
@@ -145,29 +151,53 @@ export function CommandPalette() {
             }
           >
             {colorMode === "dark" ? <Sun /> : <Moon />}
-            <span>{colorMode === "dark" ? "切换到浅色外观" : "切换到深色外观"}</span>
+            <span>{colorMode === "dark" ? t("cmd.toLight") : t("cmd.toDark")}</span>
           </CommandItem>
-          <CommandItem value="切换侧边栏" onSelect={() => run(toggleSidebar)}>
+          <CommandItem
+            value="切换侧边栏 toggle sidebar"
+            onSelect={() => run(toggleSidebar)}
+          >
             <PanelLeft />
-            <span>切换侧边栏</span>
+            <span>{t("cmd.toggleSidebar")}</span>
             <CommandShortcut>⌘B</CommandShortcut>
           </CommandItem>
-          <CommandItem value="切换右侧面板" onSelect={() => run(toggleInspector)}>
+          <CommandItem
+            value="切换右侧面板 toggle inspector"
+            onSelect={() => run(toggleInspector)}
+          >
             <PanelRight />
-            <span>切换右侧面板</span>
+            <span>{t("cmd.toggleInspector")}</span>
             <CommandShortcut>⌘I</CommandShortcut>
           </CommandItem>
-          <CommandItem value="设备 额度" onSelect={() => run(() => setDevicesOpen(true))}>
+          <CommandItem
+            value="设备 额度 devices usage"
+            onSelect={() => run(() => setDevicesOpen(true))}
+          >
             <Laptop />
-            <span>设备与额度</span>
+            <span>{t("cmd.devices")}</span>
           </CommandItem>
-          <CommandItem value="已归档" onSelect={() => run(() => setArchivedOpen(true))}>
+          <CommandItem
+            value="已归档 archived"
+            onSelect={() => run(() => setArchivedOpen(true))}
+          >
             <Archive />
-            <span>已归档</span>
+            <span>{t("cmd.archived")}</span>
           </CommandItem>
-          <CommandItem value="设置 主题" onSelect={() => run(() => setSettingsOpen(true))}>
+          <CommandItem
+            value="快捷键 keyboard shortcuts"
+            onSelect={() => run(() => setShortcutsOpen(true))}
+          >
+            <Keyboard />
+            <span>{t("cmd.shortcuts")}</span>
+            <CommandShortcut>⌘/</CommandShortcut>
+          </CommandItem>
+          <CommandItem
+            value="设置 主题 settings theme"
+            onSelect={() => run(() => setSettingsOpen(true))}
+          >
             <Settings />
-            <span>设置</span>
+            <span>{t("cmd.settings")}</span>
+            <CommandShortcut>⌘,</CommandShortcut>
           </CommandItem>
         </CommandGroup>
       </CommandList>

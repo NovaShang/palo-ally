@@ -53,6 +53,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 import { cn, workspaceTitle } from "@/lib/utils";
 import type { Pal, Workspace } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
@@ -337,6 +338,7 @@ export function Sidebar({
   >(null);
   const [renameDraft, setRenameDraft] = React.useState("");
   const [archiveTarget, setArchiveTarget] = React.useState<Pal | null>(null);
+  const { t } = useI18n();
   const [deleteWsTarget, setDeleteWsTarget] = React.useState<Workspace | null>(null);
 
   const assistantName = settings?.assistantName || "Palo";
@@ -686,14 +688,14 @@ export function Sidebar({
         <section className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 py-0.5">
             <span className="text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
-              工作区
+              {t("sidebar.workspaces")}
             </span>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="新建工作区"
+                  aria-label={t("sidebar.newWorkspace")}
                   onClick={() => {
                     openCreateDialog("workspace");
                     onNavigate?.();
@@ -703,7 +705,7 @@ export function Sidebar({
                   <Plus className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">新建工作区</TooltipContent>
+              <TooltipContent side="right">{t("sidebar.newWorkspace")}</TooltipContent>
             </Tooltip>
           </div>
 
@@ -868,14 +870,14 @@ export function Sidebar({
         <section className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 py-0.5">
             <span className="text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
-              agent
+              {t("sidebar.agents")}
             </span>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label="新建 agent"
+                  aria-label={t("sidebar.newAgent")}
                   onClick={() => {
                     openCreateDialog("pal");
                     onNavigate?.();
@@ -885,7 +887,7 @@ export function Sidebar({
                   <Plus className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">新建 agent (⌘N)</TooltipContent>
+              <TooltipContent side="right">{t("sidebar.newAgent")} (⌘N)</TooltipContent>
             </Tooltip>
           </div>
 
@@ -923,7 +925,7 @@ export function Sidebar({
             className="mt-1 h-8 w-full justify-start gap-2 px-3 text-[12px] font-normal text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
           >
             <Archive className="size-3.5 shrink-0" />
-            <span>已归档 {archivedCount}</span>
+            <span>{t("sidebar.archived", { n: archivedCount })}</span>
           </Button>
         </section>
       </div>
@@ -942,12 +944,12 @@ export function Sidebar({
           >
             <div className="flex items-center justify-between text-[11.5px]">
               <span className="font-semibold text-[var(--ink-primary)]">
-                {status.auth.signedOut ? "已退出登录" : "登录已过期"}
+                {status.auth.signedOut ? t("sidebar.signedOut") : t("sidebar.authExpired")}
               </span>
-              <span className="text-[var(--status-waiting)]">重新登录</span>
+              <span className="text-[var(--status-waiting)]">{t("sidebar.relogin")}</span>
             </div>
             <p className="text-[10.5px] text-[var(--ink-tertiary)]">
-              点击重新登录后恢复全部会话
+              {t("sidebar.authExpiredHint")}
             </p>
           </button>
         ) : (
@@ -961,12 +963,12 @@ export function Sidebar({
           >
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-medium text-[var(--ink-secondary)]">
-                {usage?.guard ? "接近额度上限" : "额度"}
+                {usage?.guard ? t("sidebar.quotaPaused") : t("sidebar.quota")}
               </span>
               <span className="tabular-nums text-[var(--ink-tertiary)]">
                 {usage?.state === "limits" && usage.limits.length > 0
-                  ? `5h ${usedPct}%`
-                  : "暂无数据"}
+                  ? t("sidebar.quota5h", { n: usedPct })
+                  : t("sidebar.quotaEmpty")}
               </span>
             </div>
             {usage?.state === "limits" && usage.limits.length > 0 && (

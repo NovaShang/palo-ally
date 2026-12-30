@@ -146,7 +146,9 @@ export function MarkdownContent({
     <div
       className={cn(
         "min-w-0 break-words text-[var(--ink-primary)]",
-        compact ? "text-[13px] leading-[19px]" : "text-[14px] leading-[22px]",
+        compact
+          ? "text-[13px] leading-[19px]"
+          : "text-[length:var(--chat-font-size)] leading-[var(--chat-line-height)]",
       )}
     >
       <ReactMarkdown

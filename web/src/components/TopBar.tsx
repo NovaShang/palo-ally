@@ -64,6 +64,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 import { cn, workspaceTitle } from "@/lib/utils";
 import { routeLabel } from "@/protocol/pairing";
 import type { LayoutNode, Workspace } from "@/protocol/types";
@@ -89,6 +90,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
   const [renameOpen, setRenameOpen] = React.useState(false);
   const [renameDraft, setRenameDraft] = React.useState("");
+  const { t } = useI18n();
 
   const tree: LayoutNode | null = React.useMemo(() => {
     return LayoutTree.reconciled(workspace.layout, workspace.memberIds);
@@ -139,7 +141,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
           variant="secondary"
           className="px-2 py-0 text-[11px] font-normal tabular-nums text-[var(--ink-tertiary)]"
         >
-          {leaves.length} 屏
+          {t("common.screens", { n: leaves.length })}
         </Badge>
       </div>
 
@@ -154,27 +156,27 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
 
       <Button variant="ghost" size="xs" onClick={handleEvenTile}>
         <LayoutGrid className="size-3" />
-        均分
+        {t("topbar.ws.evenTile")}
       </Button>
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="xs">
             <Plus className="size-3" />
-            agent
+            {t("topbar.ws.agent")}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="center">
           <DropdownMenuItem onClick={() => openCreateDialog("pal", workspace.id)}>
             <Plus className="size-3.5" />
-            新建 agent 到此工作区
+            {t("topbar.ws.newAgentInWs")}
           </DropdownMenuItem>
           {availablePals.length > 0 && (
             <>
               <DropdownMenuSeparator />
               {availablePals.slice(0, 6).map((p) => (
                 <DropdownMenuItem key={p.id} onClick={() => handleAddPane(p.id)}>
-                  加入「{p.name}」
+                  {t("topbar.ws.addExisting", { name: p.name })}
                 </DropdownMenuItem>
               ))}
             </>
@@ -187,7 +189,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="更多操作"
+            aria-label={t("topbar.ws.more")}
             className="text-[var(--ink-tertiary)]"
           >
             <MoreHorizontal className="size-3.5" />
@@ -201,7 +203,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
             }}
           >
             <Pencil className="size-3.5" />
-            重命名工作区…
+            {t("topbar.ws.rename")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -209,7 +211,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
             onClick={() => setConfirmDeleteOpen(true)}
           >
             <Trash2 className="size-3.5" />
-            解散工作区（保留 agent）
+            {t("topbar.ws.dissolve")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -217,14 +219,14 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent className="sm:max-w-[380px]">
           <DialogHeader>
-            <DialogTitle>重命名工作区</DialogTitle>
+            <DialogTitle>{t("topbar.ws.renameTitle")}</DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => void submitRename(e)} className="space-y-4">
             <Input
               autoFocus
               value={renameDraft}
               onChange={(e) => setRenameDraft(e.target.value)}
-              placeholder="输入新的工作区名称"
+              placeholder={t("topbar.ws.renamePlaceholder")}
               maxLength={40}
             />
             <DialogFooter>
@@ -233,10 +235,10 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
                 variant="secondary"
                 onClick={() => setRenameOpen(false)}
               >
-                取消
+                {t("common.cancel")}
               </Button>
               <Button type="submit" disabled={!renameDraft.trim()}>
-                保存
+                {t("common.save")}
               </Button>
             </DialogFooter>
           </form>
@@ -247,19 +249,19 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              解散「{workspaceTitle(workspace, pals)}」？
+              {t("topbar.ws.dissolveTitle", { name: workspaceTitle(workspace, pals) })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              只会解散这个分屏布局，工作区里的 agent 和对话记录都会完整保留在侧边栏中。
+              {t("topbar.ws.dissolveDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => void deleteWorkspace(workspace.id)}
             >
-              解散工作区
+              {t("topbar.ws.dissolveAction")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -308,6 +310,7 @@ export function TopBar() {
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
   const [summaryOpen, setSummaryOpen] = React.useState(false);
+  const { t } = useI18n();
 
   const hostStatusDot =
     connectionState === "online"
@@ -317,24 +320,24 @@ export function TopBar() {
         : "var(--status-danger)";
   const hostRouteText =
     connectionMode === "demo"
-      ? "演示模式"
+      ? t("route.demo")
       : connectionMode === "local"
         ? connectionState === "online"
-          ? "本机直连（无中转）"
+          ? t("route.localDirect")
           : connectionState === "reconnecting" || connectionState === "connecting"
-            ? "重连本机中…"
-            : "本机已断开"
+            ? t("route.reconnectingLocal")
+            : t("route.localDisconnected")
         : connectionState === "online"
           ? pairedHost?.skipRelay
             ? connectionRoute === "local"
-              ? "本机直连（无中转）"
-              : `${routeLabel(connectionRoute)}（无中转）`
+              ? t("route.localDirect")
+              : t("route.directSuffix", { route: routeLabel(connectionRoute) })
             : routeLabel(connectionRoute)
           : connectionState === "reconnecting" || connectionState === "connecting"
-            ? "重连中…"
+            ? t("route.reconnecting")
             : connectionState === "rejected"
-              ? "被拒绝"
-              : "已断开";
+              ? t("route.rejected")
+              : t("route.disconnected");
   const otherSavedHosts = savedHosts.filter(
     (h) => h.daemonId !== pairedHost?.daemonId,
   );
@@ -353,14 +356,14 @@ export function TopBar() {
   const waitingPals = pals.filter((p) => p.attention === "waiting");
   const donePals = pals.filter((p) => p.attention === "done");
   const summaryParts: string[] = [];
-  if (waitingPals.length > 0) summaryParts.push(`${waitingPals.length} 等你`);
-  if (donePals.length > 0) summaryParts.push(`${donePals.length} 做完`);
+  if (waitingPals.length > 0) summaryParts.push(t("topbar.summary.waiting", { n: waitingPals.length }));
+  if (donePals.length > 0) summaryParts.push(t("topbar.summary.done", { n: donePals.length }));
 
   const palSubtitle = activePal
     ? activePal.activity ||
-      (activePal.status === "asleep" ? "休眠中 · 发消息自动唤醒" : undefined)
+      (activePal.status === "asleep" ? t("topbar.status.asleep") : undefined)
     : status?.busy
-      ? status.activity || "正在思考…"
+      ? status.activity || t("topbar.status.thinking")
       : undefined;
 
   const activeTabsState =
@@ -401,7 +404,7 @@ export function TopBar() {
                 <PaloMark size={22} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">回到 Palo</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.backToPalo")}</TooltipContent>
           </Tooltip>
 
           <DropdownMenu>
@@ -410,7 +413,7 @@ export function TopBar() {
                 variant="ghost"
                 size="sm"
                 data-slot="host-switcher-trigger"
-                aria-label="切换设备"
+                aria-label={t("topbar.switchDevice")}
                 className="gap-1.5 px-2.5 text-[13px] font-medium text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
               >
                 <span
@@ -436,7 +439,7 @@ export function TopBar() {
                 connectionState !== "online" && (
                   <DropdownMenuItem onClick={() => void reconnectNow()}>
                     <RefreshCw className="size-3.5" />
-                    立即重连
+                    {t("topbar.reconnectNow")}
                   </DropdownMenuItem>
                 )}
 
@@ -446,19 +449,19 @@ export function TopBar() {
                   onClick={() => void connectToLocalServer()}
                 >
                   <Zap className="size-3.5 text-[var(--accent)]" />
-                  直连本机服务（跳过 Relay）
+                  {t("topbar.connectLocal")}
                 </DropdownMenuItem>
               )}
 
               <DropdownMenuItem onClick={() => setPairingOpen(true)}>
                 <Link2 className="size-3.5" />
-                连接真实主机 / 配对…
+                {t("topbar.pairHost")}
               </DropdownMenuItem>
 
               {(connectionMode === "paired" || connectionMode === "local") && (
                 <DropdownMenuItem onClick={() => void switchToDemoMode()}>
                   <Sparkles className="size-3.5" />
-                  切换到演示模式
+                  {t("topbar.switchToDemo")}
                 </DropdownMenuItem>
               )}
 
@@ -466,7 +469,7 @@ export function TopBar() {
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuLabel className="text-[10.5px] font-normal text-[var(--ink-tertiary)]">
-                    其他主机（在新标签页打开）
+                    {t("topbar.otherHostsTab")}
                   </DropdownMenuLabel>
                   {otherSavedHosts.map((h) => (
                     <DropdownMenuItem
@@ -492,7 +495,7 @@ export function TopBar() {
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setDevicesOpen(true)}>
                 <Laptop className="size-3.5" />
-                设备与额度详情…
+                {t("topbar.devicesAndQuota")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -504,14 +507,14 @@ export function TopBar() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="设置"
+                aria-label={t("topbar.settings")}
                 onClick={() => setSettingsOpen(true)}
                 className="text-[var(--ink-secondary)]"
               >
                 <Settings className="size-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">设置</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.settings")}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -519,7 +522,7 @@ export function TopBar() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label="切换侧边栏"
+                aria-label={t("topbar.toggleSidebar")}
                 onClick={toggleSidebar}
                 className={cn(
                   "text-[var(--ink-secondary)]",
@@ -530,7 +533,7 @@ export function TopBar() {
                 <PanelLeft className="size-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">侧边栏 (⌘B)</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.sidebar")}</TooltipContent>
           </Tooltip>
 
           {sidebarCollapsed && summaryParts.length > 0 && (
@@ -679,7 +682,7 @@ export function TopBar() {
       <div className="flex min-w-0 items-center justify-end gap-1">
         <ToggleGroup
           type="single"
-          aria-label="右侧面板"
+          aria-label={t("topbar.rightPanel")}
           value={pinnedToggleValue}
           onValueChange={handleInspectorChange}
           className="h-8 gap-1 bg-transparent p-0"
@@ -689,7 +692,7 @@ export function TopBar() {
               <span className="inline-flex">
                 <ToggleGroupItem
                   value="pending"
-                  aria-label="等你"
+                  aria-label={t("topbar.tab.pending")}
                   className="group/item relative size-7 min-w-0 p-0 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--ink-on-accent)] data-[state=on]:shadow-none data-[state=on]:hover:bg-[var(--accent-hover)]"
                 >
                   <Bell className="size-3.5" />
@@ -702,7 +705,9 @@ export function TopBar() {
               </span>
             </TooltipTrigger>
             <TooltipContent side="bottom">
-              {openPendingCount > 0 ? `等你 (${openPendingCount})` : "等你"}
+              {openPendingCount > 0
+                ? t("topbar.tab.pendingCount", { n: openPendingCount })
+                : t("topbar.tab.pending")}
             </TooltipContent>
           </Tooltip>
 
@@ -711,14 +716,14 @@ export function TopBar() {
               <span className="inline-flex">
                 <ToggleGroupItem
                   value="library"
-                  aria-label="成果"
+                  aria-label={t("topbar.tab.library")}
                   className="group/item relative size-7 min-w-0 p-0 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--ink-on-accent)] data-[state=on]:shadow-none data-[state=on]:hover:bg-[var(--accent-hover)]"
                 >
                   <Layers className="size-3.5" />
                 </ToggleGroupItem>
               </span>
             </TooltipTrigger>
-            <TooltipContent side="bottom">成果</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.tab.library")}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -726,14 +731,14 @@ export function TopBar() {
               <span className="inline-flex">
                 <ToggleGroupItem
                   value="backlog"
-                  aria-label="待办"
+                  aria-label={t("topbar.tab.backlog")}
                   className="group/item relative size-7 min-w-0 p-0 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--ink-on-accent)] data-[state=on]:shadow-none data-[state=on]:hover:bg-[var(--accent-hover)]"
                 >
                   <ListTodo className="size-3.5" />
                 </ToggleGroupItem>
               </span>
             </TooltipTrigger>
-            <TooltipContent side="bottom">待办</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.tab.backlog")}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -741,14 +746,14 @@ export function TopBar() {
               <span className="inline-flex">
                 <ToggleGroupItem
                   value="files"
-                  aria-label="文件"
+                  aria-label={t("topbar.tab.files")}
                   className="group/item relative size-7 min-w-0 p-0 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--ink-on-accent)] data-[state=on]:shadow-none data-[state=on]:hover:bg-[var(--accent-hover)]"
                 >
                   <FolderOpen className="size-3.5" />
                 </ToggleGroupItem>
               </span>
             </TooltipTrigger>
-            <TooltipContent side="bottom">文件</TooltipContent>
+            <TooltipContent side="bottom">{t("topbar.tab.files")}</TooltipContent>
           </Tooltip>
         </ToggleGroup>
 
@@ -758,14 +763,14 @@ export function TopBar() {
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="新网页标签"
+              aria-label={t("topbar.tab.web")}
               onClick={() => openWebTab()}
               className="size-7 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <Globe className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">新网页标签</TooltipContent>
+          <TooltipContent side="bottom">{t("topbar.tab.web")}</TooltipContent>
         </Tooltip>
       </div>
     </header>

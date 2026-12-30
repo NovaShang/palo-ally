@@ -11,12 +11,15 @@ import { PairingDialog } from "@/components/PairingDialog";
 import { PaloMark } from "@/components/PaloMark";
 import { RightInspector } from "@/components/RightInspector";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { ShortcutsDialog } from "@/components/ShortcutsDialog";
 import { ShellResizeHandle } from "@/components/ShellResizeHandle";
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceDragCapsule } from "@/components/WorkspaceDragCapsule";
 import { WorkspaceSplitView } from "@/components/WorkspaceSplitView";
+import { resolveLang } from "@/i18n";
+import { formatDocumentTitle } from "@/lib/notifications";
 import {
   DEFAULT_INSPECTOR_WIDTH,
   DEFAULT_SIDEBAR_WIDTH,
@@ -47,7 +50,17 @@ export function App() {
   const resetInspectorWidth = useAppStore((s) => s.resetInspectorWidth);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
+  const setInspectorTab = useAppStore((s) => s.setInspectorTab);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
+  const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
   const openCreateDialog = useAppStore((s) => s.openCreateDialog);
+  const settings = useAppStore((s) => s.settings);
+  const hostName = useAppStore((s) => s.hostName);
+  const pendingItems = useAppStore((s) => s.pendingItems);
+  const pals = useAppStore((s) => s.pals);
+  const fontScale = useAppStore((s) => s.fontScale);
 
   const [windowWidth, setWindowWidth] = React.useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
@@ -91,7 +104,34 @@ export function App() {
   }, []);
 
   React.useEffect(() => {
+    const lang = resolveLang(settings?.language);
+    document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+  }, [settings?.language]);
+
+  React.useEffect(() => {
+    document.documentElement.dataset.fontScale = fontScale;
+  }, [fontScale]);
+
+  React.useEffect(() => {
+    const openPending = pendingItems.filter((i) => i.status === "open").length;
+    const donePals = pals.filter((p) => p.attention === "done").length;
+    document.title = formatDocumentTitle({
+      assistantName: settings?.assistantName || "Palo",
+      hostName,
+      unreadCount: openPending + donePals,
+    });
+  }, [hostName, pals, pendingItems, settings?.assistantName]);
+
+  React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target != null &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
       if (e.key === "Escape") {
         if (chatSearchOpen) {
           setChatSearchOpen(false);
@@ -102,6 +142,11 @@ export function App() {
           return;
         }
       }
+      if (!e.metaKey && !e.ctrlKey && e.key === "?" && !inEditable) {
+        e.preventDefault();
+        setShortcutsOpen(!shortcutsOpen);
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
       if (key === "b") {
@@ -110,6 +155,24 @@ export function App() {
       } else if (key === "i") {
         e.preventDefault();
         toggleInspector();
+      } else if (key === ",") {
+        e.preventDefault();
+        setSettingsOpen(!settingsOpen);
+      } else if (key === "/") {
+        e.preventDefault();
+        setShortcutsOpen(!shortcutsOpen);
+      } else if (key === "1") {
+        e.preventDefault();
+        setInspectorTab("pending");
+      } else if (key === "2") {
+        e.preventDefault();
+        setInspectorTab("library");
+      } else if (key === "3") {
+        e.preventDefault();
+        setInspectorTab("backlog");
+      } else if (key === "4") {
+        e.preventDefault();
+        setInspectorTab("files");
       } else if (key === "f" && activeView.kind !== "workspace") {
         e.preventDefault();
         setChatSearchOpen(true);
@@ -128,6 +191,11 @@ export function App() {
     chatSearchOpen,
     openCreateDialog,
     setChatSearchOpen,
+    setInspectorTab,
+    setSettingsOpen,
+    setShortcutsOpen,
+    settingsOpen,
+    shortcutsOpen,
     sidebarHoverOpen,
     toggleInspector,
     toggleSidebar,
@@ -246,6 +314,7 @@ export function App() {
       <WorkspaceDragCapsule />
       <CommandPalette />
       <SettingsDialog />
+      <ShortcutsDialog />
       <DevicesDialog />
       <CreateAgentDialog />
       <ArchivedDialog />

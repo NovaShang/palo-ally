@@ -1,11 +1,12 @@
 import { AlertTriangle, Gauge, KeyRound, RefreshCw, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
 import { useAppStore } from "@/store/appStore";
 
-function formatClockTime(ts?: number): string {
+function formatClockTime(ts: number | undefined, lang: "zh" | "en"): string {
   if (!ts) return "";
   try {
-    return new Date(ts).toLocaleTimeString("zh-CN", {
+    return new Date(ts).toLocaleTimeString(lang === "en" ? "en-US" : "zh-CN", {
       hour: "2-digit",
       minute: "2-digit",
     });
@@ -26,6 +27,7 @@ export function ConnectionBanner() {
   const setPairingOpen = useAppStore((s) => s.setPairingOpen);
   const openLoginDialog = useAppStore((s) => s.openLoginDialog);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
+  const { lang, t } = useI18n();
 
   const showConnection =
     connectionState === "reconnecting" ||
@@ -51,10 +53,13 @@ export function ConnectionBanner() {
             )}
             <span className="truncate font-medium">
               {connectionState === "rejected"
-                ? `与「${hostName}」的连接被拒绝：${connectionError || "设备已失效或未配对"}`
+                ? t("banner.rejected", {
+                    host: hostName,
+                    reason: connectionError || t("banner.rejectedFallback"),
+                  })
                 : connectionState === "reconnecting"
-                  ? `与「${hostName}」断开，正在重连…`
-                  : `已断开与「${hostName}」的连接`}
+                  ? t("banner.reconnecting", { host: hostName })
+                  : t("banner.offline", { host: hostName })}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -67,7 +72,7 @@ export function ConnectionBanner() {
                 className="h-6 gap-1 px-2.5 text-[11px]"
               >
                 <RefreshCw className="size-3" />
-                立即重连
+                {t("banner.reconnect")}
               </Button>
             )}
             {(connectionMode === "paired" || connectionMode === "local") && (
@@ -79,7 +84,9 @@ export function ConnectionBanner() {
                   onClick={() => setPairingOpen(true)}
                   className="h-6 px-2.5 text-[11px]"
                 >
-                  {connectionMode === "local" ? "切换连接" : "重新配对"}
+                  {connectionMode === "local"
+                    ? t("banner.switchConnection")
+                    : t("banner.repair")}
                 </Button>
                 <Button
                   type="button"
@@ -88,7 +95,7 @@ export function ConnectionBanner() {
                   onClick={() => void switchToDemoMode()}
                   className="h-6 px-2.5 text-[11px] text-[var(--status-danger)] hover:bg-[var(--bg-sheet)]/50"
                 >
-                  切回演示
+                  {t("banner.backToDemo")}
                 </Button>
               </>
             )}
@@ -104,11 +111,13 @@ export function ConnectionBanner() {
           <div className="flex min-w-0 items-center gap-2">
             <KeyRound className="size-3.5 shrink-0 text-[var(--status-waiting)]" />
             <span className="truncate font-medium">
-              {status?.auth?.signedOut ? "已退出登录" : "登录过期了"}
+              {status?.auth?.signedOut ? t("banner.signedOut") : t("banner.authExpired")}
               {status?.auth?.stopped?.agents?.length
-                ? ` · ${status.auth.stopped.agents.length} 个 agent 暂停中`
+                ? ` · ${t("banner.agentsPaused", { n: status.auth.stopped.agents.length })}`
                 : ""}
-              {status?.auth?.since ? `（${formatClockTime(status.auth.since)} 起）` : ""}
+              {status?.auth?.since
+                ? ` (${t("banner.since", { time: formatClockTime(status.auth.since, lang) })})`
+                : ""}
             </span>
           </div>
           <Button
@@ -117,7 +126,7 @@ export function ConnectionBanner() {
             onClick={() => openLoginDialog("again")}
             className="h-6 shrink-0 px-3 text-[11px]"
           >
-            重新登录
+            {t("banner.relogin")}
           </Button>
         </div>
       )}
@@ -130,10 +139,15 @@ export function ConnectionBanner() {
           <div className="flex min-w-0 items-center gap-2">
             <Gauge className="size-3.5 shrink-0 text-[var(--accent)]" />
             <span className="truncate font-medium">
-              {usage.guard.kind === "session" ? "5 小时" : "每周"}额度已用到{" "}
-              {usage.guard.used}%，已暂停新任务
+              {t("banner.creditGuard", {
+                window:
+                  usage.guard.kind === "session"
+                    ? t("banner.creditWindow5h")
+                    : t("banner.creditWindowWeek"),
+                used: usage.guard.used,
+              })}
               {usage.guard.resetsAt
-                ? `（${formatClockTime(usage.guard.resetsAt)} 恢复）`
+                ? ` (${t("banner.creditResetAt", { time: formatClockTime(usage.guard.resetsAt, lang) })})`
                 : ""}
             </span>
           </div>
@@ -144,7 +158,7 @@ export function ConnectionBanner() {
             onClick={() => setDevicesOpen(true)}
             className="h-6 shrink-0 px-3 text-[11px]"
           >
-            查看额度
+            {t("banner.viewQuota")}
           </Button>
         </div>
       )}

@@ -83,6 +83,8 @@
   /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Inter", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  --chat-font-size: 14px;
+  --chat-line-height: 22px;
 
   /* Motion */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -110,6 +112,16 @@
   --input: var(--ring-subtle);
   --ring: var(--ring-focus);
   --radius: 14px;
+}
+
+[data-font-scale="compact"] {
+  --chat-font-size: 13px;
+  --chat-line-height: 20px;
+}
+
+[data-font-scale="large"] {
+  --chat-font-size: 15.5px;
+  --chat-line-height: 25px;
 }
 
 .dark {

@@ -22,6 +22,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { FileScope, PaneTab } from "@/protocol/types";
 import {
@@ -32,13 +33,17 @@ import {
   useAppStore,
 } from "@/store/appStore";
 
-function dynamicTabLabel(tab: PaneTab): string {
+function dynamicTabLabel(
+  tab: PaneTab,
+  newWebLabel: string,
+  previewLabel: string,
+): string {
   if (tab.kind === "web" || tab.kind === "preview" || tab.kind === "artifact") {
     if (typeof tab.title === "string" && tab.title.trim()) return tab.title.trim();
   }
   if (tab.kind === "web") {
     const url = typeof tab.url === "string" ? tab.url.trim() : "";
-    if (!url) return "新网页";
+    if (!url) return newWebLabel;
     try {
       return new URL(url).hostname || url;
     } catch {
@@ -48,7 +53,7 @@ function dynamicTabLabel(tab: PaneTab): string {
   if ((tab.kind === "preview" || tab.kind === "artifact") && typeof tab.path === "string" && tab.path) {
     return tab.path.split("/").pop() || tab.path;
   }
-  return "预览";
+  return previewLabel;
 }
 
 function dynamicTabIcon(kind: PaneTab["kind"]) {
@@ -72,6 +77,7 @@ export function RightInspector({ width }: { width?: number }) {
   const openWebTab = useAppStore((s) => s.openWebTab);
   const updateWebTab = useAppStore((s) => s.updateWebTab);
   const saveFileDraft = useAppStore((s) => s.saveFileDraft);
+  const { t } = useI18n();
 
   const contextKey = contextKeyOf(activeView);
   const tabsState = workbenchTabs[contextKey] ?? makeDefaultTabsState();
@@ -185,7 +191,7 @@ export function RightInspector({ width }: { width?: number }) {
                 >
                   <Icon className="size-3 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">
-                    {dynamicTabLabel(tab)}
+                    {dynamicTabLabel(tab, t("inspector.newWeb"), t("inspector.preview"))}
                   </span>
                   {isDirty && (
                     <span
@@ -195,7 +201,7 @@ export function RightInspector({ width }: { width?: number }) {
                   )}
                   <button
                     type="button"
-                    aria-label={`关闭 ${dynamicTabLabel(tab)}`}
+                    aria-label={`关闭 ${dynamicTabLabel(tab, t("inspector.newWeb"), t("inspector.preview"))}`}
                     onClick={(e) => requestCloseTab(e, index, tab)}
                     className={cn(
                       "flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-[var(--ink-primary)]/10",
@@ -288,7 +294,7 @@ export function RightInspector({ width }: { width?: number }) {
           <AlertDialogHeader>
             <AlertDialogTitle>有未保存修改</AlertDialogTitle>
             <AlertDialogDescription>
-              「{dirtyCloseTarget ? dynamicTabLabel(dirtyCloseTarget.tab) : ""}」还有尚未保存的改动，关闭前要保存吗？
+              「{dirtyCloseTarget ? dynamicTabLabel(dirtyCloseTarget.tab, t("inspector.newWeb"), t("inspector.preview")) : ""}」还有尚未保存的改动，关闭前要保存吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
