@@ -165,7 +165,7 @@ function InvitePanel({
   return (
     <div
       data-slot="device-invite-panel"
-      className="space-y-3 rounded-[20px] bg-[var(--bg-subtle)] p-4"
+      className="min-w-0 space-y-3 overflow-hidden rounded-[20px] bg-[var(--bg-subtle)] p-4"
     >
       <div className="flex items-center justify-between">
         <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
@@ -221,7 +221,7 @@ function InvitePanel({
               </Button>
             )}
           </div>
-          <div className="flex w-full items-center gap-1.5 rounded-[14px] bg-[var(--bg-sheet)] p-2">
+          <div className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-[14px] bg-[var(--bg-sheet)] p-2">
             <code
               data-slot="invite-link-text"
               className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[var(--ink-secondary)]"

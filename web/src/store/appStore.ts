@@ -17,7 +17,6 @@ import type { HostTransport, TransportRoute } from "@/protocol/transport";
 import type {
   Approval,
   Artifact,
-  ArtifactReadResult,
   Attachment,
   Backlog,
   BacklogItem,
@@ -26,7 +25,6 @@ import type {
   EarlierItem,
   FileChangedEvent,
   FileEntry,
-  FileReadResult,
   FileScope,
   FileSearchHit,
   FileWriteResult,
@@ -63,6 +61,17 @@ import type {
   Watch,
   Workspace,
 } from "@/protocol/types";
+import {
+  applyHarnessEvent,
+  applyPendingEvent,
+  mergeWorkbenchTabs,
+  normalizeBacklogEvent,
+  normalizeSearchHits,
+  normalizeUsageEvent,
+  readArtifactFromClient,
+  readFileFromClient,
+  sanitizeTabsForHost,
+} from "@/protocol/wire";
 import {
   applyThemeToDocument,
   DEFAULT_THEME_ID,
@@ -309,6 +318,18 @@ function schedulePersistDrafts(drafts: Record<string, string>): void {
 }
 
 const layoutPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function syncWorkbenchTabs(client: RPCClient | null, key: string, state: TabsState): void {
+  if (!client) return;
+  const payload = sanitizeTabsForHost(state);
+  void client
+    .call("workbench.tabs.set", {
+      key,
+      open: payload.open,
+      tabs: payload.tabs,
+      active: payload.active,
+    })
+    .catch(() => {});
+}
 function scheduleLayoutRpc(
   workspaceId: string,
   layout: LayoutNode | null,
@@ -1091,16 +1112,15 @@ export const useAppStore = create<AppState>((set, get) => {
 
     unsubs.push(
       client.onEvent("usage.updated", (raw) => {
-        set({ usage: raw as UsageStatus });
+        const next = normalizeUsageEvent(raw);
+        if (next) set({ usage: next });
       }),
     );
 
     unsubs.push(
       client.onEvent("harness.updated", (raw) => {
-        const data = raw as { harnesses?: Record<string, HarnessInfo> };
-        if (data?.harnesses) {
-          set({ harnesses: data.harnesses });
-        }
+        const next = applyHarnessEvent(get().harnesses, raw);
+        if (next) set({ harnesses: next });
       }),
     );
 
@@ -1127,8 +1147,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     unsubs.push(
       client.onEvent("pending.updated", (raw) => {
-        const data = raw as { items?: PendingItem[] };
-        if (data.items) set({ pendingItems: data.items });
+        set((state) => {
+          const next = applyPendingEvent(state.pendingItems, raw);
+          return next ? { pendingItems: next } : state;
+        });
       }),
     );
 
@@ -1245,16 +1267,17 @@ export const useAppStore = create<AppState>((set, get) => {
         if (!ev?.key || !ev.state) return;
         const normalized = normalizeTabsState(ev.state);
         set((state) => {
-          const nextMap = { ...state.workbenchTabs, [ev.key!]: normalized };
+          const merged = mergeWorkbenchTabs(normalized, state.workbenchTabs[ev.key!]);
+          const nextMap = { ...state.workbenchTabs, [ev.key!]: merged };
           if (ev.key !== contextKeyOf(state.activeView)) {
             return { workbenchTabs: nextMap };
           }
           return {
             workbenchTabs: nextMap,
-            inspectorOpen: normalized.open,
-            inspectorTab: tabToInspectorTab(normalized.tabs[normalized.active]),
+            inspectorOpen: merged.open,
+            inspectorTab: tabToInspectorTab(merged.tabs[merged.active]),
             previewItem: resolvePreviewItemForTab(
-              normalized.tabs[normalized.active],
+              merged.tabs[merged.active],
               state.previewCache,
             ),
           };
@@ -1278,8 +1301,7 @@ export const useAppStore = create<AppState>((set, get) => {
           return;
         }
         if (!get().previewCache[cacheKey]) return;
-        void client
-          .call<FileReadResult>("files.read", { scope: ev.scope, path: ev.path })
+        void readFileFromClient(client, ev.scope, ev.path)
           .then((res) => {
             set((state) => {
               const prev = state.previewCache[cacheKey];
@@ -1307,10 +1329,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     unsubs.push(
       client.onEvent("backlog.updated", (raw) => {
-        const data = raw as { backlog?: Backlog };
-        if (!data.backlog) return;
+        const backlog = normalizeBacklogEvent(raw);
+        if (!backlog) return;
         set((state) => ({
-          backlogs: { ...state.backlogs, [data.backlog!.folder]: data.backlog! },
+          backlogs: { ...state.backlogs, [backlog.folder]: backlog },
         }));
       }),
     );
@@ -1787,14 +1809,7 @@ export const useAppStore = create<AppState>((set, get) => {
       workbenchTabs: { ...state.workbenchTabs, [key]: next },
       inspectorOpen: open,
     }));
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   toggleInspector: () => get().setInspectorOpen(!get().inspectorOpen),
   setInspectorWidth: (width, persist = false) => {
@@ -1834,14 +1849,7 @@ export const useAppStore = create<AppState>((set, get) => {
       inspectorTab: tabToInspectorTab(next.tabs[active]),
       previewItem: resolvePreviewItemForTab(next.tabs[active], state.previewCache),
     }));
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   closeContextTab: (index) => {
     const key = contextKeyOf(get().activeView);
@@ -1872,14 +1880,7 @@ export const useAppStore = create<AppState>((set, get) => {
         previewItem: resolvePreviewItemForTab(next.tabs[nextActive], state.previewCache),
       };
     });
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   openWebTab: (url = "") => {
     const key = contextKeyOf(get().activeView);
@@ -1908,14 +1909,7 @@ export const useAppStore = create<AppState>((set, get) => {
       inspectorTab: "preview",
       previewItem: null,
     }));
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   updateWebTab: (index, patch) => {
     const key = contextKeyOf(get().activeView);
@@ -1928,14 +1922,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set((state) => ({
       workbenchTabs: { ...state.workbenchTabs, [key]: next },
     }));
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   closePreviewTab: () => {
     const key = contextKeyOf(get().activeView);
@@ -1981,14 +1968,7 @@ export const useAppStore = create<AppState>((set, get) => {
       inspectorTab: "preview",
       previewItem: cachedPreview,
     }));
-    if (activeClient) {
-      void activeClient.call("workbench.tabs.set", {
-        key,
-        open: next.open,
-        tabs: next.tabs,
-        active: next.active,
-      });
-    }
+    syncWorkbenchTabs(activeClient, key, next);
   },
   setActivePane: (workspaceId, paneId) => {
     const prev = get().activePanes[workspaceId];
@@ -2853,7 +2833,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (leafId.startsWith(DOC_ARTIFACT_PREFIX)) {
         const id = leafId.slice(DOC_ARTIFACT_PREFIX.length);
         const art = get().artifacts.find((a) => a.id === id);
-        const res = await activeClient.call<ArtifactReadResult>("artifact.read", { id });
+        const res = await readArtifactFromClient(activeClient, id, art?.path);
         const preview: PreviewState = {
           kind: "artifact",
           id,
@@ -2868,16 +2848,16 @@ export const useAppStore = create<AppState>((set, get) => {
       }
 
       const path = leafId.slice(DOC_PREFIX.length);
-      const res = await activeClient.call<FileReadResult>("files.read", {
-        scope: get().fileScope,
-        path,
-      });
+      const res = await readFileFromClient(activeClient, get().fileScope, path);
       const preview: PreviewState = {
         kind: "file",
         path: res.path,
         title: path.split("/").pop() ?? path,
         content: res.content,
         mediaType: res.mediaType,
+        version: res.version,
+        binary: res.binary,
+        truncated: res.truncated,
       };
       set((s) => ({ docCache: { ...s.docCache, [leafId]: preview } }));
       return preview;
@@ -3037,7 +3017,7 @@ export const useAppStore = create<AppState>((set, get) => {
   loadArtifactPreview: async (id) => {
     if (!activeClient) return null;
     const artifact = get().artifacts.find((a) => a.id === id);
-    const res = await activeClient.call<ArtifactReadResult>("artifact.read", { id });
+    const res = await readArtifactFromClient(activeClient, id, artifact?.path);
     const preview: PreviewState = {
       kind: "artifact",
       id,
@@ -3131,16 +3111,16 @@ export const useAppStore = create<AppState>((set, get) => {
       set({ fileSearchResults: null });
       return;
     }
-    const res = await activeClient.call<{ hits: FileSearchHit[] }>("files.search", {
+    const res = await activeClient.call("files.search", {
       scope: get().fileScope,
       query: trimmed,
     });
-    set({ fileSearchResults: res.hits });
+    set({ fileSearchResults: normalizeSearchHits(res) });
   },
 
   loadFilePreview: async (scope, path) => {
     if (!activeClient) return null;
-    const res = await activeClient.call<FileReadResult>("files.read", { scope, path });
+    const res = await readFileFromClient(activeClient, scope, path);
     const name = path.split("/").pop() ?? path;
     const preview: PreviewState = {
       kind: "file",
@@ -3215,13 +3195,53 @@ export const useAppStore = create<AppState>((set, get) => {
 
   saveFileDraft: async (scope, path, content, baseVersion, force = false) => {
     if (!activeClient) throw new Error("未连接到主机");
+    let effectiveBase = baseVersion ?? "";
+    if (force) {
+      try {
+        const latest = await activeClient.call<{ version?: string }>("files.read", {
+          scope,
+          path,
+          offset: 0,
+          length: 0,
+        });
+        if (latest.version) effectiveBase = latest.version;
+      } catch {
+        // fall back to known baseVersion / cached version
+      }
+      if (!effectiveBase) {
+        effectiveBase =
+          get().previewCache[previewKeyOf("file", path, scope)]?.version ?? "";
+      }
+    }
     const res = await activeClient.call<FileWriteResult>("files.write", {
       scope,
       path,
       content,
-      baseVersion: force ? "" : baseVersion ?? "",
+      baseVersion: effectiveBase,
     });
     const cacheKey = previewKeyOf("file", path, scope);
+    if (res.conflict) {
+      set((s) => {
+        const prev = s.previewCache[cacheKey];
+        const prevDirty = s.dirtyFiles[cacheKey];
+        return {
+          previewCache:
+            prev && res.version
+              ? { ...s.previewCache, [cacheKey]: { ...prev, version: res.version } }
+              : s.previewCache,
+          dirtyFiles: prevDirty
+            ? {
+                ...s.dirtyFiles,
+                [cacheKey]: {
+                  ...prevDirty,
+                  externalChanged: true,
+                },
+              }
+            : s.dirtyFiles,
+        };
+      });
+      throw new Error("保存冲突：文件已被外部修改");
+    }
     set((s) => {
       const prev = s.previewCache[cacheKey];
       const nextPreview: PreviewState = prev
@@ -3277,18 +3297,16 @@ export const useAppStore = create<AppState>((set, get) => {
     }
     for (const scope of scopes) {
       try {
-        const res = await activeClient.call<{ hits: FileSearchHit[] }>(
-          "files.search",
-          { scope, query: path },
-        );
-        if (res.hits.length > 0) {
+        const res = await activeClient.call("files.search", { scope, query: path });
+        const hits = normalizeSearchHits(res);
+        if (hits.length > 0) {
           const hit =
-            res.hits.find(
+            hits.find(
               (h) =>
                 h.path === path ||
                 h.path.endsWith(`/${path}`) ||
                 h.name === path,
-            ) ?? res.hits[0];
+            ) ?? hits[0];
           await get().openFilePreview(scope, hit.path);
           return;
         }

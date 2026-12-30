@@ -583,6 +583,7 @@ export interface FileWriteResult {
   version: string;
   size: number;
   mtime: number;
+  conflict?: boolean;
 }
 
 export interface FileWatchResult {

@@ -428,7 +428,12 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             <Button size="xs" variant="secondary" onClick={() => void handleReload()} className="h-6 px-2 text-[11px]">
               重新加载
             </Button>
-            <Button size="xs" variant="destructive" onClick={() => void handleSave(true)} className="h-6 px-2 text-[11px]">
+            <Button
+              size="xs"
+              variant="destructive"
+              onClick={() => void handleSave(true)}
+              className="h-6 bg-[var(--status-danger)] px-2 text-[11px] text-white hover:bg-[var(--status-danger)]/90"
+            >
               覆盖保存
             </Button>
           </div>
