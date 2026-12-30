@@ -65,7 +65,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, workspaceTitle } from "@/lib/utils";
 import type { LayoutNode, Workspace } from "@/protocol/types";
 import { useAppStore, type InspectorTab } from "@/store/appStore";
 import { LayoutTree, PALO_PANE } from "@/workbench/layoutTree";
@@ -127,7 +127,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
       <div className="flex min-w-0 items-center gap-1.5 pr-1">
         <FolderKanban className="size-3.5 shrink-0 text-[var(--accent)]" />
         <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
-          {workspace.name || "未命名工作区"}
+          {workspaceTitle(workspace, pals)}
         </span>
         <Badge
           variant="secondary"
@@ -241,7 +241,7 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              解散「{workspace.name || "未命名工作区"}」？
+              解散「{workspaceTitle(workspace, pals)}」？
             </AlertDialogTitle>
             <AlertDialogDescription>
               只会解散这个分屏布局，工作区里的 agent 和对话记录都会完整保留在侧边栏中。

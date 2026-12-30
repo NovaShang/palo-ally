@@ -2,465 +2,723 @@ import * as React from "react";
 import {
   ArrowUp,
   Check,
-  Clock,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Folder,
-  FolderOpen,
-  Star,
-  X,
+  FolderPlus,
+  Loader2,
+  Search,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { cn, shortPath, workspaceTitle } from "@/lib/utils";
 import type {
   FolderBrowseResult,
-  OwnerFolder,
+  HarnessInfo,
+  Pal,
   RecentFolder,
 } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
-const DEFAULT_CWD = "/Users/demo/code/site";
+function attentionDotColor(pal: Pal): string {
+  switch (pal.attention) {
+    case "working":
+      return "var(--status-working)";
+    case "waiting":
+      return "var(--status-waiting)";
+    case "done":
+      return "var(--status-done)";
+    default:
+      return "var(--status-idle)";
+  }
+}
+
+function harnessFamily(h: HarnessInfo): string {
+  switch (h.id) {
+    case "claude-code":
+      return "Claude";
+    case "antigravity":
+      return "Gemini";
+    case "dsh":
+      return "DeepSeek";
+    case "codex":
+      return "Codex";
+    default:
+      return h.name;
+  }
+}
+
+function harnessDefaultModel(h: HarnessInfo): string {
+  const m = h.models[0];
+  if (!m) return "";
+  const raw =
+    m.value === "default" && m.description
+      ? m.description.split(" · ")[0] ?? m.description
+      : m.displayName;
+  return raw.replace("Gemini ", "").replace("DeepSeek ", "");
+}
+
+function buildBreadcrumbs(path: string): Array<{ label: string; path: string }> {
+  const normalized = path.replace(/\/+$/, "") || "/";
+  if (normalized === "/") return [{ label: "/", path: "/" }];
+  const parts = normalized.split("/").filter(Boolean);
+  const crumbs: Array<{ label: string; path: string }> = [{ label: "/", path: "/" }];
+  let acc = "";
+  for (const part of parts) {
+    acc += `/${part}`;
+    crumbs.push({ label: part, path: acc });
+  }
+  return crumbs;
+}
+
+function baseName(path: string): string {
+  const normalized = path.replace(/\/+$/, "") || "/";
+  if (normalized === "/") return "/";
+  const parts = normalized.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? normalized;
+}
 
 export function CreateAgentDialog() {
   const createDialog = useAppStore((s) => s.createDialog);
+  const activeView = useAppStore((s) => s.activeView);
+  const pals = useAppStore((s) => s.pals);
   const workspaces = useAppStore((s) => s.workspaces);
+  const harnesses = useAppStore((s) => s.harnesses);
   const closeCreateDialog = useAppStore((s) => s.closeCreateDialog);
   const createWorkspace = useAppStore((s) => s.createWorkspace);
   const createPal = useAppStore((s) => s.createPal);
   const loadRecentFolders = useAppStore((s) => s.loadRecentFolders);
-  const listFavoriteFolders = useAppStore((s) => s.listFavoriteFolders);
   const browseFolders = useAppStore((s) => s.browseFolders);
-  const addFavoriteFolder = useAppStore((s) => s.addFavoriteFolder);
-  const removeFavoriteFolder = useAppStore((s) => s.removeFavoriteFolder);
 
-  const [name, setName] = React.useState("");
-  const [cwd, setCwd] = React.useState(DEFAULT_CWD);
-  const [firstTask, setFirstTask] = React.useState("");
+  // Shared dialog state
   const [submitting, setSubmitting] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
 
-  const [recentFolders, setRecentFolders] = React.useState<RecentFolder[]>([]);
-  const [favoriteFolders, setFavoriteFolders] = React.useState<OwnerFolder[]>([]);
-  const [browserOpen, setBrowserOpen] = React.useState(false);
+  // Mode: "pal" (NewSessionPanel + FolderPicker)
+  const [folders, setFolders] = React.useState<RecentFolder[] | null>(null);
+  const [query, setQuery] = React.useState("");
+  const [highlighted, setHighlighted] = React.useState<string | null>(null);
+  const [startingPath, setStartingPath] = React.useState<string | null>(null);
+  const [chosenHarness, setChosenHarness] = React.useState<string | null>(null);
+  const [browsing, setBrowsing] = React.useState(false);
   const [browseState, setBrowseState] = React.useState<FolderBrowseResult | null>(null);
+  const [browseLoading, setBrowseLoading] = React.useState(false);
   const [showHidden, setShowHidden] = React.useState(false);
   const [browseError, setBrowseError] = React.useState<string | null>(null);
+  const breadcrumbEndRef = React.useRef<HTMLDivElement>(null);
+
+  // Mode: "workspace" (NewWorkspaceSheet)
+  const [wsName, setWsName] = React.useState("");
+  const [chosenIds, setChosenIds] = React.useState<Set<string>>(() => new Set());
 
   const isWorkspace = createDialog.mode === "workspace";
-  const targetWorkspace = createDialog.workspaceId
-    ? workspaces.find((w) => w.id === createDialog.workspaceId)
-    : undefined;
+  const harnessList = React.useMemo(() => Object.values(harnesses), [harnesses]);
+
+  const contextWorkspace = React.useMemo(() => {
+    if (createDialog.workspaceId) {
+      return workspaces.find((w) => w.id === createDialog.workspaceId);
+    }
+    if (activeView.kind === "workspace") {
+      return workspaces.find((w) => w.id === activeView.workspaceId);
+    }
+    if (activeView.kind === "pal") {
+      const pal = pals.find((p) => p.id === activeView.palId);
+      if (pal?.workspaceId) {
+        return workspaces.find((w) => w.id === pal.workspaceId);
+      }
+    }
+    return undefined;
+  }, [activeView, createDialog.workspaceId, pals, workspaces]);
+
+  const openSessionCwd = React.useMemo(() => {
+    if (activeView.kind !== "pal") return null;
+    return pals.find((p) => p.id === activeView.palId)?.cwd ?? null;
+  }, [activeView, pals]);
 
   React.useEffect(() => {
     if (!createDialog.open) return;
-    setName("");
-    setFirstTask("");
-    setCwd(DEFAULT_CWD);
-    setBrowserOpen(false);
-    setBrowseError(null);
-    if (createDialog.mode === "pal") {
-      void Promise.all([loadRecentFolders(), listFavoriteFolders()]).then(
-        ([recent, favs]) => {
-          setRecentFolders(recent);
-          setFavoriteFolders(favs);
-          if (recent[0]?.path) setCwd(recent[0].path);
-        },
-      );
-    }
-  }, [createDialog.open, createDialog.mode, listFavoriteFolders, loadRecentFolders]);
+    setFailure(null);
+    setSubmitting(false);
 
-  const openBrowseAt = React.useCallback(
+    if (createDialog.mode === "workspace") {
+      setWsName("");
+      setChosenIds(new Set(createDialog.preselectedIds ?? []));
+      return;
+    }
+
+    setQuery("");
+    setBrowsing(false);
+    setBrowseState(null);
+    setBrowseError(null);
+    setShowHidden(false);
+    setStartingPath(null);
+    setChosenHarness(null);
+    setFolders(null);
+    setHighlighted(null);
+
+    let alive = true;
+    void loadRecentFolders()
+      .then((list) => {
+        if (!alive) return;
+        setFolders(list);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setFolders([]);
+        setFailure(err instanceof Error ? err.message : "无法读取最近目录");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [
+    createDialog.open,
+    createDialog.mode,
+    createDialog.preselectedIds,
+    loadRecentFolders,
+  ]);
+
+  const shownFolders = React.useMemo(() => {
+    const list = folders ? [...folders] : [];
+    if (openSessionCwd) {
+      const idx = list.findIndex((f) => f.path === openSessionCwd);
+      if (idx > 0) {
+        list.unshift(list.splice(idx, 1)[0]);
+      } else if (idx < 0) {
+        list.unshift({
+          path: openSessionCwd,
+          name: baseName(openSessionCwd),
+          lastUsedAt: 0,
+        });
+      }
+    }
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (f) => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q),
+    );
+  }, [folders, openSessionCwd, query]);
+
+  React.useEffect(() => {
+    if (!createDialog.open || isWorkspace || browsing) return;
+    setHighlighted((prev) =>
+      prev && shownFolders.some((f) => f.path === prev)
+        ? prev
+        : shownFolders[0]?.path ?? null,
+    );
+  }, [browsing, createDialog.open, isWorkspace, shownFolders]);
+
+  React.useEffect(() => {
+    breadcrumbEndRef.current?.scrollIntoView({ behavior: "smooth", inline: "end" });
+  }, [browseState?.path]);
+
+  const loadBrowseAt = React.useCallback(
     async (path?: string, hidden = showHidden) => {
+      setBrowseLoading(true);
       setBrowseError(null);
       try {
         const res = await browseFolders(path, hidden);
         setBrowseState(res);
       } catch (err) {
-        setBrowseError(err instanceof Error ? err.message : "无法读取该目录");
+        setBrowseError(err instanceof Error ? err.message : "打不开这个文件夹");
+      } finally {
+        setBrowseLoading(false);
       }
     },
     [browseFolders, showHidden],
   );
 
-  const handleToggleBrowser = () => {
-    const next = !browserOpen;
-    setBrowserOpen(next);
-    if (next) {
-      void openBrowseAt(cwd || "/Users/demo", showHidden);
-    }
+  const openFolderPicker = () => {
+    setBrowsing(true);
+    setFailure(null);
+    void loadBrowseAt(undefined, showHidden);
   };
 
-  const handleToggleHidden = () => {
+  const toggleHidden = () => {
     const next = !showHidden;
     setShowHidden(next);
     if (browseState) {
-      void openBrowseAt(browseState.path, next);
+      void loadBrowseAt(browseState.path, next);
     }
   };
 
-  const handleToggleFavorite = async (path: string) => {
-    const existing = favoriteFolders.find((f) => f.path === path);
-    if (existing) {
-      await removeFavoriteFolder(existing.id);
-      setFavoriteFolders((prev) => prev.filter((f) => f.id !== existing.id));
-    } else {
-      try {
-        const added = await addFavoriteFolder(path);
-        setFavoriteFolders((prev) =>
-          prev.some((f) => f.id === added.id) ? prev : [...prev, added],
-        );
-      } catch (err) {
-        setBrowseError(err instanceof Error ? err.message : "无法收藏此目录");
-      }
-    }
-  };
-
-  const canSubmit = isWorkspace
-    ? Boolean(name.trim()) && !submitting
-    : !submitting && Boolean(cwd.trim() || name.trim() || firstTask.trim());
-
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!canSubmit) return;
+  const startSession = async (path: string, requestedWorkspaceId?: string) => {
+    if (startingPath || submitting) return;
+    const workspaceId = requestedWorkspaceId ?? createDialog.workspaceId;
+    setStartingPath(path);
     setSubmitting(true);
+    setFailure(null);
     try {
-      if (isWorkspace) {
-        await createWorkspace(name.trim());
-      } else {
-        await createPal({
-          name: name.trim(),
-          cwd: cwd.trim() || DEFAULT_CWD,
-          workspaceId: createDialog.workspaceId,
-          text: firstTask.trim() || undefined,
-        });
-      }
+      await createPal({
+        cwd: path,
+        workspaceId,
+        harness: chosenHarness ?? undefined,
+      });
       closeCreateDialog();
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : "创建失败");
+      setBrowsing(false);
+    } finally {
+      setStartingPath(null);
+      setSubmitting(false);
+    }
+  };
+
+  const handlePalKeyDown = (e: React.KeyboardEvent) => {
+    if (browsing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (shownFolders.length === 0) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      const curIdx = highlighted
+        ? shownFolders.findIndex((f) => f.path === highlighted)
+        : step > 0
+          ? -1
+          : shownFolders.length;
+      const nextIdx = Math.min(Math.max(curIdx + step, 0), shownFolders.length - 1);
+      setHighlighted(shownFolders[nextIdx].path);
+      return;
+    }
+    if (e.key === "Enter") {
+      const target = highlighted ?? shownFolders[0]?.path;
+      if (!target) return;
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) {
+        if (contextWorkspace) {
+          void startSession(target, contextWorkspace.id);
+          return;
+        }
+      }
+      void startSession(target, createDialog.workspaceId);
+    }
+  };
+
+  const toggleWorkspaceMember = (id: string) => {
+    setChosenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleCreateWorkspace = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (chosenIds.size === 0 || submitting) return;
+    setSubmitting(true);
+    setFailure(null);
+    try {
+      const orderedIds = pals.map((p) => p.id).filter((id) => chosenIds.has(id));
+      await createWorkspace(wsName.trim(), orderedIds);
+      closeCreateDialog();
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : "创建工作区失败");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleFormKeyDown = (e: React.KeyboardEvent) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-      e.preventDefault();
-      void handleSubmit();
-    }
-  };
-
-  const favPathSet = new Set(favoriteFolders.map((f) => f.path));
-  const currentBrowseIsFav = browseState ? favPathSet.has(browseState.path) : false;
+  const breadcrumbs = browseState ? buildBreadcrumbs(browseState.path) : [];
+  const currentBrowseName = browseState ? baseName(browseState.path) : "";
+  const canConfirmBrowse = Boolean(
+    browseState && browseState.path !== "/" && !submitting && !browseLoading,
+  );
 
   return (
     <Dialog open={createDialog.open} onOpenChange={(o) => !o && closeCreateDialog()}>
       <DialogContent
+        showCloseButton={false}
+        onKeyDown={!isWorkspace ? handlePalKeyDown : undefined}
         className={cn(
-          "w-[calc(100%-2rem)]",
-          isWorkspace ? "sm:max-w-[420px]" : "sm:max-w-[500px]",
+          "w-[calc(100%-2rem)] gap-0 overflow-hidden p-0",
+          isWorkspace ? "sm:max-w-[420px]" : "sm:max-w-[440px]",
         )}
       >
-        <DialogHeader>
-          <DialogTitle>
-            {isWorkspace
-              ? "新建工作区"
-              : targetWorkspace
-                ? `在「${targetWorkspace.name}」新建 agent`
-                : "新建 agent"}
-          </DialogTitle>
-          <DialogDescription>
-            {isWorkspace
-              ? "把多个相关的 agent 平铺在同一个分屏画布中协作。"
-              : "创建一个独立会话，随时跟进某个目录的任务（⌘↩ 快速创建）。"}
-          </DialogDescription>
-        </DialogHeader>
+        <DialogDescription className="sr-only">
+          {isWorkspace
+            ? "可选填工作区名称，并选择要放入的 agent"
+            : browsing
+              ? "浏览主机目录并选择一个文件夹创建 agent"
+              : "搜索或选择最近使用的文件夹以快速创建 agent"}
+        </DialogDescription>
 
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          onKeyDown={handleFormKeyDown}
-          className="space-y-3.5 pt-1"
-        >
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="create-name"
-                className="block text-[12px] font-semibold text-[var(--ink-secondary)]"
-              >
-                {isWorkspace ? "名称" : "名称（可选）"}
-              </label>
-              {!isWorkspace && (
-                <span className="text-[11px] text-[var(--ink-tertiary)]">
-                  留空按第一句话自动起名
-                </span>
-              )}
-            </div>
-            <Input
-              id="create-name"
-              autoFocus
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={isWorkspace ? "例如：移动端重构" : "留空自动起名，例如：文档校对"}
-              className="h-9"
-            />
-          </div>
-
-          {!isWorkspace && (
-            <>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="create-cwd"
-                    className="block text-[12px] font-semibold text-[var(--ink-secondary)]"
-                  >
-                    工作目录
-                  </label>
-                  <Button
-                    type="button"
-                    variant={browserOpen ? "soft" : "ghost"}
-                    size="xs"
-                    data-slot="toggle-folder-browser"
-                    onClick={handleToggleBrowser}
-                    className="gap-1 text-[11px]"
-                  >
-                    <FolderOpen className="size-3" />
-                    {browserOpen ? "收起目录浏览" : "浏览主机目录"}
-                  </Button>
-                </div>
-
-                <Input
-                  id="create-cwd"
-                  type="text"
-                  value={cwd}
-                  onChange={(e) => setCwd(e.target.value)}
-                  className="h-9 font-mono text-[12px]"
-                />
-
-                {(favoriteFolders.length > 0 || recentFolders.length > 0) && (
-                  <div className="space-y-1.5">
-                    {favoriteFolders.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--ink-tertiary)]">
-                          <Star className="size-2.5" />
-                          常用
-                        </span>
-                        {favoriteFolders.map((f) => {
-                          const active = cwd === f.path;
-                          return (
-                            <span
-                              key={f.id}
-                              className={cn(
-                                "group inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                                active
-                                  ? "bg-[var(--accent)] text-[var(--ink-on-accent)]"
-                                  : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => setCwd(f.path)}
-                                title={f.path}
-                                className="cursor-pointer outline-none"
-                              >
-                                {f.name}
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`移除常用目录 ${f.name}`}
-                                onClick={() => void handleToggleFavorite(f.path)}
-                                className={cn(
-                                  "cursor-pointer rounded-full p-0.5 opacity-60 hover:opacity-100",
-                                  active && "text-[var(--ink-on-accent)]",
-                                )}
-                              >
-                                <X className="size-2.5" />
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {recentFolders.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[var(--ink-tertiary)]">
-                          <Clock className="size-2.5" />
-                          最近
-                        </span>
-                        {recentFolders.slice(0, 5).map((f) => {
-                          const active = cwd === f.path;
-                          return (
-                            <button
-                              key={f.path}
-                              type="button"
-                              onClick={() => setCwd(f.path)}
-                              title={f.path}
-                              className={cn(
-                                "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                                active
-                                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-                                  : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",
-                              )}
-                            >
-                              <Folder className="size-2.5 opacity-70" />
-                              {f.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {browserOpen && (
-                  <div
-                    data-slot="remote-folder-browser"
-                    className="space-y-2 rounded-[18px] border border-[var(--ring-subtle)] bg-[var(--bg-subtle)]/70 p-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="返回上级目录"
-                          disabled={!browseState?.parent}
-                          onClick={() =>
-                            browseState?.parent && void openBrowseAt(browseState.parent)
-                          }
-                        >
-                          <ArrowUp className="size-3.5" />
-                        </Button>
-                        <span className="truncate font-mono text-[11px] text-[var(--ink-secondary)]">
-                          {browseState?.path ?? "/Users/demo"}
-                        </span>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={showHidden ? "隐藏点目录" : "显示隐藏目录"}
-                          title={showHidden ? "隐藏点目录" : "显示隐藏目录"}
-                          onClick={handleToggleHidden}
-                        >
-                          {showHidden ? (
-                            <Eye className="size-3.5 text-[var(--accent)]" />
-                          ) : (
-                            <EyeOff className="size-3.5 text-[var(--ink-tertiary)]" />
-                          )}
-                        </Button>
-                        {browseState && (
-                          <Button
-                            type="button"
-                            variant={currentBrowseIsFav ? "soft" : "ghost"}
-                            size="xs"
-                            onClick={() => void handleToggleFavorite(browseState.path)}
-                            className="h-6 gap-1 px-2 text-[11px]"
-                          >
-                            <Star
-                              className={cn(
-                                "size-3",
-                                currentBrowseIsFav && "fill-current text-[var(--accent)]",
-                              )}
-                            />
-                            {currentBrowseIsFav ? "已收藏" : "收藏"}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    {browseError ? (
-                      <p className="px-2 py-3 text-center text-[11px] text-[var(--status-danger)]">
-                        {browseError}
-                      </p>
-                    ) : (
-                      <div className="soft-scroll max-h-[150px] space-y-0.5 overflow-y-auto pr-0.5">
-                        {browseState && browseState.entries.length === 0 ? (
-                          <p className="py-4 text-center text-[11px] text-[var(--ink-tertiary)]">
-                            此目录下没有子目录
-                          </p>
-                        ) : (
-                          browseState?.entries.map((entry) => {
-                            const fullPath = `${browseState.path.replace(/\/+$/, "")}/${entry.name}`;
-                            return (
-                              <button
-                                key={entry.name}
-                                type="button"
-                                onClick={() => void openBrowseAt(fullPath)}
-                                className="flex w-full cursor-pointer items-center gap-2 rounded-full px-2.5 py-1 text-left text-[12px] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-sheet)]"
-                              >
-                                <Folder className="size-3.5 shrink-0 text-[var(--accent)]/80" />
-                                <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                                {favPathSet.has(fullPath) && (
-                                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-                                    常用
-                                  </Badge>
-                                )}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
-
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="secondary"
-                        disabled={!browseState}
-                        onClick={() => {
-                          if (!browseState) return;
-                          setCwd(browseState.path);
-                          setBrowserOpen(false);
-                        }}
-                        className="gap-1"
-                      >
-                        <Check className="size-3" />
-                        选择当前目录
-                      </Button>
-                    </div>
-                  </div>
-                )}
+        {isWorkspace ? (
+          <form onSubmit={(e) => void handleCreateWorkspace(e)} className="flex flex-col">
+            <header className="grid h-12 shrink-0 grid-cols-[76px_1fr_76px] items-center px-3.5">
+              <div className="flex items-center justify-start">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={closeCreateDialog}
+                >
+                  取消
+                </Button>
               </div>
+              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+                新建工作区
+              </DialogTitle>
+              <div className="flex items-center justify-end">
+                <Button
+                  type="submit"
+                  size="xs"
+                  disabled={chosenIds.size === 0 || submitting}
+                >
+                  创建
+                </Button>
+              </div>
+            </header>
+
+            <div className="space-y-3.5 px-4 pt-1 pb-4">
+              <Input
+                type="text"
+                autoFocus
+                data-slot="new-workspace-name"
+                value={wsName}
+                onChange={(e) => setWsName(e.target.value)}
+                placeholder="名字（可以不填）"
+                maxLength={40}
+                className="h-9"
+              />
 
               <div className="space-y-1.5">
-                <label
-                  htmlFor="create-task"
-                  className="block text-[12px] font-semibold text-[var(--ink-secondary)]"
+                <div className="px-2 text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                  放进去的 agent
+                </div>
+
+                {pals.length === 0 ? (
+                  <p className="rounded-[18px] bg-[var(--bg-subtle)]/70 px-4 py-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+                    先新建一个 agent，再把它放进工作区。
+                  </p>
+                ) : (
+                  <div className="soft-scroll max-h-[260px] space-y-0.5 overflow-y-auto rounded-[18px] bg-[var(--bg-subtle)]/70 p-1.5">
+                    {pals.map((pal) => {
+                      const selected = chosenIds.has(pal.id);
+                      return (
+                        <button
+                          key={pal.id}
+                          type="button"
+                          data-slot="workspace-pal-option"
+                          data-selected={selected ? "true" : undefined}
+                          onClick={() => toggleWorkspaceMember(pal.id)}
+                          className={cn(
+                            "flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left transition-colors duration-100 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                            selected
+                              ? "bg-[var(--bg-sheet)] text-[var(--ink-primary)] shadow-[var(--shadow-tab)]"
+                              : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",
+                          )}
+                        >
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: attentionDotColor(pal) }}
+                          />
+                          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                            {pal.name}
+                          </span>
+                          {selected && (
+                            <Check className="size-3.5 shrink-0 text-[var(--accent)]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {failure && (
+                <p className="px-2 text-[12px] text-[var(--status-danger)]">{failure}</p>
+              )}
+            </div>
+          </form>
+        ) : browsing ? (
+          <div data-slot="remote-folder-browser" className="flex flex-col">
+            <header className="grid h-12 shrink-0 grid-cols-[76px_1fr_76px] items-center px-3.5">
+              <div className="flex items-center justify-start">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setBrowsing(false)}
+                  className="gap-0.5 pl-1.5"
                 >
-                  第一句话（可选）
-                </label>
-                <Textarea
-                  id="create-task"
-                  rows={2}
-                  value={firstTask}
-                  onChange={(e) => setFirstTask(e.target.value)}
-                  placeholder="直接告诉它第一步要做什么…"
-                  className="min-h-[68px] resize-none"
+                  <ChevronLeft className="size-3.5" />
+                  返回
+                </Button>
+              </div>
+              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+                打开文件夹
+              </DialogTitle>
+              <div className="flex items-center justify-end">
+                <Button
+                  type="button"
+                  variant={showHidden ? "soft" : "ghost"}
+                  size="icon-xs"
+                  aria-label="显示隐藏的文件"
+                  title={showHidden ? "隐藏点目录" : "显示隐藏的文件夹"}
+                  onClick={toggleHidden}
+                >
+                  {showHidden ? (
+                    <Eye className="size-3.5 text-[var(--accent)]" />
+                  ) : (
+                    <EyeOff className="size-3.5 text-[var(--ink-tertiary)]" />
+                  )}
+                </Button>
+              </div>
+            </header>
+
+            {/* Location Bar */}
+            <div className="flex items-center gap-1.5 border-b border-[var(--ring-subtle)] px-3 py-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label="上一层"
+                disabled={!browseState?.parent || browseLoading}
+                onClick={() =>
+                  browseState?.parent && void loadBrowseAt(browseState.parent)
+                }
+                className="shrink-0"
+              >
+                <ArrowUp className="size-3.5" />
+              </Button>
+              <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-0.5">
+                {breadcrumbs.map((crumb, idx) => {
+                  const isLast = idx === breadcrumbs.length - 1;
+                  return (
+                    <React.Fragment key={crumb.path}>
+                      {idx > 0 && (
+                        <ChevronRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void loadBrowseAt(crumb.path)}
+                        className={cn(
+                          "shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-[12px] transition-colors outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                          isLast
+                            ? "font-semibold text-[var(--ink-primary)]"
+                            : "text-[var(--ink-secondary)]",
+                        )}
+                      >
+                        {crumb.label}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+                <div ref={breadcrumbEndRef} className="w-px shrink-0" />
+              </div>
+            </div>
+
+            {/* Directory Entries */}
+            <div className="soft-scroll max-h-[260px] min-h-[180px] overflow-y-auto px-2 py-1.5">
+              {browseLoading && !browseState ? (
+                <div className="flex h-[168px] items-center justify-center text-[var(--ink-tertiary)]">
+                  <Loader2 className="size-4 animate-spin" />
+                </div>
+              ) : browseError && (!browseState || browseState.entries.length === 0) ? (
+                <p className="py-12 text-center text-[12px] text-[var(--ink-tertiary)]">
+                  {browseError}
+                </p>
+              ) : browseState && browseState.entries.length === 0 ? (
+                <p className="py-12 text-center text-[12px] text-[var(--ink-tertiary)]">
+                  里面没有文件夹
+                </p>
+              ) : (
+                <div className="space-y-0.5">
+                  {browseState?.entries.map((entry) => {
+                    const nextPath =
+                      browseState.path === "/"
+                        ? `/${entry.name}`
+                        : `${browseState.path.replace(/\/+$/, "")}/${entry.name}`;
+                    return (
+                      <button
+                        key={entry.name}
+                        type="button"
+                        onClick={() => void loadBrowseAt(nextPath)}
+                        className="flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                      >
+                        <Folder className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
+                        <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                        <ChevronRight className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Confirm Bar */}
+            <div className="space-y-2 border-t border-[var(--ring-subtle)] px-4 py-3">
+              {failure && (
+                <p className="text-center text-[12px] text-[var(--status-danger)]">
+                  {failure}
+                </p>
+              )}
+              <Button
+                type="button"
+                data-slot="confirm-browse-folder"
+                disabled={!canConfirmBrowse}
+                onClick={() =>
+                  browseState &&
+                  void startSession(browseState.path, createDialog.workspaceId)
+                }
+                className="h-9 w-full"
+              >
+                {startingPath ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  `打开「${currentBrowseName || "文件夹"}」`
+                )}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-col">
+            <header className="grid h-12 shrink-0 grid-cols-[76px_1fr_76px] items-center px-3.5">
+              <div className="flex items-center justify-start">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={closeCreateDialog}
+                >
+                  取消
+                </Button>
+              </div>
+              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+                新建 agent
+              </DialogTitle>
+              <div />
+            </header>
+
+            <div className="px-4 pt-0.5 pb-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-[var(--ink-tertiary)]" />
+                <Input
+                  type="text"
+                  autoFocus
+                  data-slot="new-session-search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索文件夹"
+                  className="h-9 pl-9"
                 />
               </div>
-            </>
-          )}
+            </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="secondary" onClick={closeCreateDialog}>
-              取消
-            </Button>
-            <Button type="submit" disabled={!canSubmit}>
-              {isWorkspace ? "创建工作区" : "创建"}
-            </Button>
+            {harnessList.length > 1 && (
+              <div className="grid grid-cols-2 gap-2.5 px-4 pb-2.5">
+                {harnessList.map((h, i) => {
+                  const active = (chosenHarness ?? harnessList[0]?.id) === h.id;
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => setChosenHarness(i === 0 ? null : h.id)}
+                      className={cn(
+                        "flex cursor-pointer flex-col items-center gap-0.5 rounded-[16px] border px-3 py-2.5 text-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                        active
+                          ? "border-[var(--accent)] bg-[var(--bg-subtle)]"
+                          : "border-transparent bg-[var(--bg-subtle)]/65 hover:bg-[var(--bg-hover)]",
+                      )}
+                    >
+                      <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+                        {harnessFamily(h)}
+                      </span>
+                      <span className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                        {harnessDefaultModel(h)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="soft-scroll max-h-[320px] overflow-y-auto px-2 pb-1.5">
+              {failure && (
+                <p className="px-3 py-1.5 text-[12px] text-[var(--status-danger)]">
+                  {failure}
+                </p>
+              )}
+
+              {folders === null ? (
+                <div className="flex h-[120px] items-center justify-center text-[var(--ink-tertiary)]">
+                  <Loader2 className="size-4 animate-spin" />
+                </div>
+              ) : shownFolders.length === 0 ? (
+                <p className="py-8 text-center text-[12px] text-[var(--ink-tertiary)]">
+                  没有匹配的文件夹。
+                </p>
+              ) : (
+                <div className="space-y-0.5">
+                  {shownFolders.map((folder) => {
+                    const isHighlighted = highlighted === folder.path;
+                    const isStarting = startingPath === folder.path;
+                    return (
+                      <button
+                        key={folder.path}
+                        type="button"
+                        data-slot="folder-option"
+                        data-folder-path={folder.path}
+                        disabled={submitting}
+                        onMouseEnter={() => setHighlighted(folder.path)}
+                        onClick={() =>
+                          void startSession(folder.path, createDialog.workspaceId)
+                        }
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 py-1.5 text-left transition-colors duration-100 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:opacity-60",
+                          isHighlighted
+                            ? "bg-[var(--bg-hover)]"
+                            : "hover:bg-[var(--bg-hover)]",
+                        )}
+                      >
+                        <Folder className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                            {folder.name}
+                          </p>
+                          <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+                            {shortPath(folder.path)}
+                          </p>
+                        </div>
+                        {isStarting && (
+                          <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--ink-tertiary)]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-[var(--ring-subtle)] px-2 py-1.5">
+              <button
+                type="button"
+                data-slot="choose-other-folder"
+                disabled={submitting}
+                onClick={openFolderPicker}
+                className="flex w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:opacity-60"
+              >
+                <FolderPlus className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
+                <span>选择其他文件夹…</span>
+              </button>
+
+              {contextWorkspace && (
+                <p className="px-3 pt-1 pb-1 text-[11px] text-[var(--ink-tertiary)]">
+                  {createDialog.workspaceId
+                    ? `将加入工作区「${workspaceTitle(contextWorkspace, pals)}」`
+                    : `⌘↩ 加到工作区「${workspaceTitle(contextWorkspace, pals)}」`}
+                </p>
+              )}
+            </div>
           </div>
-        </form>
+        )}
       </DialogContent>
     </Dialog>
   );

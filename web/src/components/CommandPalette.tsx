@@ -21,6 +21,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
+import { workspaceTitle } from "@/lib/utils";
 import { useAppStore } from "@/store/appStore";
 
 export function CommandPalette() {
@@ -88,7 +89,7 @@ export function CommandPalette() {
               onSelect={() => run(() => selectWorkspace(ws.id))}
             >
               <FolderKanban />
-              <span>{ws.name || "未命名工作区"}</span>
+              <span>{workspaceTitle(ws, pals)}</span>
               <CommandShortcut>{ws.memberIds.length} 屏</CommandShortcut>
             </CommandItem>
           ))}

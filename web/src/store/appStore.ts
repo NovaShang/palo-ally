@@ -79,6 +79,7 @@ export interface CreateDialogState {
   open: boolean;
   mode: "workspace" | "pal";
   workspaceId?: string;
+  preselectedIds?: string[];
 }
 
 export interface WorkspaceDragState {
@@ -336,7 +337,11 @@ export interface AppState {
   setSettingsOpen: (open: boolean) => void;
   setDevicesOpen: (open: boolean) => void;
   setArchivedOpen: (open: boolean) => void;
-  openCreateDialog: (mode: "workspace" | "pal", workspaceId?: string) => void;
+  openCreateDialog: (
+    mode: "workspace" | "pal",
+    workspaceId?: string,
+    preselectedIds?: string[],
+  ) => void;
   closeCreateDialog: () => void;
   clearError: () => void;
 
@@ -388,6 +393,7 @@ export interface AppState {
     cwd?: string;
     workspaceId?: string;
     text?: string;
+    harness?: string;
   }) => Promise<Pal | null>;
   loadRecentFolders: () => Promise<RecentFolder[]>;
   listFavoriteFolders: () => Promise<OwnerFolder[]>;
@@ -1004,8 +1010,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ archivedOpen: open });
     if (open) void get().loadEarlier();
   },
-  openCreateDialog: (mode, workspaceId) =>
-    set({ createDialog: { open: true, mode, workspaceId } }),
+  openCreateDialog: (mode, workspaceId, preselectedIds) =>
+    set({ createDialog: { open: true, mode, workspaceId, preselectedIds } }),
   closeCreateDialog: () =>
     set((s) => ({ createDialog: { ...s.createDialog, open: false } })),
   clearError: () => set({ error: null }),
@@ -1423,13 +1429,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     }));
   },
 
-  createPal: async ({ name, cwd, workspaceId, text }) => {
+  createPal: async ({ name, cwd, workspaceId, text, harness }) => {
     if (!activeClient) return null;
     const res = await activeClient.call<{ pal: Pal }>("pals.create", {
       name: name?.trim() ?? "",
       cwd: cwd || DEFAULT_PAL_FOLDER,
       workspaceId,
       text,
+      ...(harness ? { harness } : {}),
     });
     if (workspaceId) {
       set({ activeView: { kind: "workspace", workspaceId } });

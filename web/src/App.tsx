@@ -112,22 +112,10 @@ export function App() {
         setChatSearchOpen(true);
       } else if (key === "n" && !e.shiftKey) {
         e.preventDefault();
-        openCreateDialog(
-          "pal",
-          activeView.kind === "workspace" ? activeView.workspaceId : undefined,
-        );
-      } else if (
-        e.key === "Enter" &&
-        activeView.kind === "workspace" &&
-        !(
-          e.target instanceof HTMLElement &&
-          (e.target.tagName === "TEXTAREA" ||
-            e.target.tagName === "INPUT" ||
-            e.target.isContentEditable)
-        )
-      ) {
+        openCreateDialog("pal");
+      } else if (key === "n" && e.shiftKey) {
         e.preventDefault();
-        openCreateDialog("pal", activeView.workspaceId);
+        openCreateDialog("workspace");
       }
     };
     window.addEventListener("keydown", onKeyDown);

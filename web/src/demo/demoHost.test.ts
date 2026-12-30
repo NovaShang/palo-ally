@@ -593,12 +593,57 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
     });
     expect(removed.ok).toBe(true);
 
-    // Auto-named pal from first sentence when name is blank
+    // Auto-named pal from first sentence when name is blank and text is given
     const autoPal = await client.call<{ pal: Pal }>("pals.create", {
       name: "",
       cwd: "/Users/demo/code/site",
       text: "优化首页首屏加载速度。顺便检查一下图片压缩。",
     });
     expect(autoPal.pal.name).toContain("优化首页首屏加载速度");
+
+    // Blank name without first text starts as "新 agent" and auto-renames on first send
+    const blankPal = await client.call<{ pal: Pal }>("pals.create", {
+      name: "",
+      cwd: "/Users/demo/code/site",
+    });
+    expect(blankPal.pal.name).toBe("新 agent");
+    await client.call("pals.send", {
+      id: blankPal.pal.id,
+      text: "排查登录接口超时。重点看重试逻辑。",
+    });
+    const listAfterSend = await client.call<{ pals: Pal[] }>("pals.list");
+    expect(listAfterSend.pals.find((p) => p.id === blankPal.pal.id)?.name).toBe(
+      "排查登录接口超时",
+    );
+
+    // Unnamed workspace preserves empty name (UI renders member names)
+    const unnamedWs = await client.call<{ workspace: Workspace }>("workspaces.create", {
+      name: "",
+      memberIds: [blankPal.pal.id],
+    });
+    expect(unnamedWs.workspace.name).toBe("");
+
+    // Default browse starts at /Users/demo with parent /Users and can walk up to /
+    const homeBrowse = await client.call<{
+      path: string;
+      parent: string | null;
+      entries: FileEntry[];
+    }>("files.folders.browse", {});
+    expect(homeBrowse.path).toBe("/Users/demo");
+    expect(homeBrowse.parent).toBe("/Users");
+    const usersBrowse = await client.call<{
+      path: string;
+      parent: string | null;
+      entries: FileEntry[];
+    }>("files.folders.browse", { path: homeBrowse.parent });
+    expect(usersBrowse.path).toBe("/Users");
+    expect(usersBrowse.parent).toBe("/");
+    const rootBrowse = await client.call<{
+      path: string;
+      parent: string | null;
+      entries: FileEntry[];
+    }>("files.folders.browse", { path: usersBrowse.parent });
+    expect(rootBrowse.path).toBe("/");
+    expect(rootBrowse.parent).toBeNull();
   });
 });

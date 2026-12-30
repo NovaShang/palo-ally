@@ -53,7 +53,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn, workspaceTitle } from "@/lib/utils";
 import type { Pal, Workspace } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 import { WORKSPACE_DROP_EVENT } from "@/components/WorkspaceDragCapsule";
@@ -122,9 +122,10 @@ function AgentRow({
   onRequestArchive: (pal: Pal) => void;
 }) {
   const movePalToWorkspace = useAppStore((s) => s.movePalToWorkspace);
-  const createWorkspace = useAppStore((s) => s.createWorkspace);
+  const openCreateDialog = useAppStore((s) => s.openCreateDialog);
   const addPaneToWorkspace = useAppStore((s) => s.addPaneToWorkspace);
   const getPalTerminalCommand = useAppStore((s) => s.getPalTerminalCommand);
+  const pals = useAppStore((s) => s.pals);
   const dot = attentionDot(pal);
 
   const otherWorkspaces = workspaces.filter((w) => w.id !== workspaceId);
@@ -234,12 +235,12 @@ function AgentRow({
                 onClick={() => void movePalToWorkspace(pal.id, ws.id)}
               >
                 <FolderKanban className="size-3.5" />
-                <span className="truncate">{ws.name || "未命名工作区"}</span>
+                <span className="truncate">{workspaceTitle(ws, pals)}</span>
               </ContextMenuItem>
             ))}
             {otherWorkspaces.length > 0 && <ContextMenuSeparator />}
             <ContextMenuItem
-              onClick={() => void createWorkspace(`${pal.name} 工作区`, [pal.id])}
+              onClick={() => openCreateDialog("workspace", undefined, [pal.id])}
             >
               <FolderPlus className="size-3.5" />
               新建工作区并加入
@@ -313,7 +314,6 @@ export function Sidebar({
   const renameWorkspace = useAppStore((s) => s.renameWorkspace);
   const deleteWorkspace = useAppStore((s) => s.deleteWorkspace);
   const movePalToWorkspace = useAppStore((s) => s.movePalToWorkspace);
-  const createWorkspace = useAppStore((s) => s.createWorkspace);
   const reorderSidebar = useAppStore((s) => s.reorderSidebar);
   const reorderWorkspaceMembers = useAppStore((s) => s.reorderWorkspaceMembers);
   const startWorkspaceDrag = useAppStore((s) => s.startWorkspaceDrag);
@@ -519,10 +519,7 @@ export function Sidebar({
         void movePalToWorkspace(pal.id, hint.id);
       } else if (hint.kind === "agent") {
         if (hint.mode === "group" && !pal.workspaceId && !hint.workspaceId) {
-          const target = pals.find((p) => p.id === hint.id);
-          if (target) {
-            void createWorkspace(`${target.name} · ${pal.name}`, [target.id, pal.id]);
-          }
+          openCreateDialog("workspace", undefined, [hint.id, pal.id]);
         } else if (!pal.workspaceId && !hint.workspaceId) {
           const currentIds = standalonePals.map((p) => p.id);
           const next = moveInList(currentIds, pal.id, hint.id, hint.mode === "after");
@@ -783,7 +780,7 @@ export function Sidebar({
                             )}
                           />
                           <span className="truncate text-[13px] font-medium">
-                            {ws.name || "未命名工作区"}
+                            {workspaceTitle(ws, pals)}
                           </span>
                         </button>
                         <span className="pr-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
@@ -1014,7 +1011,7 @@ export function Sidebar({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              解散「{deleteWsTarget?.name || "未命名工作区"}」？
+              解散「{deleteWsTarget ? workspaceTitle(deleteWsTarget, pals) : ""}」？
             </AlertDialogTitle>
             <AlertDialogDescription>
               只会解散这个分屏布局，工作区里的 agent 和对话记录都会完整保留在侧边栏中。

@@ -192,6 +192,7 @@ export class DemoHost {
   private effortSetting: string | null = "high";
   private favoriteFolders: OwnerFolder[] = [];
   private browseDirs: string[] = [];
+  private autoNamedPals = new Set<string>();
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -980,6 +981,8 @@ export class DemoHost {
     ];
 
     this.browseDirs = [
+      "/",
+      "/Users",
       "/Users/demo",
       "/Users/demo/.config",
       "/Users/demo/.paloally",
@@ -2112,6 +2115,14 @@ export class DemoHost {
           replyTo,
           clientMsgId,
         });
+        if (this.autoNamedPals.has(id) && text) {
+          const firstSentence = text.split(/[。！？!?\n]+/)[0]?.trim().slice(0, 24);
+          if (firstSentence) {
+            pal.name = firstSentence;
+            this.autoNamedPals.delete(id);
+            this.emitPals();
+          }
+        }
         this.streamReply({ pal: id, replyText: this.buildPalReply(pal.name, text) });
         return { id: msg.id, seq: msg.seq };
       }
@@ -2219,11 +2230,14 @@ export class DemoHost {
           typeof p.workspaceId === "string" && p.workspaceId
             ? p.workspaceId
             : undefined;
+        const harness =
+          typeof p.harness === "string" && p.harness ? p.harness : undefined;
         const firstSentence = text
           .split(/[。！？!?\n]+/)[0]
           ?.trim()
           .slice(0, 24);
-        const derivedName = rawName || firstSentence || basename(cwd) || `新任务 ${this.idCounter}`;
+        const isAutoNamed = !rawName && !firstSentence;
+        const derivedName = rawName || firstSentence || "新 agent";
         const id = this.nextId("pal");
         const pal: Pal = {
           id,
@@ -2243,7 +2257,11 @@ export class DemoHost {
           contextPct: 6,
           tasksRunning: 0,
           folded: false,
+          ...(harness ? { harness } : {}),
         };
+        if (isAutoNamed) {
+          this.autoNamedPals.add(id);
+        }
         this.pals.unshift(pal);
         this.palLogs.set(id, []);
         this.palTasks.set(id, { running: [], past: [] });
@@ -2345,6 +2363,7 @@ export class DemoHost {
         if (!pal) throw new Error("找不到这个 agent");
         if (!name) throw new Error("名称不能为空");
         pal.name = name;
+        this.autoNamedPals.delete(id);
         pal.updatedAt = nowMs();
         this.emitPals();
         return { pal };
@@ -2655,7 +2674,7 @@ export class DemoHost {
         return { workspaces: this.workspaces, sessionOrder: this.sessionOrder };
 
       case "workspaces.create": {
-        const name = String(p.name ?? "新工作区").trim() || "新工作区";
+        const name = String(p.name ?? "").trim();
         const memberIds = Array.isArray(p.memberIds)
           ? p.memberIds.map(String)
           : [];
@@ -3274,7 +3293,7 @@ export class DemoHost {
           }));
         const parentIdx = normalized.lastIndexOf("/");
         const parent =
-          normalized === "/" || normalized === home
+          normalized === "/"
             ? null
             : parentIdx > 0
               ? normalized.slice(0, parentIdx)
