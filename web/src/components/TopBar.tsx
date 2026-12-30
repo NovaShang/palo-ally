@@ -2,7 +2,6 @@ import * as React from "react";
 import {
   Bell,
   ChevronDown,
-  Eye,
   FolderKanban,
   FolderOpen,
   Globe,
@@ -67,7 +66,13 @@ import {
 } from "@/components/ui/tooltip";
 import { cn, workspaceTitle } from "@/lib/utils";
 import type { LayoutNode, Workspace } from "@/protocol/types";
-import { useAppStore, type InspectorTab } from "@/store/appStore";
+import {
+  contextKeyOf,
+  makeDefaultTabsState,
+  PINNED_TAB_COUNT,
+  useAppStore,
+  type InspectorTab,
+} from "@/store/appStore";
 import { LayoutTree, PALO_PANE } from "@/workbench/layoutTree";
 
 export { AssistantDetailPopover, PalDetailPopover };
@@ -286,8 +291,7 @@ export function TopBar() {
   const workspaces = useAppStore((s) => s.workspaces);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
   const inspectorOpen = useAppStore((s) => s.inspectorOpen);
-  const inspectorTab = useAppStore((s) => s.inspectorTab);
-  const previewItem = useAppStore((s) => s.previewItem);
+  const workbenchTabs = useAppStore((s) => s.workbenchTabs);
   const pendingItems = useAppStore((s) => s.pendingItems);
 
   const selectAssistant = useAppStore((s) => s.selectAssistant);
@@ -295,6 +299,7 @@ export function TopBar() {
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const setInspectorTab = useAppStore((s) => s.setInspectorTab);
+  const openWebTab = useAppStore((s) => s.openWebTab);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
@@ -357,6 +362,16 @@ export function TopBar() {
     : status?.busy
       ? status.activity || "正在思考…"
       : undefined;
+
+  const activeTabsState =
+    workbenchTabs[contextKeyOf(activeView)] ?? makeDefaultTabsState();
+  const activeTabObj = activeTabsState.tabs[activeTabsState.active];
+  const pinnedToggleValue =
+    inspectorOpen &&
+    activeTabsState.active < PINNED_TAB_COUNT &&
+    activeTabObj
+      ? activeTabObj.kind
+      : "";
 
   const handleInspectorChange = (val: string) => {
     if (!val) {
@@ -620,12 +635,12 @@ export function TopBar() {
         )}
       </div>
 
-      {/* Right: 4 trackless icon buttons for 等你, 成果, 待办, 文件 (+ 预览) with solid accent active state */}
+      {/* Right: 4 trackless icon buttons for 等你, 成果, 待办, 文件 (+ new WebTab) */}
       <div className="flex min-w-0 items-center justify-end gap-1">
         <ToggleGroup
           type="single"
           aria-label="右侧面板"
-          value={inspectorOpen ? inspectorTab : ""}
+          value={pinnedToggleValue}
           onValueChange={handleInspectorChange}
           className="h-8 gap-1 bg-transparent p-0"
         >
@@ -695,26 +710,23 @@ export function TopBar() {
             </TooltipTrigger>
             <TooltipContent side="bottom">文件</TooltipContent>
           </Tooltip>
-
-          {previewItem && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <ToggleGroupItem
-                    value="preview"
-                    aria-label="预览"
-                    className="group/item relative size-7 min-w-0 p-0 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] data-[state=on]:bg-[var(--accent)] data-[state=on]:text-[var(--ink-on-accent)] data-[state=on]:shadow-none data-[state=on]:hover:bg-[var(--accent-hover)]"
-                  >
-                    <Eye className="size-3.5" />
-                  </ToggleGroupItem>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                预览 · {previewItem.title}
-              </TooltipContent>
-            </Tooltip>
-          )}
         </ToggleGroup>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="新网页标签"
+              onClick={() => openWebTab()}
+              className="size-7 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            >
+              <Globe className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">新网页标签</TooltipContent>
+        </Tooltip>
       </div>
     </header>
   );

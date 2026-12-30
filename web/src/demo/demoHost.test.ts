@@ -646,4 +646,122 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
     expect(rootBrowse.path).toBe("/");
     expect(rootBrowse.parent).toBeNull();
   });
+
+  it("supports Phase 3B per-context tabs, files.write/watch, artifact.keep/remove, and backlog update/assign/restore", async () => {
+    // Per-context tabs isolation + multi-key get
+    await client.call("workbench.tabs.set", {
+      key: "pal:pal-site",
+      open: true,
+      active: 4,
+      tabs: [
+        { kind: "pending" },
+        { kind: "library" },
+        { kind: "backlog" },
+        { kind: "files" },
+        { kind: "preview", path: "src/pages/ListPage.tsx", scope: { kind: "pal", id: "pal-site" } },
+      ],
+    });
+    const allTabs = await client.call<{ states: Record<string, TabsState> }>("workbench.tabs.get");
+    expect(allTabs.states["pal:pal-site"]?.tabs.length).toBe(5);
+    expect(allTabs.states["pal:pal-site"]?.active).toBe(4);
+
+    // files.read -> files.watch -> files.write -> conflict check
+    const readRes = await client.call<FileReadResult>("files.read", {
+      scope: { kind: "pal", id: "pal-site" },
+      path: "src/pages/ListPage.tsx",
+    });
+    const watchRes = await client.call<{ size: number; mtime: number; lease: number }>(
+      "files.watch",
+      { scope: { kind: "pal", id: "pal-site" }, path: "src/pages/ListPage.tsx" },
+    );
+    expect(watchRes.lease).toBeGreaterThan(0);
+
+    const changedEvents: Array<{ path: string; size: number }> = [];
+    client.onEvent("files.changed", (ev) => changedEvents.push(ev as { path: string; size: number }));
+
+    const wrote = await client.call<{ version: string; size: number; mtime: number }>(
+      "files.write",
+      {
+        scope: { kind: "pal", id: "pal-site" },
+        path: "src/pages/ListPage.tsx",
+        content: `${readRes.content}\n// edited\n`,
+        baseVersion: readRes.version,
+      },
+    );
+    expect(wrote.version).not.toBe(readRes.version);
+
+    // Stale version conflict
+    await expect(
+      client.call("files.write", {
+        scope: { kind: "pal", id: "pal-site" },
+        path: "src/pages/ListPage.tsx",
+        content: "stale write",
+        baseVersion: readRes.version,
+      }),
+    ).rejects.toThrow(/修改/);
+
+    // External change triggers files.changed event
+    host.simulateExternalFileChange(
+      { kind: "pal", id: "pal-site" },
+      "src/pages/ListPage.tsx",
+      `${readRes.content}\n// external\n`,
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(changedEvents.some((e) => e.path === "src/pages/ListPage.tsx")).toBe(true);
+
+    const unwatch = await client.call<{ ok: boolean }>("files.unwatch", {
+      scope: { kind: "pal", id: "pal-site" },
+      path: "src/pages/ListPage.tsx",
+    });
+    expect(unwatch.ok).toBe(true);
+
+    // artifact.keep & artifact.remove
+    const kept = await client.call<{ artifact: Artifact }>("artifact.keep", {
+      path: "/Users/demo/code/site/docs/preview.html",
+      title: "官网预览页",
+      source: "pal-site",
+    });
+    expect(kept.artifact.title).toBe("官网预览页");
+    const removedArt = await client.call<{ ok: boolean }>("artifact.remove", {
+      id: kept.artifact.id,
+    });
+    expect(removedArt.ok).toBe(true);
+    const artsAfter = await client.call<{ artifacts: Artifact[] }>("artifact.list");
+    expect(artsAfter.artifacts.some((a) => a.id === kept.artifact.id)).toBe(false);
+
+    // backlog.update, backlog.assign, backlog.remove, backlog.restore
+    const added = await client.call<{ item: { id: string; text: string; state: string }; backlog: Backlog }>(
+      "backlog.add",
+      { folder: "/Users/demo/code/site", text: "补充空态插画" },
+    );
+    const updated = await client.call<{ item: { text: string; note?: string }; backlog: Backlog }>(
+      "backlog.update",
+      {
+        folder: "/Users/demo/code/site",
+        id: added.item.id,
+        text: "补充列表空态插画",
+        note: "适配浅暗色",
+      },
+    );
+    expect(updated.item.text).toBe("补充列表空态插画");
+    expect(updated.item.note).toBe("适配浅暗色");
+
+    const assigned = await client.call<{ backlog: Backlog }>("backlog.assign", {
+      folder: "/Users/demo/code/site",
+      id: added.item.id,
+      agent: "pal-blog",
+    });
+    expect(assigned.backlog.items.find((i) => i.id === added.item.id)?.palName).toBe("博客改版");
+
+    await client.call("backlog.remove", {
+      folder: "/Users/demo/code/site",
+      id: added.item.id,
+    });
+    const restored = await client.call<{ backlog: Backlog }>("backlog.restore", {
+      folder: "/Users/demo/code/site",
+      item: { ...added.item, text: "补充列表空态插画", note: "适配浅暗色" },
+      to: 0,
+    });
+    expect(restored.backlog.items.some((i) => i.id === added.item.id)).toBe(true);
+  });
 });

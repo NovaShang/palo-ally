@@ -7,13 +7,16 @@ import type {
   ArtifactReadResult,
   Attachment,
   Backlog,
+  BacklogItem,
   ChatDeltaEvent,
   ChatMessage,
   EarlierItem,
+  FileChangedEvent,
   FileEntry,
   FileReadResult,
   FileScope,
   FileSearchHit,
+  FileWriteResult,
   FolderBrowseResult,
   HarnessInfo,
   HelloResult,
@@ -27,6 +30,7 @@ import type {
   Pal,
   PalDetail,
   PairedDevice,
+  PaneTab,
   PendingItem,
   Question,
   RecentFolder,
@@ -36,6 +40,7 @@ import type {
   Status,
   SuggestionItem,
   SyncResult,
+  TabsState,
   Task,
   TaskActivity,
   TerminalCommandResult,
@@ -73,6 +78,105 @@ export interface PreviewState {
   content: string;
   mediaType: string;
   pinned?: boolean;
+  scope?: FileScope;
+  version?: string;
+  syncedAt?: number;
+  binary?: boolean;
+  truncated?: boolean;
+}
+
+export interface DirtyFileState {
+  content: string;
+  baseVersion?: string;
+  externalChanged?: boolean;
+}
+
+export const PINNED_TAB_COUNT = 4;
+
+export const DEFAULT_PINNED_TABS: PaneTab[] = [
+  { kind: "pending" },
+  { kind: "library" },
+  { kind: "backlog" },
+  { kind: "files" },
+];
+
+export function makeDefaultTabsState(): TabsState {
+  return {
+    tabs: DEFAULT_PINNED_TABS.map((t) => ({ ...t })),
+    active: 0,
+    open: true,
+    updatedAt: 0,
+  };
+}
+
+export function contextKeyOf(view: ActiveView): string {
+  if (view.kind === "pal") return `pal:${view.palId}`;
+  if (view.kind === "workspace") return `ws:${view.workspaceId}`;
+  return "palo";
+}
+
+export function scopeKeyOf(scope?: FileScope): string {
+  if (!scope) return "palo";
+  if (scope.kind === "pal") return `pal:${scope.id}`;
+  if (scope.kind === "folder") return `folder:${scope.id}`;
+  if (scope.kind === "artifact") return `artifact:${scope.id}`;
+  return scope.kind;
+}
+
+export function previewKeyOf(
+  kind: "artifact" | "file",
+  pathOrId: string,
+  scope?: FileScope,
+): string {
+  if (kind === "artifact") return `artifact:${pathOrId}`;
+  return `file:${scopeKeyOf(scope)}:${pathOrId}`;
+}
+
+export function tabToInspectorTab(tab: PaneTab | undefined): InspectorTab {
+  if (!tab) return "pending";
+  if (tab.kind === "pending" || tab.kind === "library" || tab.kind === "backlog" || tab.kind === "files") {
+    return tab.kind;
+  }
+  return "preview";
+}
+
+function normalizeTabsState(raw: TabsState | undefined): TabsState {
+  if (!raw || !Array.isArray(raw.tabs)) return makeDefaultTabsState();
+  const hasPinned =
+    raw.tabs.length >= PINNED_TAB_COUNT &&
+    raw.tabs[0]?.kind === "pending" &&
+    raw.tabs[1]?.kind === "library" &&
+    raw.tabs[2]?.kind === "backlog" &&
+    raw.tabs[3]?.kind === "files";
+  const tabs = hasPinned
+    ? raw.tabs
+    : [
+        ...DEFAULT_PINNED_TABS.map((t) => ({ ...t })),
+        ...raw.tabs.filter(
+          (t) =>
+            t.kind !== "pending" &&
+            t.kind !== "library" &&
+            t.kind !== "backlog" &&
+            t.kind !== "files",
+        ),
+      ];
+  const active = Math.max(0, Math.min(raw.active ?? 0, tabs.length - 1));
+  return { tabs, active, open: raw.open !== false, updatedAt: raw.updatedAt ?? 0 };
+}
+
+function resolvePreviewItemForTab(
+  tab: PaneTab | undefined,
+  previewCache: Record<string, PreviewState>,
+): PreviewState | null {
+  if (!tab) return null;
+  if (tab.kind === "artifact" && typeof tab.path === "string") {
+    return previewCache[previewKeyOf("artifact", tab.path)] ?? null;
+  }
+  if (tab.kind === "preview" && typeof tab.path === "string") {
+    const scope = tab.scope as FileScope | undefined;
+    return previewCache[previewKeyOf("file", tab.path, scope)] ?? null;
+  }
+  return null;
 }
 
 export interface CreateDialogState {
@@ -248,6 +352,10 @@ export interface AppState {
   inspectorWidth: number;
   inspectorTab: InspectorTab;
   previewItem: PreviewState | null;
+  workbenchTabs: Record<string, TabsState>;
+  previewCache: Record<string, PreviewState>;
+  dirtyFiles: Record<string, DirtyFileState>;
+  favoriteFolders: OwnerFolder[];
   activePanes: Record<string, string>;
   zoomedPanes: Record<string, string | null>;
   docCache: Record<string, PreviewState>;
@@ -324,6 +432,10 @@ export interface AppState {
   setInspectorWidth: (width: number, persist?: boolean) => void;
   resetInspectorWidth: () => void;
   setInspectorTab: (tab: InspectorTab) => void;
+  activateContextTab: (index: number) => void;
+  closeContextTab: (index: number) => void;
+  openWebTab: (url?: string) => void;
+  updateWebTab: (index: number, patch: { url?: string; title?: string }) => void;
   closePreviewTab: () => void;
   openPreviewState: (preview: PreviewState) => void;
   setActivePane: (workspaceId: string, paneId: string) => void;
@@ -494,14 +606,33 @@ export interface AppState {
   startBacklog: (id: string, agent?: string) => Promise<void>;
   toggleBacklogDone: (id: string, done: boolean) => Promise<void>;
   moveBacklog: (id: string, to: number) => Promise<void>;
+  updateBacklog: (id: string, patch: { text?: string; note?: string }) => Promise<void>;
+  assignBacklog: (id: string, agent: string | null) => Promise<void>;
   removeBacklog: (id: string) => Promise<void>;
+  restoreBacklog: (item: BacklogItem, to: number) => Promise<void>;
 
   // Artifacts & files
   openArtifactPreview: (artifact: Artifact) => Promise<void>;
+  loadArtifactPreview: (id: string) => Promise<PreviewState | null>;
   togglePinArtifact: (id: string, pinned: boolean) => Promise<void>;
+  keepFileAsArtifact: (scope: FileScope, path: string, title?: string) => Promise<Artifact | null>;
+  removeArtifact: (id: string) => Promise<void>;
   loadFiles: (scope: FileScope, path?: string) => Promise<void>;
   searchFiles: (query: string) => Promise<void>;
   openFilePreview: (scope: FileScope, path: string) => Promise<void>;
+  loadFilePreview: (scope: FileScope, path: string) => Promise<PreviewState | null>;
+  reloadFilePreview: (scope: FileScope, path: string) => Promise<PreviewState | null>;
+  setFileDraft: (cacheKey: string, content: string, baseVersion?: string) => void;
+  discardFileDraft: (cacheKey: string) => void;
+  saveFileDraft: (
+    scope: FileScope,
+    path: string,
+    content: string,
+    baseVersion?: string,
+    force?: boolean,
+  ) => Promise<FileWriteResult>;
+  watchFile: (scope: FileScope, path: string) => Promise<void>;
+  unwatchFile: (scope: FileScope, path: string) => Promise<void>;
   openFileLink: (path: string, palId?: string) => Promise<void>;
 }
 
@@ -532,6 +663,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   inspectorWidth: initialInspectorWidth,
   inspectorTab: "pending",
   previewItem: null,
+  workbenchTabs: {},
+  previewCache: {},
+  dirtyFiles: {},
+  favoriteFolders: [],
   activePanes: {},
   zoomedPanes: {},
   docCache: {},
@@ -755,13 +890,119 @@ export const useAppStore = create<AppState>((set, get) => ({
       unsubs.push(
         client.onEvent("artifact.updated", (raw) => {
           const updated = raw as Artifact;
-          set((state) => ({
-            artifacts: state.artifacts.map((a) => (a.id === updated.id ? updated : a)),
-            previewItem:
-              state.previewItem?.kind === "artifact" && state.previewItem.id === updated.id
-                ? { ...state.previewItem, pinned: updated.pinned }
-                : state.previewItem,
-          }));
+          set((state) => {
+            const exists = state.artifacts.some((a) => a.id === updated.id);
+            const artKey = previewKeyOf("artifact", updated.id);
+            const cached = state.previewCache[artKey];
+            return {
+              artifacts: exists
+                ? state.artifacts.map((a) => (a.id === updated.id ? updated : a))
+                : [updated, ...state.artifacts],
+              previewCache: cached
+                ? { ...state.previewCache, [artKey]: { ...cached, pinned: updated.pinned, title: updated.title } }
+                : state.previewCache,
+              previewItem:
+                state.previewItem?.kind === "artifact" && state.previewItem.id === updated.id
+                  ? { ...state.previewItem, pinned: updated.pinned, title: updated.title }
+                  : state.previewItem,
+            };
+          });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("artifact.removed", (raw) => {
+          const ev = raw as { id?: string };
+          const id = ev?.id;
+          if (!id) return;
+          set((state) => {
+            const nextArtifacts = state.artifacts.filter((a) => a.id !== id);
+            const nextTabsMap: Record<string, TabsState> = {};
+            for (const [key, ts] of Object.entries(state.workbenchTabs)) {
+              const filtered = ts.tabs.filter(
+                (t) => !(t.kind === "artifact" && t.path === id),
+              );
+              const active = Math.max(0, Math.min(ts.active, filtered.length - 1));
+              nextTabsMap[key] = { ...ts, tabs: filtered, active };
+            }
+            const nextCache = { ...state.previewCache };
+            delete nextCache[previewKeyOf("artifact", id)];
+            const activeTs = nextTabsMap[contextKeyOf(state.activeView)] ?? makeDefaultTabsState();
+            return {
+              artifacts: nextArtifacts,
+              workbenchTabs: nextTabsMap,
+              previewCache: nextCache,
+              inspectorOpen: activeTs.open,
+              inspectorTab: tabToInspectorTab(activeTs.tabs[activeTs.active]),
+              previewItem: resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache),
+            };
+          });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("workbench.updated", (raw) => {
+          const ev = raw as { key?: string; state?: TabsState | null };
+          if (!ev?.key || !ev.state) return;
+          const normalized = normalizeTabsState(ev.state);
+          set((state) => {
+            const nextMap = { ...state.workbenchTabs, [ev.key!]: normalized };
+            if (ev.key !== contextKeyOf(state.activeView)) {
+              return { workbenchTabs: nextMap };
+            }
+            return {
+              workbenchTabs: nextMap,
+              inspectorOpen: normalized.open,
+              inspectorTab: tabToInspectorTab(normalized.tabs[normalized.active]),
+              previewItem: resolvePreviewItemForTab(
+                normalized.tabs[normalized.active],
+                state.previewCache,
+              ),
+            };
+          });
+        }),
+      );
+
+      unsubs.push(
+        client.onEvent("files.changed", (raw) => {
+          const ev = raw as FileChangedEvent;
+          if (!ev?.path) return;
+          const cacheKey = previewKeyOf("file", ev.path, ev.scope);
+          const dirty = get().dirtyFiles[cacheKey];
+          if (dirty) {
+            set((state) => ({
+              dirtyFiles: {
+                ...state.dirtyFiles,
+                [cacheKey]: { ...dirty, externalChanged: true },
+              },
+            }));
+            return;
+          }
+          if (!get().previewCache[cacheKey]) return;
+          void client
+            .call<FileReadResult>("files.read", { scope: ev.scope, path: ev.path })
+            .then((res) => {
+              set((state) => {
+                const prev = state.previewCache[cacheKey];
+                if (!prev || state.dirtyFiles[cacheKey]) return state;
+                const nextPreview: PreviewState = {
+                  ...prev,
+                  content: res.content,
+                  version: res.version,
+                  mediaType: res.mediaType,
+                  syncedAt: Date.now(),
+                };
+                const nextCache = { ...state.previewCache, [cacheKey]: nextPreview };
+                const activeTs = state.workbenchTabs[contextKeyOf(state.activeView)];
+                return {
+                  previewCache: nextCache,
+                  previewItem: activeTs
+                    ? resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache)
+                    : state.previewItem,
+                };
+              });
+            })
+            .catch(() => {});
         }),
       );
 
@@ -784,7 +1025,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       await client.start();
 
-      const [hello, sync, palsRes, usageRes, devRes, earlierRes, cmdRes, sugRes] =
+      const [hello, sync, palsRes, usageRes, devRes, earlierRes, cmdRes, sugRes, favRes] =
         await Promise.all([
           client.call<HelloResult>("hello", { client: "web", locale: "zh-CN" }),
           client.call<SyncResult>("sync"),
@@ -798,6 +1039,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           client
             .call<{ suggestions: SuggestionItem[] }>("suggestions.list")
             .catch(() => ({ suggestions: [] })),
+          client
+            .call<{ folders: OwnerFolder[] }>("files.folders.list")
+            .catch(() => ({ folders: [] })),
         ]);
 
       // Preload history for all seeded pals so split view renders instantly
@@ -824,11 +1068,18 @@ export const useAppStore = create<AppState>((set, get) => ({
         : getThemePreset(sync.settings.color).id;
       applyThemeToDocument(resolvedTheme, get().colorMode);
 
-      const tabsState = await client.call<{
-        tabs: Array<{ kind: string }>;
-        active: number;
-        open: boolean;
-      }>("workbench.tabs.get", { key: "main" });
+      const allTabsRes = await client
+        .call<{ states?: Record<string, TabsState> }>("workbench.tabs.get")
+        .catch(() => ({ states: {} as Record<string, TabsState> }));
+      const mergedTabs: Record<string, TabsState> = {};
+      for (const [k, v] of Object.entries(sync.workbenchTabs ?? {})) {
+        mergedTabs[k] = normalizeTabsState(v);
+      }
+      for (const [k, v] of Object.entries(allTabsRes.states ?? {})) {
+        mergedTabs[k] = normalizeTabsState(v);
+      }
+      if (!mergedTabs.palo) mergedTabs.palo = makeDefaultTabsState();
+      const initTs = mergedTabs.palo;
 
       set({
         connected: true,
@@ -855,8 +1106,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         approvals: sync.approvals,
         questions: sync.questions,
         artifacts: sync.artifacts,
+        favoriteFolders: favRes.folders ?? [],
+        workbenchTabs: mergedTabs,
         themeId: resolvedTheme,
-        inspectorOpen: tabsState.open,
+        inspectorOpen: initTs.open,
+        inspectorTab: tabToInspectorTab(initTs.tabs[initTs.active]),
       });
 
       // Load default backlog & files for the right inspector
@@ -871,13 +1125,33 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectAssistant: () => {
-    set({ activeView: { kind: "assistant" }, activeBacklogFolder: ASSISTANT_FOLDER });
+    set((state) => {
+      const ts = state.workbenchTabs.palo ?? makeDefaultTabsState();
+      return {
+        activeView: { kind: "assistant" },
+        activeBacklogFolder: ASSISTANT_FOLDER,
+        fileScope: { kind: "palo" },
+        inspectorOpen: ts.open,
+        inspectorTab: tabToInspectorTab(ts.tabs[ts.active]),
+        previewItem: resolvePreviewItemForTab(ts.tabs[ts.active], state.previewCache),
+      };
+    });
     void get().loadBacklog(ASSISTANT_FOLDER);
+    void get().loadFiles({ kind: "palo" }, "");
   },
 
   selectWorkspace: (workspaceId) => {
     const ws = get().workspaces.find((w) => w.id === workspaceId);
-    set({ activeView: { kind: "workspace", workspaceId } });
+    const key = `ws:${workspaceId}`;
+    set((state) => {
+      const ts = state.workbenchTabs[key] ?? makeDefaultTabsState();
+      return {
+        activeView: { kind: "workspace", workspaceId },
+        inspectorOpen: ts.open,
+        inspectorTab: tabToInspectorTab(ts.tabs[ts.active]),
+        previewItem: resolvePreviewItemForTab(ts.tabs[ts.active], state.previewCache),
+      };
+    });
     if (ws) {
       for (const mid of ws.memberIds) {
         if (!get().palMessages[mid]) {
@@ -899,7 +1173,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectPal: (palId) => {
     const pal = get().pals.find((p) => p.id === palId);
-    set({ activeView: { kind: "pal", palId } });
+    const key = `pal:${palId}`;
+    set((state) => {
+      const ts = state.workbenchTabs[key] ?? makeDefaultTabsState();
+      return {
+        activeView: { kind: "pal", palId },
+        inspectorOpen: ts.open,
+        inspectorTab: tabToInspectorTab(ts.tabs[ts.active]),
+        previewItem: resolvePreviewItemForTab(ts.tabs[ts.active], state.previewCache),
+      };
+    });
     void get().loadPalHistory(palId);
     void get().loadPalDetail(palId);
     if (pal) {
@@ -925,18 +1208,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     writeStorage("palo.sidebarWidth", String(DEFAULT_SIDEBAR_WIDTH));
   },
   setInspectorOpen: (open) => {
-    set({ inspectorOpen: open });
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    const next: TabsState = { ...prev, open, updatedAt: Date.now() };
+    set((state) => ({
+      workbenchTabs: { ...state.workbenchTabs, [key]: next },
+      inspectorOpen: open,
+    }));
     if (activeClient) {
       void activeClient.call("workbench.tabs.set", {
-        key: "main",
-        open,
-        tabs: [
-          { kind: "pending" },
-          { kind: "library" },
-          { kind: "backlog" },
-          { kind: "files" },
-        ],
-        active: 0,
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
       });
     }
   },
@@ -950,18 +1234,190 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ inspectorWidth: DEFAULT_INSPECTOR_WIDTH });
     writeStorage("palo.inspectorWidth", String(DEFAULT_INSPECTOR_WIDTH));
   },
-  setInspectorTab: (tab) => set({ inspectorTab: tab, inspectorOpen: true }),
-  closePreviewTab: () =>
-    set((s) => ({
-      previewItem: null,
-      inspectorTab: s.inspectorTab === "preview" ? "library" : s.inspectorTab,
-    })),
-  openPreviewState: (preview) =>
-    set({
+  setInspectorTab: (tab) => {
+    if (tab === "preview") {
+      const key = contextKeyOf(get().activeView);
+      const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+      const idx = prev.tabs.findIndex(
+        (t) => t.kind === "preview" || t.kind === "artifact" || t.kind === "web",
+      );
+      if (idx >= 0) {
+        get().activateContextTab(idx);
+      } else {
+        get().setInspectorOpen(true);
+      }
+      return;
+    }
+    const pinnedIdx = DEFAULT_PINNED_TABS.findIndex((t) => t.kind === tab);
+    get().activateContextTab(pinnedIdx >= 0 ? pinnedIdx : 0);
+  },
+  activateContextTab: (index) => {
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    const active = Math.max(0, Math.min(index, prev.tabs.length - 1));
+    const next: TabsState = { ...prev, active, open: true, updatedAt: Date.now() };
+    set((state) => ({
+      workbenchTabs: { ...state.workbenchTabs, [key]: next },
+      inspectorOpen: true,
+      inspectorTab: tabToInspectorTab(next.tabs[active]),
+      previewItem: resolvePreviewItemForTab(next.tabs[active], state.previewCache),
+    }));
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
+      });
+    }
+  },
+  closeContextTab: (index) => {
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    if (index < PINNED_TAB_COUNT || index >= prev.tabs.length) return;
+    const closing = prev.tabs[index];
+    const nextTabs = prev.tabs.filter((_, i) => i !== index);
+    let nextActive = prev.active;
+    if (index < prev.active) nextActive = prev.active - 1;
+    else if (index === prev.active) nextActive = Math.max(0, Math.min(index, nextTabs.length - 1));
+    const next: TabsState = {
+      ...prev,
+      tabs: nextTabs,
+      active: nextActive,
+      updatedAt: Date.now(),
+    };
+    set((state) => {
+      const nextDirty = { ...state.dirtyFiles };
+      if (closing?.kind === "preview" && typeof closing.path === "string") {
+        delete nextDirty[
+          previewKeyOf("file", closing.path, closing.scope as FileScope | undefined)
+        ];
+      }
+      return {
+        workbenchTabs: { ...state.workbenchTabs, [key]: next },
+        dirtyFiles: nextDirty,
+        inspectorTab: tabToInspectorTab(next.tabs[nextActive]),
+        previewItem: resolvePreviewItemForTab(next.tabs[nextActive], state.previewCache),
+      };
+    });
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
+      });
+    }
+  },
+  openWebTab: (url = "") => {
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    const cleaned = url.trim();
+    const title = (() => {
+      if (!cleaned) return "新网页";
+      try {
+        return new URL(cleaned).hostname || cleaned;
+      } catch {
+        return cleaned;
+      }
+    })();
+    const tab: PaneTab = {
+      kind: "web",
+      id: `web_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      url: cleaned,
+      title,
+    };
+    const nextTabs = [...prev.tabs, tab];
+    const active = nextTabs.length - 1;
+    const next: TabsState = { ...prev, tabs: nextTabs, active, open: true, updatedAt: Date.now() };
+    set((state) => ({
+      workbenchTabs: { ...state.workbenchTabs, [key]: next },
       inspectorOpen: true,
       inspectorTab: "preview",
-      previewItem: preview,
-    }),
+      previewItem: null,
+    }));
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
+      });
+    }
+  },
+  updateWebTab: (index, patch) => {
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    if (!prev.tabs[index] || prev.tabs[index].kind !== "web") return;
+    const nextTabs = prev.tabs.map((t, i) =>
+      i === index ? { ...t, ...patch } : t,
+    );
+    const next: TabsState = { ...prev, tabs: nextTabs, updatedAt: Date.now() };
+    set((state) => ({
+      workbenchTabs: { ...state.workbenchTabs, [key]: next },
+    }));
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
+      });
+    }
+  },
+  closePreviewTab: () => {
+    const key = contextKeyOf(get().activeView);
+    const ts = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    if (ts.active >= PINNED_TAB_COUNT) {
+      get().closeContextTab(ts.active);
+    } else {
+      get().setInspectorTab("library");
+    }
+  },
+  openPreviewState: (preview) => {
+    const key = contextKeyOf(get().activeView);
+    const prev = get().workbenchTabs[key] ?? makeDefaultTabsState();
+    const isArtifact = preview.kind === "artifact" && Boolean(preview.id);
+    const tabPath = isArtifact ? preview.id! : preview.path;
+    const scope = preview.scope ?? get().fileScope;
+    const cacheKey = isArtifact
+      ? previewKeyOf("artifact", tabPath)
+      : previewKeyOf("file", preview.path, scope);
+    const cachedPreview: PreviewState = isArtifact ? preview : { ...preview, scope };
+    const existingIdx = prev.tabs.findIndex((t) =>
+      isArtifact
+        ? t.kind === "artifact" && t.path === tabPath
+        : t.kind === "preview" &&
+          t.path === preview.path &&
+          scopeKeyOf(t.scope as FileScope | undefined) === scopeKeyOf(scope),
+    );
+    const nextTabs =
+      existingIdx >= 0
+        ? prev.tabs
+        : [
+            ...prev.tabs,
+            isArtifact
+              ? ({ kind: "artifact", path: tabPath, title: preview.title } satisfies PaneTab)
+              : ({ kind: "preview", path: preview.path, title: preview.title, scope } satisfies PaneTab),
+          ];
+    const active = existingIdx >= 0 ? existingIdx : nextTabs.length - 1;
+    const next: TabsState = { ...prev, tabs: nextTabs, active, open: true, updatedAt: Date.now() };
+    set((state) => ({
+      previewCache: { ...state.previewCache, [cacheKey]: cachedPreview },
+      workbenchTabs: { ...state.workbenchTabs, [key]: next },
+      inspectorOpen: true,
+      inspectorTab: "preview",
+      previewItem: cachedPreview,
+    }));
+    if (activeClient) {
+      void activeClient.call("workbench.tabs.set", {
+        key,
+        open: next.open,
+        tabs: next.tabs,
+        active: next.active,
+      });
+    }
+  },
   setActivePane: (workspaceId, paneId) => {
     const prev = get().activePanes[workspaceId];
     if (prev === paneId) return;
@@ -1459,7 +1915,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   listFavoriteFolders: async () => {
     if (!activeClient) return [];
     const res = await activeClient.call<{ folders: OwnerFolder[] }>("files.folders.list");
-    return res.folders ?? [];
+    const folders = res.folders ?? [];
+    set({ favoriteFolders: folders });
+    return folders;
   },
 
   browseFolders: async (path, showHidden = false) => {
@@ -1477,12 +1935,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     const res = await activeClient.call<{ folder: OwnerFolder }>("files.folders.add", {
       path,
     });
+    set((s) => ({
+      favoriteFolders: s.favoriteFolders.some((f) => f.id === res.folder.id)
+        ? s.favoriteFolders
+        : [...s.favoriteFolders, res.folder],
+    }));
     return res.folder;
   },
 
   removeFavoriteFolder: async (id) => {
     if (!activeClient) return;
     await activeClient.call("files.folders.remove", { id });
+    set((s) => ({
+      favoriteFolders: s.favoriteFolders.filter((f) => f.id !== id),
+    }));
   },
 
   reorderSidebar: async (kind, ids) => {
@@ -1558,11 +2024,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   openPalFilesInInspector: async (palId) => {
-    set({
-      inspectorOpen: true,
-      inspectorTab: "files",
-      fileScope: { kind: "pal", id: palId },
-    });
+    set({ fileScope: { kind: "pal", id: palId } });
+    get().setInspectorTab("files");
     await get().loadFiles({ kind: "pal", id: palId }, "");
   },
 
@@ -1965,6 +2428,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
+  updateBacklog: async (id, patch) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.update", {
+      folder: get().activeBacklogFolder,
+      id,
+      ...patch,
+    });
+  },
+
+  assignBacklog: async (id, agent) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.assign", {
+      folder: get().activeBacklogFolder,
+      id,
+      agent,
+    });
+  },
+
   removeBacklog: async (id) => {
     if (!activeClient) return;
     await activeClient.call("backlog.remove", {
@@ -1973,29 +2454,86 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  openArtifactPreview: async (artifact) => {
+  restoreBacklog: async (item, to) => {
     if (!activeClient) return;
-    const res = await activeClient.call<ArtifactReadResult>("artifact.read", {
-      id: artifact.id,
+    await activeClient.call("backlog.restore", {
+      folder: get().activeBacklogFolder,
+      item,
+      to,
     });
-    set({
-      inspectorOpen: true,
-      inspectorTab: "preview",
-      previewItem: {
-        kind: "artifact",
-        id: artifact.id,
-        path: res.path,
-        title: artifact.title,
-        content: res.content,
-        mediaType: res.mediaType,
-        pinned: artifact.pinned,
-      },
-    });
+  },
+
+  loadArtifactPreview: async (id) => {
+    if (!activeClient) return null;
+    const artifact = get().artifacts.find((a) => a.id === id);
+    const res = await activeClient.call<ArtifactReadResult>("artifact.read", { id });
+    const preview: PreviewState = {
+      kind: "artifact",
+      id,
+      path: res.path,
+      title: artifact?.title ?? res.path.split("/").pop() ?? id,
+      content: res.content,
+      mediaType: res.mediaType,
+      pinned: artifact?.pinned,
+    };
+    const cacheKey = previewKeyOf("artifact", id);
+    set((s) => ({
+      previewCache: { ...s.previewCache, [cacheKey]: preview },
+      previewItem:
+        s.previewItem?.kind === "artifact" && s.previewItem.id === id
+          ? preview
+          : s.previewItem,
+    }));
+    return preview;
+  },
+
+  openArtifactPreview: async (artifact) => {
+    const preview = await get().loadArtifactPreview(artifact.id);
+    if (preview) {
+      get().openPreviewState(preview);
+    }
   },
 
   togglePinArtifact: async (id, pinned) => {
     if (!activeClient) return;
     await activeClient.call("artifact.pin", { id, pinned });
+  },
+
+  keepFileAsArtifact: async (scope, path, title) => {
+    if (!activeClient) return null;
+    const rel = path.replace(/^\/+/, "");
+    let fullPath = rel.startsWith("/") ? rel : "";
+    if (!fullPath) {
+      if (scope.kind === "palo" || scope.kind === "home" || scope.kind === "artifact") {
+        fullPath = `${ASSISTANT_FOLDER}/${rel}`;
+      } else if (scope.kind === "pal") {
+        const pal = get().pals.find((p) => p.id === scope.id);
+        fullPath = `${pal?.cwd ?? DEFAULT_PAL_FOLDER}/${rel}`;
+      } else if (scope.kind === "folder") {
+        const fav = get().favoriteFolders.find((f) => f.id === scope.id);
+        fullPath = `${fav?.path ?? DEFAULT_PAL_FOLDER}/${rel}`;
+      } else {
+        fullPath = `${DEFAULT_PAL_FOLDER}/${rel}`;
+      }
+    }
+    const view = get().activeView;
+    const source =
+      scope.kind === "pal"
+        ? scope.id
+        : view.kind === "pal"
+          ? view.palId
+          : "palo";
+    const res = await activeClient.call<{ artifact: Artifact }>("artifact.keep", {
+      path: fullPath,
+      title: title ?? rel.split("/").pop(),
+      source,
+    });
+    return res.artifact;
+  },
+
+  removeArtifact: async (id) => {
+    if (!activeClient) return;
+    await activeClient.call("artifact.remove", { id });
   },
 
   loadFiles: async (scope, path = "") => {
@@ -2026,21 +2564,128 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ fileSearchResults: res.hits });
   },
 
-  openFilePreview: async (scope, path) => {
-    if (!activeClient) return;
+  loadFilePreview: async (scope, path) => {
+    if (!activeClient) return null;
     const res = await activeClient.call<FileReadResult>("files.read", { scope, path });
     const name = path.split("/").pop() ?? path;
-    set({
-      inspectorOpen: true,
-      inspectorTab: "preview",
-      previewItem: {
-        kind: "file",
-        path: res.path,
-        title: name,
-        content: res.content,
-        mediaType: res.mediaType,
-      },
+    const preview: PreviewState = {
+      kind: "file",
+      path: res.path,
+      title: name,
+      content: res.content,
+      mediaType: res.mediaType,
+      scope,
+      version: res.version,
+      binary: res.binary,
+      truncated: res.truncated,
+    };
+    const cacheKey = previewKeyOf("file", res.path, scope);
+    set((s) => ({
+      previewCache: { ...s.previewCache, [cacheKey]: preview },
+      previewItem:
+        s.previewItem?.kind === "file" &&
+        s.previewItem.path === res.path &&
+        scopeKeyOf(s.previewItem.scope) === scopeKeyOf(scope)
+          ? preview
+          : s.previewItem,
+    }));
+    return preview;
+  },
+
+  reloadFilePreview: async (scope, path) => {
+    const preview = await get().loadFilePreview(scope, path);
+    if (preview) {
+      const cacheKey = previewKeyOf("file", preview.path, scope);
+      set((s) => {
+        const nextDirty = { ...s.dirtyFiles };
+        delete nextDirty[cacheKey];
+        return { dirtyFiles: nextDirty };
+      });
+    }
+    return preview;
+  },
+
+  openFilePreview: async (scope, path) => {
+    const preview = await get().loadFilePreview(scope, path);
+    if (preview) {
+      get().openPreviewState(preview);
+    }
+  },
+
+  setFileDraft: (cacheKey, content, baseVersion) =>
+    set((s) => {
+      const cached = s.previewCache[cacheKey];
+      if (cached && cached.content === content && !s.dirtyFiles[cacheKey]?.externalChanged) {
+        const nextDirty = { ...s.dirtyFiles };
+        delete nextDirty[cacheKey];
+        return { dirtyFiles: nextDirty };
+      }
+      return {
+        dirtyFiles: {
+          ...s.dirtyFiles,
+          [cacheKey]: {
+            content,
+            baseVersion: baseVersion ?? s.dirtyFiles[cacheKey]?.baseVersion ?? cached?.version,
+            externalChanged: s.dirtyFiles[cacheKey]?.externalChanged,
+          },
+        },
+      };
+    }),
+
+  discardFileDraft: (cacheKey) =>
+    set((s) => {
+      const nextDirty = { ...s.dirtyFiles };
+      delete nextDirty[cacheKey];
+      return { dirtyFiles: nextDirty };
+    }),
+
+  saveFileDraft: async (scope, path, content, baseVersion, force = false) => {
+    if (!activeClient) throw new Error("未连接到主机");
+    const res = await activeClient.call<FileWriteResult>("files.write", {
+      scope,
+      path,
+      content,
+      baseVersion: force ? "" : baseVersion ?? "",
     });
+    const cacheKey = previewKeyOf("file", path, scope);
+    set((s) => {
+      const prev = s.previewCache[cacheKey];
+      const nextPreview: PreviewState = prev
+        ? { ...prev, content, version: res.version, syncedAt: Date.now() }
+        : {
+            kind: "file",
+            path,
+            title: path.split("/").pop() ?? path,
+            content,
+            mediaType: "text/plain",
+            scope,
+            version: res.version,
+            syncedAt: Date.now(),
+          };
+      const nextDirty = { ...s.dirtyFiles };
+      delete nextDirty[cacheKey];
+      return {
+        previewCache: { ...s.previewCache, [cacheKey]: nextPreview },
+        dirtyFiles: nextDirty,
+        previewItem:
+          s.previewItem?.kind === "file" &&
+          s.previewItem.path === path &&
+          scopeKeyOf(s.previewItem.scope) === scopeKeyOf(scope)
+            ? nextPreview
+            : s.previewItem,
+      };
+    });
+    return res;
+  },
+
+  watchFile: async (scope, path) => {
+    if (!activeClient) return;
+    await activeClient.call("files.watch", { scope, path }).catch(() => {});
+  },
+
+  unwatchFile: async (scope, path) => {
+    if (!activeClient) return;
+    await activeClient.call("files.unwatch", { scope, path }).catch(() => {});
   },
 
   openFileLink: async (path, palId) => {

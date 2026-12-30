@@ -193,6 +193,7 @@ export class DemoHost {
   private favoriteFolders: OwnerFolder[] = [];
   private browseDirs: string[] = [];
   private autoNamedPals = new Set<string>();
+  private fileWatches = new Map<string, { scope: FileScope; path: string; root: string }>();
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -1033,6 +1034,19 @@ export class DemoHost {
         view: "file",
       },
       {
+        id: "art-blog-toc",
+        title: "博客文章页目录交互方案",
+        type: "markdown",
+        mainFile: "blog-toc.md",
+        pinned: false,
+        folder: "官网改版",
+        source: "pal-blog",
+        updatedAt: now - 26 * min,
+        files: [{ path: "blog-toc.md", size: 1280 }],
+        path: `${ASSISTANT_FOLDER}/artifacts/blog-toc.md`,
+        view: "file",
+      },
+      {
         id: "art-weekly",
         title: "12 月第 4 周周报草稿",
         type: "markdown",
@@ -1074,6 +1088,16 @@ export class DemoHost {
 - [x] 空态文案清晰，无多余边框分割线
 - [ ] 构建与 \`list-page.spec.ts\` 自动化回归通过
 - [ ] 深色模式下检查辅助文字对比度
+`,
+    });
+
+    this.artifactContents.set("art-blog-toc", {
+      mediaType: "text/markdown",
+      content: `# 博客文章页目录交互方案
+
+- **宽屏模式**：右侧固定 200px 目录，滚动时高亮当前小节。
+- **窄屏模式**：收纳为顶栏胶囊下拉按钮，不挤压正文行宽。
+- **辅助功能**：支持阅读预计时长、代码块一键复制与标题锚点链接。
 `,
     });
 
@@ -1239,6 +1263,66 @@ export class DemoHost {
           mediaType: "text/markdown",
           mtime: now - 3 * hour,
           content: `# 列表页规范\n\n1. 所有间距采用 8 的倍数。\n2. 表头默认隐藏多余边框，用背景明暗分层。\n3. 空列表显示简短引导语。\n`,
+        },
+      ],
+      [
+        "docs/preview.html",
+        {
+          mediaType: "text/html",
+          mtime: now - 45 * min,
+          content: `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f6f6f9; color: #1a1a22; padding: 20px; }
+    .card { background: #fff; border-radius: 22px; padding: 20px; box-shadow: 0 8px 24px rgba(17,17,26,0.06); }
+    .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; background: #fce7f3; color: #be185d; font-size: 12px; font-weight: 600; }
+    h2 { margin: 12px 0 8px; font-size: 18px; }
+    p { margin: 0 0 14px; font-size: 13px; color: #5b5d6b; line-height: 1.6; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .stat { background: #f3f4f7; border-radius: 14px; padding: 10px 12px; }
+    .stat strong { display: block; font-size: 16px; }
+    .stat span { font-size: 11px; color: #7b7e8e; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="pill">HTML 富预览</span>
+    <h2>官网列表页改版卡片</h2>
+    <p>所有间距采用 8 的倍数，取消多余边线，用柔和明暗层级与胶囊标签突出重点。</p>
+    <div class="grid">
+      <div class="stat"><strong>12 ms</strong><span>排序耗时</span></div>
+      <div class="stat"><strong>R22</strong><span>卡片圆角</span></div>
+      <div class="stat"><strong>0 线</strong><span>冗余分割</span></div>
+    </div>
+  </div>
+</body>
+</html>`,
+        },
+      ],
+      [
+        "docs/architecture.svg",
+        {
+          mediaType: "image/svg+xml",
+          mtime: now - 30 * min,
+          content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220" width="420" height="220">
+  <rect width="420" height="220" rx="20" fill="#f6f7fb"/>
+  <rect x="24" y="34" width="110" height="62" rx="16" fill="#ffffff" stroke="#e4e6ef"/>
+  <text x="79" y="61" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#1b1d28">Palo Web</text>
+  <text x="79" y="79" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#73768a">React 19 · Vite</text>
+  <rect x="155" y="34" width="110" height="62" rx="16" fill="#fce7f3" stroke="#f9a8d4"/>
+  <text x="210" y="61" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#9d174d">RPC + E2E</text>
+  <text x="210" y="79" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#be185d">Noise / Noble</text>
+  <rect x="286" y="34" width="110" height="62" rx="16" fill="#ffffff" stroke="#e4e6ef"/>
+  <text x="341" y="61" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#1b1d28">Mac Host</text>
+  <text x="341" y="79" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#73768a">Files · Pals</text>
+  <path d="M134 65 L155 65 M265 65 L286 65" stroke="#c7cad8" stroke-width="2" stroke-linecap="round"/>
+  <rect x="52" y="130" width="316" height="58" rx="16" fill="#ffffff" stroke="#e4e6ef"/>
+  <text x="210" y="156" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="600" fill="#1b1d28">右侧检查器 · 多标签同步</text>
+  <text x="210" y="174" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#73768a">等你 · 成果 · 待办 · 文件 · CodeMirror · WebTab</text>
+  <path d="M210 96 L210 130" stroke="#f472b6" stroke-width="2" stroke-dasharray="4 4"/>
+</svg>`,
         },
       ],
       [
@@ -1438,10 +1522,45 @@ export class DemoHost {
     if (scope.kind === "pal") {
       return this.pals.find((p) => p.id === scope.id)?.cwd ?? SITE_FOLDER;
     }
+    if (scope.kind === "folder") {
+      return this.favoriteFolders.find((f) => f.id === scope.id)?.path ?? SITE_FOLDER;
+    }
     if (scope.kind === "artifact") {
       return ASSISTANT_FOLDER;
     }
     return SITE_FOLDER;
+  }
+
+  private watchKeyOf(root: string, relPath: string): string {
+    return `${root}::${relPath}`;
+  }
+
+  simulateExternalFileChange(
+    scope: FileScope,
+    relPath: string,
+    nextContent: string,
+  ): void {
+    const normalized = relPath.replace(/^\/+/, "");
+    const root = this.scopeRoot(scope);
+    const map = this.virtualFiles.get(root);
+    if (!map) return;
+    const existing = map.get(normalized);
+    const mtime = Math.max(nowMs(), (existing?.mtime ?? 0) + 1);
+    map.set(normalized, {
+      content: nextContent,
+      mediaType: existing?.mediaType ?? "text/plain",
+      mtime,
+    });
+    const wKey = this.watchKeyOf(root, normalized);
+    const w = this.fileWatches.get(wKey);
+    if (w) {
+      this.emit("files.changed", {
+        scope: w.scope,
+        path: w.path,
+        size: nextContent.length,
+        mtime,
+      });
+    }
   }
 
   private backlogFolderFromParams(params: Record<string, unknown>): string {
@@ -2797,33 +2916,36 @@ export class DemoHost {
       }
 
       case "workbench.tabs.get": {
-        const key = String(p.key ?? "main");
-        const state =
-          this.tabStates.get(key) ?? {
-            tabs: [
-              { kind: "pending" },
-              { kind: "library" },
-              { kind: "backlog" },
-              { kind: "files" },
-            ],
-            active: 0,
-            open: true,
-            updatedAt: nowMs(),
-          };
-        return state;
+        if (typeof p.key === "string" && p.key) {
+          const key = p.key;
+          const state =
+            this.tabStates.get(key) ?? {
+              tabs: [
+                { kind: "pending" },
+                { kind: "library" },
+                { kind: "backlog" },
+                { kind: "files" },
+              ],
+              active: 0,
+              open: true,
+              updatedAt: nowMs(),
+            };
+          return { ...state, states: { [key]: state } };
+        }
+        return { states: Object.fromEntries(this.tabStates.entries()) };
       }
 
       case "workbench.tabs.set": {
-        const key = String(p.key ?? "main");
+        const key = String(p.key ?? "palo");
         const state: TabsState = {
           tabs: Array.isArray(p.tabs) ? (p.tabs as PaneTab[]) : [],
           active: typeof p.active === "number" ? p.active : 0,
           open: p.open !== false,
-          updatedAt: nowMs(),
+          updatedAt: Math.max(nowMs(), (this.tabStates.get(key)?.updatedAt ?? 0) + 1),
         };
         this.tabStates.set(key, state);
         this.emit("workbench.updated", { key, state });
-        return state;
+        return { ...state, state };
       }
 
       case "pending.list":
@@ -3098,13 +3220,25 @@ export class DemoHost {
         const id = String(p.id ?? "");
         const to = Number(p.to ?? 0);
         const b = this.ensureBacklog(folder);
-        const doing = b.items.filter((i) => i.state === "doing");
-        const queued = b.items.filter((i) => i.state === "queued");
-        const done = b.items.filter((i) => i.state === "done");
-        const fromIdx = queued.findIndex((i) => i.id === id);
-        if (fromIdx >= 0) {
-          const [item] = queued.splice(fromIdx, 1);
-          queued.splice(Math.max(0, Math.min(to, queued.length)), 0, item);
+        const targetIdx = b.items.findIndex((i) => i.id === id);
+        if (targetIdx >= 0) {
+          const [item] = b.items.splice(targetIdx, 1);
+          if (item.state !== "queued") {
+            if (item.state === "doing") {
+              delete item.pal;
+              delete item.palName;
+            }
+            item.state = "queued";
+            delete item.doneAt;
+          }
+          const doing = b.items.filter((i) => i.state === "doing");
+          const queued = b.items.filter((i) => i.state === "queued");
+          const done = b.items.filter((i) => i.state === "done");
+          const at = Math.max(
+            0,
+            Math.min(Number.isFinite(to) ? Math.floor(to) : queued.length, queued.length),
+          );
+          queued.splice(at, 0, item);
           b.items = [...doing, ...queued, ...done];
           this.emitBacklog(b);
         }
@@ -3136,11 +3270,24 @@ export class DemoHost {
         const id = String(p.id ?? "");
         const markDone = p.done !== false;
         const b = this.ensureBacklog(folder);
-        const item = b.items.find((i) => i.id === id);
-        if (!item) throw new Error("找不到这条待办");
-        item.state = markDone ? "done" : "queued";
-        item.doneAt = markDone ? nowMs() : undefined;
-        b.items = this.sortBacklogItems(b.items);
+        const targetIdx = b.items.findIndex((i) => i.id === id);
+        if (targetIdx < 0) throw new Error("找不到这条待办");
+        const [item] = b.items.splice(targetIdx, 1);
+        const doing = b.items.filter((i) => i.state === "doing");
+        const queued = b.items.filter((i) => i.state === "queued");
+        const done = b.items.filter((i) => i.state === "done");
+        if (markDone) {
+          item.state = "done";
+          item.doneAt = nowMs();
+          done.push(item);
+        } else {
+          item.state = "queued";
+          delete item.doneAt;
+          delete item.pal;
+          delete item.palName;
+          queued.unshift(item);
+        }
+        b.items = [...doing, ...queued, ...done];
         this.emitBacklog(b);
         return { backlog: b };
       }
@@ -3150,6 +3297,67 @@ export class DemoHost {
         const id = String(p.id ?? "");
         const b = this.ensureBacklog(folder);
         b.items = b.items.filter((i) => i.id !== id);
+        this.emitBacklog(b);
+        return { backlog: b };
+      }
+
+      case "backlog.update": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const b = this.ensureBacklog(folder);
+        const item = b.items.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这条待办");
+        if (typeof p.text === "string") {
+          const text = p.text.trim();
+          if (!text) throw new Error("待办内容不能为空");
+          item.text = text;
+        }
+        if (typeof p.note === "string") {
+          const note = p.note.trim();
+          if (note) item.note = note;
+          else delete item.note;
+        }
+        this.emitBacklog(b);
+        return { item: { ...item }, backlog: b };
+      }
+
+      case "backlog.assign": {
+        const folder = this.backlogFolderFromParams(p);
+        const id = String(p.id ?? "");
+        const agent = typeof p.agent === "string" && p.agent ? p.agent : null;
+        const b = this.ensureBacklog(folder);
+        const item = b.items.find((i) => i.id === id);
+        if (!item) throw new Error("找不到这条待办");
+        if (agent) {
+          const pal = this.pals.find((x) => x.id === agent);
+          item.pal = agent;
+          if (pal) item.palName = pal.name;
+          else delete item.palName;
+        } else {
+          delete item.pal;
+          delete item.palName;
+        }
+        this.emitBacklog(b);
+        return { backlog: b };
+      }
+
+      case "backlog.restore": {
+        const folder = this.backlogFolderFromParams(p);
+        const raw = p.item as BacklogItem | undefined;
+        const to = Number(p.to ?? 0);
+        if (!raw || !raw.id || !raw.text) throw new Error("无法恢复这条待办");
+        const b = this.ensureBacklog(folder);
+        if (b.items.some((i) => i.id === raw.id)) return { backlog: b };
+        const stateItems = b.items.filter((i) => i.state === raw.state);
+        const clamped = Math.max(0, Math.min(Number.isFinite(to) ? Math.floor(to) : stateItems.length, stateItems.length));
+        const anchor = stateItems[clamped];
+        if (anchor) {
+          const idx = b.items.indexOf(anchor);
+          b.items.splice(idx, 0, { ...raw });
+        } else {
+          b.items.push({ ...raw });
+        }
+        b.items = this.sortBacklogItems(b.items);
         this.emitBacklog(b);
         return { backlog: b };
       }
@@ -3179,6 +3387,86 @@ export class DemoHost {
         art.pinned = Boolean(p.pinned);
         this.emit("artifact.updated", art);
         return { artifact: art };
+      }
+
+      case "artifact.keep": {
+        const fullPath = String(p.path ?? "").trim();
+        if (!fullPath.startsWith("/")) throw new Error("文件路径无效");
+        let foundFile: VirtualFile | undefined;
+        let relName = basename(fullPath);
+        for (const [root, map] of this.virtualFiles.entries()) {
+          if (fullPath.startsWith(`${root}/`)) {
+            const rel = fullPath.slice(root.length + 1);
+            const f = map.get(rel);
+            if (f) {
+              foundFile = f;
+              relName = basename(rel);
+              break;
+            }
+          }
+        }
+        if (!foundFile) throw new Error("找不到要留存的文件");
+        const existing = this.artifacts.find((a) => a.path === fullPath);
+        const title =
+          (typeof p.title === "string" && p.title.trim()) ||
+          existing?.title ||
+          relName;
+        const source =
+          (typeof p.source === "string" && p.source.trim()) ||
+          existing?.source ||
+          "palo";
+        const ext = relName.split(".").pop()?.toLowerCase() ?? "";
+        const type =
+          ext === "md" || ext === "markdown"
+            ? "markdown"
+            : ext === "html" || ext === "htm"
+              ? "page"
+              : ext === "svg"
+                ? "image"
+                : "file";
+        if (existing) {
+          existing.title = title;
+          existing.source = source;
+          existing.updatedAt = nowMs();
+          this.artifactContents.set(existing.id, {
+            content: foundFile.content,
+            mediaType: foundFile.mediaType,
+          });
+          this.emit("artifact.updated", existing);
+          return { artifact: existing };
+        }
+        const id = this.nextId("art");
+        const folder = source === "palo" ? "设计" : this.pals.find((x) => x.id === source)?.name ?? "留存";
+        const artifact: Artifact = {
+          id,
+          title,
+          type,
+          mainFile: relName,
+          pinned: false,
+          folder,
+          source,
+          updatedAt: nowMs(),
+          files: [{ path: relName, size: foundFile.content.length }],
+          path: fullPath,
+          view: type === "page" ? "page" : "file",
+        };
+        this.artifacts.unshift(artifact);
+        this.artifactContents.set(id, {
+          content: foundFile.content,
+          mediaType: foundFile.mediaType,
+        });
+        this.emit("artifact.updated", artifact);
+        return { artifact };
+      }
+
+      case "artifact.remove": {
+        const id = String(p.id ?? "");
+        const prevLen = this.artifacts.length;
+        this.artifacts = this.artifacts.filter((a) => a.id !== id);
+        if (this.artifacts.length === prevLen) throw new Error("找不到这个成果");
+        this.artifactContents.delete(id);
+        this.emit("artifact.removed", { id });
+        return { ok: true };
       }
 
       case "files.list": {
@@ -3234,6 +3522,67 @@ export class DemoHost {
           truncated: false,
           binary: false,
         };
+      }
+
+      case "files.write": {
+        const scope = p.scope as FileScope | undefined;
+        const root = this.scopeRoot(scope);
+        const relPath = String(p.path ?? "").replace(/^\/+/, "");
+        const content = String(p.content ?? "");
+        const baseVersion = typeof p.baseVersion === "string" ? p.baseVersion : "";
+        const map = this.virtualFiles.get(root) ?? new Map<string, VirtualFile>();
+        const file = map.get(relPath);
+        if (!file) throw new Error(`找不到文件：${relPath}`);
+        if (baseVersion && String(file.mtime) !== baseVersion) {
+          throw new Error("文件已被外部修改，请重新加载再保存");
+        }
+        const mtime = Math.max(nowMs(), file.mtime + 1);
+        file.content = content;
+        file.mtime = mtime;
+        map.set(relPath, file);
+        this.virtualFiles.set(root, map);
+        const wKey = this.watchKeyOf(root, relPath);
+        const w = this.fileWatches.get(wKey);
+        if (w) {
+          this.emit("files.changed", {
+            scope: w.scope,
+            path: w.path,
+            size: content.length,
+            mtime,
+          });
+        }
+        return {
+          version: String(mtime),
+          size: content.length,
+          mtime,
+        };
+      }
+
+      case "files.watch": {
+        const scope = (p.scope as FileScope | undefined) ?? { kind: "palo" };
+        const root = this.scopeRoot(scope);
+        const relPath = String(p.path ?? "").replace(/^\/+/, "");
+        const map = this.virtualFiles.get(root) ?? new Map<string, VirtualFile>();
+        const file = map.get(relPath);
+        if (!file) throw new Error(`找不到文件：${relPath}`);
+        this.fileWatches.set(this.watchKeyOf(root, relPath), {
+          scope,
+          path: relPath,
+          root,
+        });
+        return {
+          size: file.content.length,
+          mtime: file.mtime,
+          lease: 60_000,
+        };
+      }
+
+      case "files.unwatch": {
+        const scope = p.scope as FileScope | undefined;
+        const root = this.scopeRoot(scope);
+        const relPath = String(p.path ?? "").replace(/^\/+/, "");
+        this.fileWatches.delete(this.watchKeyOf(root, relPath));
+        return { ok: true };
       }
 
       case "files.search": {

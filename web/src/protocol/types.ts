@@ -579,6 +579,26 @@ export interface FileSearchHit {
   mtime: number;
 }
 
+export interface FileWriteResult {
+  version: string;
+  size: number;
+  mtime: number;
+}
+
+export interface FileWatchResult {
+  size: number;
+  mtime: number;
+  lease: number;
+}
+
+export interface FileChangedEvent {
+  scope: FileScope;
+  path: string;
+  size: number;
+  mtime: number;
+  gone?: boolean;
+}
+
 export interface OwnerFolder {
   id: string;
   path: string;
@@ -625,7 +645,7 @@ export type PaneTab =
   | { kind: "library" }
   | { kind: "backlog" }
   | { kind: "preview"; path: string; title?: string; scope?: FileScope }
-  | { kind: "web"; url: string; title?: string }
+  | { kind: "web"; id?: string; url: string; title?: string }
   | { kind: "artifact"; path: string; title?: string }
   | { kind: string; [k: string]: unknown };
 
