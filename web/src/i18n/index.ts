@@ -204,6 +204,17 @@ export const MESSAGES = {
     "file.largePlainNotice": "大文件已使用轻量只读预览（{size}）",
     "file.openEditor": "启用编辑",
     "file.readOnlyBadge": "已截断 · 只读",
+
+    // Voice Input
+    "voice.start": "语音输入",
+    "voice.stop": "停止录音",
+    "voice.listening": "正在聆听…",
+    "voice.unsupported": "当前浏览器不支持语音识别",
+    "voice.error.permission": "麦克风权限被拒绝，请在浏览器设置中允许",
+    "voice.error.noSpeech": "未检测到语音，请重试",
+    "voice.error.audioCapture": "未找到可用的麦克风设备",
+    "voice.error.network": "语音识别网络异常",
+    "voice.error.generic": "语音识别失败，请重试",
   },
   en: {
     // Common
@@ -406,6 +417,17 @@ export const MESSAGES = {
     "file.largePlainNotice": "Large file opened in lightweight read-only preview ({size})",
     "file.openEditor": "Enable Editor",
     "file.readOnlyBadge": "Truncated · Read-only",
+
+    // Voice Input
+    "voice.start": "Voice Input",
+    "voice.stop": "Stop Recording",
+    "voice.listening": "Listening…",
+    "voice.unsupported": "Speech recognition is not supported in this browser",
+    "voice.error.permission": "Microphone permission denied. Enable it in browser settings.",
+    "voice.error.noSpeech": "No speech detected. Try again.",
+    "voice.error.audioCapture": "No microphone device found.",
+    "voice.error.network": "Speech recognition network error.",
+    "voice.error.generic": "Voice input failed. Try again.",
   },
 } as const;
 

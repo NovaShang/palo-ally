@@ -4,17 +4,37 @@ import {
   CornerUpLeft,
   FileText,
   Loader2,
+  Mic,
+  MicOff,
   Paperclip,
   Square,
   X,
 } from "lucide-react";
 import { formatBytes } from "@/components/chat/AttachmentViews";
 import { Button } from "@/components/ui/button";
+import { useVoiceInput, type VoiceErrorCode } from "@/hooks/useVoiceInput";
+import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Attachment, QueuedMessage, ReplyTo, SlashCommand } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
 const MAX_STAGED = 6;
+
+const VOICE_ERROR_KEYS: Record<VoiceErrorCode, MessageKey> = {
+  permission: "voice.error.permission",
+  noSpeech: "voice.error.noSpeech",
+  audioCapture: "voice.error.audioCapture",
+  network: "voice.error.network",
+  generic: "voice.error.generic",
+};
+
+function appendTranscript(current: string, chunk: string): string {
+  const next = chunk.trim();
+  if (!next) return current;
+  if (!current) return next;
+  const joinWithSpace = /[A-Za-z0-9]$/.test(current) && /^[A-Za-z0-9]/.test(next);
+  return joinWithSpace ? `${current} ${next}` : `${current}${next}`;
+}
 
 function filterSlashCommands(
   all: SlashCommand[],
@@ -96,11 +116,35 @@ export function Composer({
 
   const isMain = variant === "main";
   const working = isBusy || isStreaming;
+  const { lang, t } = useI18n();
 
   const setDraft = React.useCallback(
     (next: string) => setComposerDraft(convKey, next),
     [convKey, setComposerDraft],
   );
+
+  const handleFinalTranscript = React.useCallback(
+    (chunk: string) => {
+      const latest = useAppStore.getState().composerDrafts[convKey] ?? "";
+      setComposerDraft(convKey, appendTranscript(latest, chunk));
+    },
+    [convKey, setComposerDraft],
+  );
+
+  const voice = useVoiceInput({
+    lang: lang === "en" ? "en-US" : "zh-CN",
+    onFinalTranscript: handleFinalTranscript,
+    disabled,
+  });
+
+  // Stop active voice session when switching conversations
+  const prevConvKeyRef = React.useRef(convKey);
+  React.useEffect(() => {
+    if (prevConvKeyRef.current !== convKey) {
+      prevConvKeyRef.current = convKey;
+      voice.stop();
+    }
+  }, [convKey, voice.stop]);
 
   const syncHeight = React.useCallback(() => {
     const el = textareaRef.current;
@@ -176,6 +220,7 @@ export function Composer({
 
   const submit = React.useCallback(async () => {
     if (!canSend) return;
+    if (voice.listening) voice.stop();
     const text = draft.trim();
     const attachments = staged.length > 0 ? [...staged] : undefined;
     const replyTo = replyDraft ?? undefined;
@@ -184,7 +229,7 @@ export function Composer({
     setUploadError(null);
     setSlashDismissedFor(null);
     await onSend(text, { attachments, replyTo });
-  }, [canSend, draft, onSend, replyDraft, setDraft, staged]);
+  }, [canSend, draft, onSend, replyDraft, setDraft, staged, voice.listening, voice.stop]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -363,6 +408,53 @@ export function Composer({
         </div>
       )}
 
+      {/* Voice status / error pill */}
+      {(voice.listening || voice.error) && (
+        <div
+          data-slot="voice-status-bar"
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[11.5px]",
+          )}
+        >
+          {voice.listening ? (
+            <>
+              <span className="h-[7px] w-[7px] shrink-0 animate-pulse rounded-full bg-[var(--status-danger)]" />
+              <span className="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
+                {voice.interimText || t("voice.listening")}
+              </span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={voice.stop}
+                className="h-5 shrink-0 px-2 text-[11px]"
+              >
+                {t("voice.stop")}
+              </Button>
+            </>
+          ) : voice.error ? (
+            <>
+              <span className="min-w-0 flex-1 truncate text-[var(--status-danger)]">
+                {t(VOICE_ERROR_KEYS[voice.error])}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t("common.close")}
+                onClick={voice.clearError}
+                className="h-5 w-5 shrink-0 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="size-3" />
+              </Button>
+            </>
+          ) : null}
+        </div>
+      )}
+
       {/* Composer shell (preserves exact single-line concentric geometry when empty) */}
       <div
         onDragOver={(e) => {
@@ -490,6 +582,39 @@ export function Composer({
                 : "min-h-[28px] py-[5px] pl-1 text-[13px] leading-[18px]",
             )}
           />
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-slot="composer-voice-btn"
+            aria-label={voice.listening ? t("voice.stop") : t("voice.start")}
+            aria-pressed={voice.listening}
+            title={
+              !voice.supported
+                ? t("voice.unsupported")
+                : voice.listening
+                  ? t("voice.stop")
+                  : t("voice.start")
+            }
+            disabled={disabled || !voice.supported}
+            onClick={voice.toggle}
+            className={cn(
+              "shrink-0 transition-[color,background-color,transform] duration-150 ease-[var(--ease-soft)]",
+              isMain
+                ? "h-[30px] w-[30px] rounded-[var(--r-composer-btn)]"
+                : "h-[28px] w-[28px] rounded-[var(--r-pane-btn)]",
+              voice.listening
+                ? "bg-[var(--status-danger-bg)] text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                : "text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)] disabled:opacity-45",
+            )}
+          >
+            {voice.listening ? (
+              <MicOff className={isMain ? "size-3.5" : "size-3"} />
+            ) : (
+              <Mic className={isMain ? "size-3.5" : "size-3"} />
+            )}
+          </Button>
 
           {working && onStop && (
             <Button
