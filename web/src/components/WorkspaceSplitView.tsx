@@ -13,9 +13,7 @@ import {
   Rows2,
   X,
 } from "lucide-react";
-import { RewindPanel } from "@/components/chat/RewindPanel";
-import { Composer } from "@/components/Composer";
-import { MessageList } from "@/components/MessageList";
+import { ConversationSurface } from "@/components/ConversationSurface";
 import { PaloMark } from "@/components/PaloMark";
 import {
   AssistantDetailPopover,
@@ -402,7 +400,10 @@ function ChatPaneLeaf({
   const convKey = isPalo ? "assistant" : sessionId;
   const status = useAppStore((s) => s.status);
   const settings = useAppStore((s) => s.settings);
-  const rewindTarget = useAppStore((s) => s.rewindTargets[convKey] ?? null);
+  const hasMoreHistory = useAppStore((s) => s.hasMoreHistory[convKey] ?? false);
+  const loadingHistory = useAppStore((s) => s.loadingHistory[convKey] ?? false);
+  const loadOlderHistory = useAppStore((s) => s.loadOlderHistory);
+  const loadPalHistory = useAppStore((s) => s.loadPalHistory);
   const sendAssistantMessage = useAppStore((s) => s.sendAssistantMessage);
   const sendPalMessage = useAppStore((s) => s.sendPalMessage);
   const stopAssistant = useAppStore((s) => s.stopAssistant);
@@ -413,6 +414,12 @@ function ChatPaneLeaf({
   const toggleZoomPane = useAppStore((s) => s.toggleZoomPane);
   const removePaneFromWorkspace = useAppStore((s) => s.removePaneFromWorkspace);
   const endPal = useAppStore((s) => s.endPal);
+
+  React.useEffect(() => {
+    if (!isPalo && palMessages === undefined) {
+      void loadPalHistory(sessionId);
+    }
+  }, [isPalo, loadPalHistory, palMessages, sessionId]);
 
   const [confirmArchiveOpen, setConfirmArchiveOpen] = React.useState(false);
 
@@ -607,56 +614,31 @@ function ChatPaneLeaf({
           </div>
         </header>
 
-        {/* Surface-matched opaque-to-transparent top edge fade (zero blur, no white band on tinted panes) */}
-        <div className="edge-fade-pane-top absolute top-0 right-0 left-0 z-10 h-[52px]" />
-
-        <div className="soft-scroll flex-1 overflow-y-auto">
-          <MessageList
-            compact
-            convKey={convKey}
-            messages={messages}
-            streamingText={streaming}
-            palId={isPalo ? undefined : sessionId}
-            emptyHint={`给「${title}」发条消息`}
-          />
-        </div>
-
-        {/* Surface-matched opaque-to-transparent bottom edge fade (zero blur) */}
-        <div className="edge-fade-pane-bottom absolute right-0 bottom-0 left-0 z-10 h-[68px]" />
-
-        {/* Compact R18 / R14 concentric mini composer */}
-        <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 px-2.5 pb-2.5">
-          <div className="pointer-events-auto">
-            {rewindTarget ? (
-              <RewindPanel
-                compact
-                convKey={convKey}
-                palId={isPalo ? undefined : sessionId}
-                target={rewindTarget}
-              />
-            ) : (
-              <Composer
-                convKey={convKey}
-                palId={isPalo ? undefined : sessionId}
-                variant="pane"
-                isBusy={isBusy}
-                isStreaming={isStreaming}
-                queued={queued}
-                placeholder={`发给 ${title}…`}
-                onSend={(text, opts) =>
-                  isPalo
-                    ? sendAssistantMessage(text, opts)
-                    : sendPalMessage(sessionId, text, opts)
-                }
-                onStop={() => (isPalo ? stopAssistant() : stopPal(sessionId))}
-                onHandleNow={() => handleNow(isPalo ? undefined : sessionId)}
-                onWithdrawQueued={(qid) =>
-                  withdrawQueued(qid, isPalo ? undefined : sessionId)
-                }
-              />
-            )}
-          </div>
-        </div>
+        <ConversationSurface
+          convKey={convKey}
+          palId={isPalo ? undefined : sessionId}
+          variant="pane"
+          messages={messages}
+          streamingText={streaming}
+          title={title}
+          isBusy={isBusy}
+          isStreaming={isStreaming}
+          queued={queued}
+          hasMoreHistory={hasMoreHistory}
+          loadingHistory={loadingHistory}
+          onLoadOlder={() => void loadOlderHistory(isPalo ? undefined : sessionId)}
+          emptyHint={`给「${title}」发条消息`}
+          onSend={(text, opts) =>
+            isPalo
+              ? sendAssistantMessage(text, opts)
+              : sendPalMessage(sessionId, text, opts)
+          }
+          onStop={() => (isPalo ? stopAssistant() : stopPal(sessionId))}
+          onHandleNow={() => handleNow(isPalo ? undefined : sessionId)}
+          onWithdrawQueued={(qid) =>
+            withdrawQueued(qid, isPalo ? undefined : sessionId)
+          }
+        />
       </div>
 
       <div

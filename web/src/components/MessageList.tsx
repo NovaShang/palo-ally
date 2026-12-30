@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-  ArrowDown,
   ArrowRight,
   Check,
   Copy,
@@ -37,11 +36,10 @@ interface MessageListProps {
   compact?: boolean;
   palId?: string;
   emptyHint?: string;
-  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  contentRef?: React.Ref<HTMLDivElement>;
   hasMoreHistory?: boolean;
   loadingHistory?: boolean;
   onLoadOlder?: () => void;
-  onShowScrollBottomChange?: (show: boolean) => void;
 }
 
 const GROUP_DIVIDER_GAP_MS = 15 * 60_000;
@@ -178,11 +176,10 @@ export function MessageList({
   compact = false,
   palId,
   emptyHint = "发条消息开始对话",
-  scrollContainerRef,
+  contentRef,
   hasMoreHistory = false,
   loadingHistory = false,
   onLoadOlder,
-  onShowScrollBottomChange,
 }: MessageListProps) {
   const approvals = useAppStore((s) => s.approvals);
   const questions = useAppStore((s) => s.questions);
@@ -191,17 +188,17 @@ export function MessageList({
   const highlightedMessageId = useAppStore((s) => s.highlightedMessageId);
   const jumpToMessage = useAppStore((s) => s.jumpToMessage);
 
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  const bottomRef = React.useRef<HTMLDivElement>(null);
-  const [showScrollBottom, setShowScrollBottom] = React.useState(false);
-
-  // Preserve scroll position when prepending older history messages
-  const prevScrollMetaRef = React.useRef<{
-    firstId: string | null;
-    lastId: string | null;
-    scrollHeight: number;
-    count: number;
-  }>({ firstId: null, lastId: null, scrollHeight: 0, count: 0 });
+  const innerRef = React.useRef<HTMLDivElement>(null);
+  const setCombinedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      innerRef.current = node;
+      if (typeof contentRef === "function") contentRef(node);
+      else if (contentRef && "current" in contentRef) {
+        (contentRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      }
+    },
+    [contentRef],
+  );
 
   const inlineApprovalIds = React.useMemo(() => {
     const ids = new Set<string>();
@@ -241,110 +238,16 @@ export function MessageList({
     [questions, inlineQuestionIds, palId],
   );
 
-  const pendingApprovalCount = React.useMemo(
-    () => palApprovals.filter((a) => a.status === "pending").length,
-    [palApprovals],
-  );
-
-  const pendingQuestionCount = React.useMemo(
-    () => palQuestions.filter((q) => q.status === "pending").length,
-    [palQuestions],
-  );
-
-  const getScroller = React.useCallback((): HTMLElement | null => {
-    if (scrollContainerRef?.current) return scrollContainerRef.current;
-    return rootRef.current?.parentElement ?? null;
-  }, [scrollContainerRef]);
-
-  // Preserve viewport when older messages prepend; auto-scroll when new message appends
-  React.useLayoutEffect(() => {
-    const scroller = getScroller();
-    const firstId = messages[0]?.id ?? null;
-    const lastId = messages[messages.length - 1]?.id ?? null;
-    const prev = prevScrollMetaRef.current;
-
-    if (scroller && prev.count > 0 && messages.length > prev.count) {
-      const prepended = firstId !== prev.firstId && lastId === prev.lastId;
-      if (prepended) {
-        const delta = scroller.scrollHeight - prev.scrollHeight;
-        if (delta > 0) scroller.scrollTop += delta;
-      } else if (!highlightedMessageId) {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-      }
-    }
-
-    prevScrollMetaRef.current = {
-      firstId,
-      lastId,
-      scrollHeight: scroller?.scrollHeight ?? 0,
-      count: messages.length,
-    };
-  }, [getScroller, highlightedMessageId, messages]);
-
-  React.useEffect(() => {
-    if (streamingText || pendingApprovalCount > 0 || pendingQuestionCount > 0) {
-      if (!showScrollBottom && !highlightedMessageId) {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-      }
-    }
-  }, [
-    highlightedMessageId,
-    pendingApprovalCount,
-    pendingQuestionCount,
-    showScrollBottom,
-    streamingText,
-  ]);
-
   // Scroll to highlighted message (e.g. from search jump)
   React.useEffect(() => {
-    if (!highlightedMessageId || !rootRef.current) return;
-    const el = rootRef.current.querySelector<HTMLElement>(
+    if (!highlightedMessageId || !innerRef.current) return;
+    const el = innerRef.current.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(highlightedMessageId)}"]`,
     );
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }, [highlightedMessageId, messages.length]);
-
-  // Track scroll distance from bottom & auto-load older history near top
-  React.useEffect(() => {
-    const scroller = getScroller();
-    if (!scroller) return;
-    let lastShow: boolean | null = null;
-    const onScroll = () => {
-      const dist = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-      const nextShow = dist > 140;
-      if (nextShow !== lastShow) {
-        lastShow = nextShow;
-        setShowScrollBottom(nextShow);
-        onShowScrollBottomChange?.(nextShow);
-      }
-      if (
-        scroller.scrollTop < 48 &&
-        hasMoreHistory &&
-        !loadingHistory &&
-        onLoadOlder
-      ) {
-        onLoadOlder();
-      }
-    };
-    onScroll();
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      scroller.removeEventListener("scroll", onScroll);
-      onShowScrollBottomChange?.(false);
-    };
-  }, [
-    getScroller,
-    hasMoreHistory,
-    loadingHistory,
-    onLoadOlder,
-    onShowScrollBottomChange,
-  ]);
-
-  const scrollToBottom = () => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  };
 
   if (
     messages.length === 0 &&
@@ -354,7 +257,7 @@ export function MessageList({
   ) {
     return (
       <div
-        ref={rootRef}
+        ref={setCombinedRef}
         className="flex h-full items-center justify-center text-[13px] text-[var(--ink-tertiary)]"
       >
         {emptyHint}
@@ -364,7 +267,7 @@ export function MessageList({
 
   return (
     <div
-      ref={rootRef}
+      ref={setCombinedRef}
       className={cn(
         "mx-auto flex w-full flex-col",
         compact
@@ -661,25 +564,6 @@ export function MessageList({
             <MarkdownContent text={streamingText} compact={compact} palId={palId} />
             <span className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse rounded-full bg-[var(--accent)] align-middle" />
           </div>
-        </div>
-      )}
-
-      <div ref={bottomRef} />
-
-      {/* Floating scroll-to-bottom capsule (fallback when parent doesn't manage bottom stack) */}
-      {showScrollBottom && !onShowScrollBottomChange && (
-        <div className="pointer-events-none absolute right-0 bottom-16 left-0 z-20 flex justify-center">
-          <Button
-            type="button"
-            size="xs"
-            variant="secondary"
-            data-slot="scroll-to-bottom"
-            onClick={scrollToBottom}
-            className="pointer-events-auto gap-1 bg-[var(--bg-composer)] px-3 text-[11.5px] text-[var(--ink-primary)] shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] hover:bg-[var(--bg-hover)]"
-          >
-            <ArrowDown className="size-3" />
-            回到底部
-          </Button>
         </div>
       )}
     </div>

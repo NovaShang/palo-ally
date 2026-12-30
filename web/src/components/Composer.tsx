@@ -449,20 +449,23 @@ export function Composer({
             className="hidden"
             onChange={handleFileChange}
           />
-          {isMain && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="添加图片或文件（也可粘贴或拖入）"
-              aria-label="添加附件"
-              disabled={disabled || uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-[30px] w-[30px] shrink-0 rounded-[var(--r-composer-btn)] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
-            >
-              <Paperclip className="size-4" />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="添加图片或文件（也可粘贴或拖入）"
+            aria-label="添加附件"
+            disabled={disabled || uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className={cn(
+              "shrink-0 text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]",
+              isMain
+                ? "h-[30px] w-[30px] rounded-[var(--r-composer-btn)]"
+                : "h-[28px] w-[28px] rounded-[var(--r-pane-btn)]",
+            )}
+          >
+            <Paperclip className={isMain ? "size-4" : "size-3.5"} />
+          </Button>
 
           <textarea
             ref={textareaRef}
@@ -484,7 +487,7 @@ export function Composer({
               "soft-scroll flex-1 resize-none border-0 bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none",
               isMain
                 ? "min-h-[30px] py-[4px] pl-1 text-[14px] leading-[22px]"
-                : "min-h-[28px] py-[5px] pl-2.5 text-[13px] leading-[18px]",
+                : "min-h-[28px] py-[5px] pl-1 text-[13px] leading-[18px]",
             )}
           />
 
