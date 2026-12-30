@@ -297,4 +297,147 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
     });
     expect(fileRes.content).toContain("ListPage date sort");
   });
+
+  it("supports Phase 2B media upload/chunk, commands, suggestions, history/search/around, rewind", async () => {
+    // 1x1 transparent PNG base64
+    const pngB64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const imgAtt = await client.call<{ id: string; kind: string; mediaType: string }>(
+      "media.upload",
+      { mediaType: "image/png", data: pngB64 },
+    );
+    expect(imgAtt.kind).toBe("image");
+    const imgData = await client.call<{ mediaType: string; data: string }>("media.get", {
+      id: imgAtt.id,
+    });
+    expect(imgData.data).toBe(pngB64);
+
+    // Chunked file upload
+    const textA = btoa("hello ");
+    const textB = btoa("world!");
+    const up1 = await client.call<{ uploadId: string }>("media.uploadChunk", {
+      name: "note.txt",
+      mediaType: "text/plain",
+      offset: 0,
+      data: textA,
+      done: false,
+    });
+    const fileAtt = await client.call<{ id: string; kind: string; size: number }>(
+      "media.uploadChunk",
+      {
+        uploadId: up1.uploadId,
+        name: "note.txt",
+        mediaType: "text/plain",
+        offset: 6,
+        data: textB,
+        done: true,
+      },
+    );
+    expect(fileAtt.kind).toBe("file");
+    expect(fileAtt.size).toBe(12);
+    const readRes = await client.call<{ data: string; eof: boolean }>("media.read", {
+      id: fileAtt.id,
+      offset: 0,
+      length: 64,
+    });
+    expect(atob(readRes.data)).toBe("hello world!");
+    expect(readRes.eof).toBe(true);
+
+    // Commands & suggestions
+    const cmds = await client.call<{ commands: Array<{ name: string }> }>("commands.list");
+    expect(cmds.commands.some((c) => c.name === "review")).toBe(true);
+    const sugsBefore = await client.call<{ suggestions: Array<{ id: string }> }>(
+      "suggestions.list",
+    );
+    expect(sugsBefore.suggestions.length).toBeGreaterThanOrEqual(2);
+    await client.call("suggestions.dismiss", { id: sugsBefore.suggestions[0].id });
+    const sugsAfter = await client.call<{ suggestions: Array<{ id: string }> }>(
+      "suggestions.list",
+    );
+    expect(sugsAfter.suggestions.length).toBe(sugsBefore.suggestions.length - 1);
+
+    // Sync returns 7 recent messages, history paginates earlier ones
+    const sync = await client.call<SyncResult>("sync");
+    expect(sync.messages.length).toBe(7);
+    const older = await client.call<{ messages: ChatMessage[] }>("chat.history", {
+      beforeSeq: sync.messages[0].seq,
+      limit: 20,
+    });
+    expect(older.messages.length).toBe(4);
+
+    // Search & around
+    const searchRes = await client.call<{ messages: ChatMessage[] }>("chat.search", {
+      query: "配色",
+    });
+    expect(searchRes.messages.length).toBeGreaterThanOrEqual(1);
+    const aroundRes = await client.call<{ messages: ChatMessage[] }>("chat.around", {
+      seq: searchRes.messages[0].seq,
+      before: 1,
+      after: 1,
+    });
+    expect(aroundRes.messages.length).toBeGreaterThanOrEqual(2);
+
+    // Send with attachment + replyTo, then rewind
+    const sent = await client.call<{ id: string; seq: number }>("chat.send", {
+      text: "请看这个附件",
+      attachments: [imgAtt.id, fileAtt.id],
+      replyTo: { messageId: sync.messages[0].id, excerpt: "早上好" },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    const rw = await client.call<{ text: string }>("chat.rewind", { messageId: sent.id });
+    expect(rw.text).toBe("请看这个附件");
+
+    // Pal rewind check + rewind
+    const palHist = await client.call<{ messages: ChatMessage[] }>("pals.history", {
+      id: "pal-site",
+    });
+    const userMsg = palHist.messages.find((m) => m.role === "user" && !m.from);
+    expect(userMsg).toBeTruthy();
+    const check = await client.call<{ canRestoreFiles: boolean }>("pals.rewind", {
+      id: "pal-site",
+      messageId: userMsg!.id,
+      check: true,
+    });
+    expect(check.canRestoreFiles).toBe(true);
+    const prw = await client.call<{ text: string; filesRestored: boolean }>(
+      "pals.rewind",
+      { id: "pal-site", messageId: userMsg!.id, restoreFiles: true },
+    );
+    expect(prw.text).toBe(userMsg!.text);
+    expect(prw.filesRestored).toBe(true);
+  });
+
+  it("supports stopping streams, queueing while busy, unqueue, and handleNow on paced host", async () => {
+    const pacedHost = new DemoHost({ speed: 0.4, autoConnect: true });
+    const pacedClient = new RPCClient(pacedHost.transport);
+    await pacedClient.start();
+    try {
+      const first = await pacedClient.call<{ id: string }>("chat.send", {
+        text: "第一条长一点的消息",
+      });
+      expect(first.id).toBeTruthy();
+
+      const q1 = await pacedClient.call<{ id: string; queued?: boolean }>("chat.send", {
+        text: "第二条排队消息",
+      });
+      expect(q1.queued).toBe(true);
+
+      const q2 = await pacedClient.call<{ id: string; queued?: boolean }>("chat.send", {
+        text: "第三条排队消息",
+      });
+      expect(q2.queued).toBe(true);
+
+      const unq = await pacedClient.call<{ text: string }>("chat.unqueue", { id: q2.id });
+      expect(unq.text).toBe("第三条排队消息");
+
+      await pacedClient.call("chat.handleNow");
+      const syncNow = await pacedClient.call<SyncResult>("sync");
+      expect(syncNow.status.queued).toBeUndefined();
+
+      await pacedClient.call("stop");
+    } finally {
+      await pacedClient.stop();
+      pacedHost.dispose();
+    }
+  });
 });

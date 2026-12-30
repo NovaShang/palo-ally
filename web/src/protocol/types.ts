@@ -362,6 +362,31 @@ export interface Status {
   contextTokens?: number;
   contextWindow?: number;
   contextPct?: number;
+  queued?: QueuedMessage[];
+}
+
+export interface SlashCommand {
+  name: string;
+  description: string;
+  argumentHint?: string;
+}
+
+export interface SuggestionItem {
+  id: string;
+  text: string;
+  label?: string;
+}
+
+export interface MediaGetResult {
+  mediaType: string;
+  data: string;
+}
+
+export interface MediaReadResult {
+  data: string;
+  size: number;
+  mime: string;
+  eof: boolean;
 }
 
 export interface QueuedMessage {

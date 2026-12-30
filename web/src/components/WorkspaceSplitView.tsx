@@ -13,6 +13,7 @@ import {
   Rows2,
   X,
 } from "lucide-react";
+import { RewindPanel } from "@/components/chat/RewindPanel";
 import { Composer } from "@/components/Composer";
 import { MessageList } from "@/components/MessageList";
 import { PaloMark } from "@/components/PaloMark";
@@ -374,16 +375,28 @@ function ChatPaneLeaf({
   const streaming = useAppStore((s) =>
     isPalo ? s.streaming.assistant?.text : s.streaming[sessionId]?.text,
   );
+  const convKey = isPalo ? "assistant" : sessionId;
   const status = useAppStore((s) => s.status);
   const settings = useAppStore((s) => s.settings);
+  const rewindTarget = useAppStore((s) => s.rewindTargets[convKey] ?? null);
   const sendAssistantMessage = useAppStore((s) => s.sendAssistantMessage);
   const sendPalMessage = useAppStore((s) => s.sendPalMessage);
+  const stopAssistant = useAppStore((s) => s.stopAssistant);
+  const stopPal = useAppStore((s) => s.stopPal);
+  const handleNow = useAppStore((s) => s.handleNow);
+  const withdrawQueued = useAppStore((s) => s.withdrawQueued);
   const selectPal = useAppStore((s) => s.selectPal);
   const toggleZoomPane = useAppStore((s) => s.toggleZoomPane);
   const removePaneFromWorkspace = useAppStore((s) => s.removePaneFromWorkspace);
   const endPal = useAppStore((s) => s.endPal);
 
   const [confirmArchiveOpen, setConfirmArchiveOpen] = React.useState(false);
+
+  const isStreaming = Boolean(streaming);
+  const isBusy = isPalo
+    ? Boolean(status?.busy)
+    : Boolean(pal && (pal.status === "busy" || pal.status === "starting"));
+  const queued = isPalo ? status?.queued : pal?.queued;
 
   const title = isPalo ? settings?.assistantName || "Palo" : pal?.name ?? sessionId;
   const messages = isPalo ? assistantMessages : palMessages ?? [];
@@ -576,6 +589,7 @@ function ChatPaneLeaf({
         <div className="soft-scroll flex-1 overflow-y-auto">
           <MessageList
             compact
+            convKey={convKey}
             messages={messages}
             streamingText={streaming}
             palId={isPalo ? undefined : sessionId}
@@ -589,15 +603,34 @@ function ChatPaneLeaf({
         {/* Compact R18 / R14 concentric mini composer */}
         <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 px-2.5 pb-2.5">
           <div className="pointer-events-auto">
-            <Composer
-              variant="pane"
-              placeholder={`发给 ${title}…`}
-              onSend={(text) =>
-                isPalo
-                  ? sendAssistantMessage(text)
-                  : sendPalMessage(sessionId, text)
-              }
-            />
+            {rewindTarget ? (
+              <RewindPanel
+                compact
+                convKey={convKey}
+                palId={isPalo ? undefined : sessionId}
+                target={rewindTarget}
+              />
+            ) : (
+              <Composer
+                convKey={convKey}
+                palId={isPalo ? undefined : sessionId}
+                variant="pane"
+                isBusy={isBusy}
+                isStreaming={isStreaming}
+                queued={queued}
+                placeholder={`发给 ${title}…`}
+                onSend={(text, opts) =>
+                  isPalo
+                    ? sendAssistantMessage(text, opts)
+                    : sendPalMessage(sessionId, text, opts)
+                }
+                onStop={() => (isPalo ? stopAssistant() : stopPal(sessionId))}
+                onHandleNow={() => handleNow(isPalo ? undefined : sessionId)}
+                onWithdrawQueued={(qid) =>
+                  withdrawQueued(qid, isPalo ? undefined : sessionId)
+                }
+              />
+            )}
           </div>
         </div>
       </div>

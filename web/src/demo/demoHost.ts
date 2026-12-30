@@ -2,6 +2,7 @@ import { InMemoryTransport } from "@/protocol/transport";
 import type {
   Approval,
   Artifact,
+  Attachment,
   Backlog,
   BacklogItem,
   ChatDeltaEvent,
@@ -23,8 +24,12 @@ import type {
   PairedDevice,
   PendingItem,
   Question,
+  QueuedMessage,
+  ReplyTo,
   Settings,
+  SlashCommand,
   Status,
+  SuggestionItem,
   TabsState,
   Task,
   TaskActivity,
@@ -44,6 +49,59 @@ interface VirtualFile {
   content: string;
   mediaType: string;
   mtime: number;
+}
+
+interface DemoMedia {
+  mediaType: string;
+  name?: string;
+  data: string;
+  size: number;
+}
+
+interface QueuedPayload {
+  queued: QueuedMessage;
+  text: string;
+  attachments?: Attachment[];
+  replyTo?: ReplyTo;
+  clientMsgId?: string;
+}
+
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+]);
+
+function base64ToBytes(b64: string): Uint8Array {
+  if (!b64) return new Uint8Array(0);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function concatBase64(chunks: string[]): { data: string; size: number } {
+  const parts = chunks.map(base64ToBytes);
+  const total = parts.reduce((acc, p) => acc + p.length, 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const p of parts) {
+    merged.set(p, offset);
+    offset += p.length;
+  }
+  return { data: bytesToBase64(merged), size: total };
 }
 
 const ASSISTANT_FOLDER = "/Users/demo/.paloally/home";
@@ -111,6 +169,12 @@ export class DemoHost {
   private status: Status;
   private settings: Settings;
   private timers = new Set<ReturnType<typeof setTimeout>>();
+  private media = new Map<string, DemoMedia>();
+  private uploads = new Map<string, { name: string; mediaType: string; chunks: string[]; size: number }>();
+  private suggestions: SuggestionItem[] = [];
+  private commands: SlashCommand[] = [];
+  private activeStreams = new Map<string, { cancel: () => void; stop: () => void }>();
+  private queuedPayloads = new Map<string, QueuedPayload[]>();
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -333,6 +397,20 @@ export class DemoHost {
       },
     ];
 
+    this.commands = [
+      { name: "compact", description: "压缩当前会话上下文，节省窗口空间" },
+      { name: "review", description: "审查当前改动并给出风险与改进建议", argumentHint: "[路径或范围]" },
+      { name: "test", description: "运行相关测试并汇报结果", argumentHint: "[测试文件]" },
+      { name: "plan", description: "先制定实现计划，确认后再动手", argumentHint: "[需求描述]" },
+      { name: "status", description: "汇总当前工作区和所有 agent 的最新状态" },
+      { name: "clear", description: "清空草稿或开启新一轮任务" },
+    ];
+
+    this.suggestions = [
+      { id: "sug_1", label: "汇报进展", text: "汇总今天所有 agent 的进度" },
+      { id: "sug_2", label: "梳理待办", text: "帮我检查一下今天的待办优先级" },
+    ];
+
     const addAssistantMsg = (partial: Omit<ChatMessage, "seq" | "id">): ChatMessage => {
       const seq = this.nextSeq();
       const msg: ChatMessage = { seq, id: `m${seq}`, ...partial };
@@ -340,7 +418,42 @@ export class DemoHost {
       return msg;
     };
 
+    // Earlier history (1-2 days ago) so chat.history pagination and chat.search/around work
     addAssistantMsg({
+      role: "user",
+      kind: "text",
+      text: "帮我把官网改版的设计稿配色方案整理一版说明。",
+      channel: "app",
+      ts: now - 2 * day - 4 * hour,
+      uuid: "u-early-1",
+    });
+
+    addAssistantMsg({
+      role: "assistant",
+      kind: "text",
+      text: "整理好了，这版设计稿配色方案以柔和中性底色为主，强调色只用于主操作和未读提醒，避免大片高饱和色块干扰阅读。",
+      channel: "app",
+      ts: now - 2 * day - 3 * hour - 50 * min,
+    });
+
+    addAssistantMsg({
+      role: "user",
+      kind: "text",
+      text: "另外下周开始用统一周报模板，记得列「本周完成 / 下周计划 / 需要拍板」。",
+      channel: "app",
+      ts: now - day - 6 * hour,
+      uuid: "u-early-2",
+    });
+
+    addAssistantMsg({
+      role: "assistant",
+      kind: "text",
+      text: "没问题，周报模板已按三段式记下来，后续每周五下午我会提前帮你整理草稿。",
+      channel: "app",
+      ts: now - day - 5 * hour - 52 * min,
+    });
+
+    const briefMsg = addAssistantMsg({
       role: "assistant",
       kind: "text",
       text: "早上好，今天的晨报整理好了。",
@@ -473,7 +586,7 @@ export class DemoHost {
         createdAt: now - 3 * hour,
         blocking: false,
         status: "open",
-        messageId: "m1",
+        messageId: briefMsg.id,
       },
       {
         id: "p_hotel",
@@ -1247,66 +1360,209 @@ export class DemoHost {
     return [...doing, ...queued, ...done];
   }
 
-  private schedule(ms: number, fn: () => void): void {
+  private schedule(ms: number, fn: () => void): () => void {
     if (this.speed <= 0 || ms <= 0) {
-      queueMicrotask(fn);
-      return;
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled) fn();
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     const timer = setTimeout(() => {
       this.timers.delete(timer);
       fn();
     }, ms * this.speed);
     this.timers.add(timer);
+    return () => {
+      clearTimeout(timer);
+      this.timers.delete(timer);
+    };
   }
 
-  private streamReply(target: { pal?: string; replyText: string }): void {
-    const msgId = target.pal ? `${target.pal}-${this.nextId("r")}` : `m${this.nextSeq()}`;
-    const chunks = target.replyText.match(/.{1,10}/gs) ?? [target.replyText];
-    let acc = "";
-
-    const step = (idx: number) => {
-      if (idx < chunks.length) {
-        const delta = chunks[idx];
-        acc += delta;
-        const payload: ChatDeltaEvent = {
-          id: msgId,
-          pal: target.pal,
-          delta,
-          text: acc,
-          done: false,
-        };
-        this.emit("chat.delta", payload);
-        this.schedule(idx === 0 ? 90 : 45, () => step(idx + 1));
-        return;
+  private syncQueuedState(palId?: string): void {
+    const key = palId ?? "__assistant__";
+    const list = (this.queuedPayloads.get(key) ?? []).map((item) => item.queued);
+    if (palId) {
+      const pal = this.pals.find((p) => p.id === palId);
+      if (pal) {
+        pal.queued = list.length > 0 ? list : undefined;
+        this.emitPals();
       }
+    } else {
+      this.status = {
+        ...this.status,
+        queued: list.length > 0 ? list : undefined,
+      };
+      this.emit("status", this.status);
+    }
+  }
 
-      const finalMsg: ChatMessage = {
-        seq: target.pal ? (this.palLogs.get(target.pal)?.length ?? 0) + 1 : this.seq,
-        id: msgId,
-        role: "assistant",
+  private resolveAttachments(ids: unknown): Attachment[] | undefined {
+    if (!Array.isArray(ids) || ids.length === 0) return undefined;
+    const out: Attachment[] = [];
+    for (const rawId of ids.slice(0, 10)) {
+      const id = String(rawId);
+      const m = this.media.get(id);
+      if (!m) throw new Error("附件没传上来，请重试");
+      out.push(
+        m.name
+          ? {
+              id,
+              kind: "file",
+              mediaType: m.mediaType,
+              name: m.name,
+              size: m.size,
+            }
+          : {
+              id,
+              kind: "image",
+              mediaType: m.mediaType,
+              size: m.size,
+            },
+      );
+    }
+    return out.length > 0 ? out : undefined;
+  }
+
+  private emitUserMessage(target: {
+    pal?: string;
+    text: string;
+    attachments?: Attachment[];
+    replyTo?: ReplyTo;
+    clientMsgId?: string;
+  }): ChatMessage {
+    if (target.pal) {
+      const log = this.palLogs.get(target.pal) ?? [];
+      const nextSeq = log.length > 0 ? Math.max(...log.map((m) => m.seq)) + 1 : 1;
+      const msg: ChatMessage = {
+        seq: nextSeq,
+        id: `${target.pal}-${this.nextId("u")}`,
+        role: "user",
         kind: "text",
-        text: target.replyText,
+        text: target.text,
         channel: "app",
         ts: nowMs(),
         pal: target.pal,
+        attachments: target.attachments,
+        replyTo: target.replyTo,
+        clientMsgId: target.clientMsgId,
       };
+      msg.uuid = `u-${msg.id}`;
+      log.push(msg);
+      this.palLogs.set(target.pal, log);
+      const pal = this.pals.find((p) => p.id === target.pal);
+      if (pal) {
+        pal.lastLine = target.text || (target.attachments?.length ? "[附件]" : "");
+        pal.updatedAt = nowMs();
+        this.emitPals();
+      }
+      this.emit("chat.message", msg);
+      return msg;
+    }
+
+    const seq = this.nextSeq();
+    const id = `m${seq}`;
+    const msg: ChatMessage = {
+      seq,
+      id,
+      role: "user",
+      kind: "text",
+      text: target.text,
+      channel: "app",
+      ts: nowMs(),
+      uuid: `u-${id}`,
+      attachments: target.attachments,
+      replyTo: target.replyTo,
+      clientMsgId: target.clientMsgId,
+    };
+    this.messages.push(msg);
+    this.emit("chat.message", msg);
+    return msg;
+  }
+
+  private drainNextQueued(palId?: string): void {
+    const key = palId ?? "__assistant__";
+    const list = this.queuedPayloads.get(key);
+    if (!list || list.length === 0) return;
+    const next = list.shift()!;
+    if (list.length === 0) this.queuedPayloads.delete(key);
+    this.syncQueuedState(palId);
+    this.emitUserMessage({
+      pal: palId,
+      text: next.text,
+      attachments: next.attachments,
+      replyTo: next.replyTo,
+      clientMsgId: next.clientMsgId,
+    });
+    const pal = palId ? this.pals.find((p) => p.id === palId) : undefined;
+    this.streamReply({
+      pal: palId,
+      replyText: pal
+        ? this.buildPalReply(pal.name, next.text)
+        : this.buildAssistantReply(next.text),
+    });
+  }
+
+  private streamReply(target: { pal?: string; replyText: string }): void {
+    const key = target.pal ?? "__assistant__";
+    const prev = this.activeStreams.get(key);
+    if (prev) prev.cancel();
+
+    const msgId = target.pal ? `${target.pal}-${this.nextId("r")}` : `m${this.nextSeq()}`;
+    const chunks = target.replyText.match(/.{1,10}/gs) ?? [target.replyText];
+    let acc = "";
+    let cancelTimer: () => void = () => {};
+    let finished = false;
+
+    const finalize = (text: string, stopped: boolean) => {
+      if (finished) return;
+      finished = true;
+      cancelTimer();
+      this.activeStreams.delete(key);
+
+      let finalMsg: ChatMessage | null = null;
+      if (!stopped || text.trim().length > 0) {
+        finalMsg = {
+          seq: target.pal
+            ? (() => {
+                const log = this.palLogs.get(target.pal) ?? [];
+                return log.length > 0 ? Math.max(...log.map((m) => m.seq)) + 1 : 1;
+              })()
+            : this.seq,
+          id: msgId,
+          role: "assistant",
+          kind: "text",
+          text,
+          channel: "app",
+          ts: nowMs(),
+          pal: target.pal,
+        };
+      }
 
       if (target.pal) {
-        const log = this.palLogs.get(target.pal) ?? [];
-        log.push(finalMsg);
-        this.palLogs.set(target.pal, log);
+        if (finalMsg) {
+          const log = this.palLogs.get(target.pal) ?? [];
+          log.push(finalMsg);
+          this.palLogs.set(target.pal, log);
+        }
         const pal = this.pals.find((p) => p.id === target.pal);
         if (pal) {
           pal.status = pal.pending > 0 ? "waiting" : "idle";
           pal.attention = pal.pending > 0 ? "waiting" : "done";
-          pal.lastLine = target.replyText.replace(/\n+/g, " ").slice(0, 60);
+          if (finalMsg) {
+            pal.lastLine = finalMsg.text.replace(/\n+/g, " ").slice(0, 60);
+          }
           pal.finishedAt = nowMs();
           pal.updatedAt = nowMs();
           pal.activity = undefined;
           this.emitPals();
         }
       } else {
-        this.messages.push(finalMsg);
+        if (finalMsg) {
+          this.messages.push(finalMsg);
+        }
         this.status = {
           ...this.status,
           busy: false,
@@ -1320,10 +1576,44 @@ export class DemoHost {
         id: msgId,
         pal: target.pal,
         delta: "",
-        text: target.replyText,
+        text,
         done: true,
       } satisfies ChatDeltaEvent);
-      this.emit("chat.message", finalMsg);
+      if (finalMsg) {
+        this.emit("chat.message", finalMsg);
+      }
+
+      if (!stopped) {
+        this.drainNextQueued(target.pal);
+      }
+    };
+
+    this.activeStreams.set(key, {
+      cancel: () => {
+        finished = true;
+        cancelTimer();
+        this.activeStreams.delete(key);
+      },
+      stop: () => finalize(acc, true),
+    });
+
+    const step = (idx: number) => {
+      if (finished) return;
+      if (idx < chunks.length) {
+        const delta = chunks[idx];
+        acc += delta;
+        const payload: ChatDeltaEvent = {
+          id: msgId,
+          pal: target.pal,
+          delta,
+          text: acc,
+          done: false,
+        };
+        this.emit("chat.delta", payload);
+        cancelTimer = this.schedule(idx === 0 ? 150 : 75, () => step(idx + 1));
+        return;
+      }
+      finalize(target.replyText, false);
     };
 
     if (target.pal) {
@@ -1340,20 +1630,37 @@ export class DemoHost {
       this.emit("status", this.status);
     }
 
-    this.schedule(80, () => step(0));
+    cancelTimer = this.schedule(80, () => step(0));
   }
 
   private buildAssistantReply(input: string): string {
-    if (input.includes("进度") || input.includes("汇报")) {
+    if (input.trim().startsWith("/compact")) {
+      this.status = {
+        ...this.status,
+        contextPct: Math.max(10, Math.round((this.status.contextPct ?? 34) * 0.4)),
+      };
+      this.emit("status", this.status);
+      return `已完成上下文压缩，当前窗口占用降至 ${this.status.contextPct}%。`;
+    }
+    if (input.trim().startsWith("/status") || input.includes("进度") || input.includes("汇报")) {
       return "当前进展很顺畅：\n\n- **网站帮手**：列表页排序已完成，等你在「等你」中放行构建命令。\n- **博客改版**：评论区样式已调宽，等待确认文章页目录默认状态。\n- **笔记整理**：本周 12 篇笔记已全部归档。";
     }
     if (input.includes("待办")) {
       return "好的，我帮你核对了待办清单。右侧「待办」里可以随时新增、拖拽顺序或一键派发给对应 agent。";
     }
+    if (!input.trim()) {
+      return "已收到你发来的附件，我看过之后会把关键结论整理给你。";
+    }
     return `收到「${input.slice(0, 36)}」。我已经记下了你的要求，会同步跟进相关 agent 的进展；如有需要拍板的地方会放到右侧「等你」面板。`;
   }
 
   private buildPalReply(palName: string, input: string): string {
+    if (input.trim().startsWith("/compact")) {
+      return `已完成「${palName}」的上下文压缩，保留了关键决策与最近修改。`;
+    }
+    if (!input.trim()) {
+      return `好的，我是${palName}。已收到你发来的附件，我先看一下内容。`;
+    }
     return `好的，我是${palName}。已收到「${input.slice(0, 32)}」，我先核对相关文件，按最小改动完成修改后再跑一遍验证告诉你结果。`;
   }
 
@@ -1396,7 +1703,7 @@ export class DemoHost {
       case "sync": {
         return {
           seq: this.seq,
-          messages: this.messages,
+          messages: this.messages.slice(-7),
           tasks: this.tasks,
           approvals: this.approvals,
           questions: this.questions,
@@ -1411,24 +1718,225 @@ export class DemoHost {
         };
       }
 
+      case "media.upload": {
+        const mediaType = String(p.mediaType ?? "");
+        const data = String(p.data ?? "");
+        if (!ALLOWED_IMAGE_TYPES.has(mediaType)) {
+          throw new Error("只支持 JPEG、PNG、GIF、WebP 图片");
+        }
+        if (!data) throw new Error("图片是空的");
+        const size = base64ToBytes(data).length;
+        const id = this.nextId("img");
+        this.media.set(id, { mediaType, data, size });
+        return { id, kind: "image", mediaType, size } satisfies Attachment;
+      }
+
+      case "media.uploadChunk": {
+        const name = String(p.name ?? "file");
+        const chunkData = String(p.data ?? "");
+        let uploadId = typeof p.uploadId === "string" ? p.uploadId : "";
+        if (!uploadId) {
+          uploadId = this.nextId("up");
+          this.uploads.set(uploadId, {
+            name,
+            mediaType:
+              typeof p.mediaType === "string" && p.mediaType
+                ? p.mediaType
+                : "application/octet-stream",
+            chunks: [],
+            size: 0,
+          });
+        }
+        const up = this.uploads.get(uploadId);
+        if (!up) throw new Error("上传已失效，请重新发送");
+        if (chunkData) {
+          up.chunks.push(chunkData);
+        }
+        if (!p.done) {
+          return { uploadId };
+        }
+        this.uploads.delete(uploadId);
+        const merged = concatBase64(up.chunks);
+        const id = this.nextId("file");
+        this.media.set(id, {
+          mediaType: up.mediaType,
+          name: up.name,
+          data: merged.data,
+          size: merged.size,
+        });
+        return {
+          id,
+          kind: "file",
+          mediaType: up.mediaType,
+          name: up.name,
+          size: merged.size,
+        } satisfies Attachment;
+      }
+
+      case "media.get": {
+        const id = String(p.id ?? "");
+        const m = this.media.get(id);
+        if (!m) throw new Error("找不到这个附件");
+        return { mediaType: m.mediaType, data: m.data };
+      }
+
+      case "media.read": {
+        const id = String(p.id ?? "");
+        const m = this.media.get(id);
+        if (!m) throw new Error("找不到这个附件");
+        const bytes = base64ToBytes(m.data);
+        const offset = Math.max(0, Math.min(Number(p.offset ?? 0), bytes.length));
+        const length = Math.max(1, Number(p.length ?? 256 * 1024));
+        const end = Math.min(bytes.length, offset + length);
+        return {
+          data: bytesToBase64(bytes.subarray(offset, end)),
+          size: bytes.length,
+          mime: m.mediaType,
+          eof: end >= bytes.length,
+        };
+      }
+
+      case "commands.list":
+        return { commands: this.commands };
+
+      case "suggestions.list":
+        return { suggestions: this.suggestions };
+
+      case "suggestions.dismiss": {
+        const id = String(p.id ?? "");
+        this.suggestions = this.suggestions.filter((s) => s.id !== id);
+        return { ok: true };
+      }
+
       case "chat.send": {
         const text = String(p.text ?? "").trim();
-        if (!text) throw new Error("消息不能为空");
-        const seq = this.nextSeq();
-        const msg: ChatMessage = {
-          seq,
-          id: `m${seq}`,
-          role: "user",
-          kind: "text",
+        const attachments = this.resolveAttachments(p.attachments);
+        if (!text && !attachments?.length) throw new Error("消息不能为空");
+        const rawReply = p.replyTo as ReplyTo | undefined;
+        const replyTo =
+          rawReply && rawReply.messageId && rawReply.excerpt?.trim()
+            ? {
+                messageId: String(rawReply.messageId),
+                excerpt: rawReply.excerpt.trim().slice(0, 300),
+              }
+            : undefined;
+        const clientMsgId =
+          typeof p.clientMsgId === "string" ? p.clientMsgId : undefined;
+        const key = "__assistant__";
+        if (this.activeStreams.has(key)) {
+          const queued: QueuedMessage = {
+            id: this.nextId("q"),
+            text: text || (attachments?.length ? "[附件]" : ""),
+            clientMsgId,
+            at: nowMs(),
+            attachments: attachments?.length,
+          };
+          const list = this.queuedPayloads.get(key) ?? [];
+          list.push({ queued, text, attachments, replyTo, clientMsgId });
+          this.queuedPayloads.set(key, list);
+          this.syncQueuedState();
+          return { id: queued.id, seq: 0, queued: true };
+        }
+        const msg = this.emitUserMessage({
           text,
-          channel: "app",
-          ts: nowMs(),
-          clientMsgId: typeof p.clientMsgId === "string" ? p.clientMsgId : undefined,
-        };
-        this.messages.push(msg);
-        this.emit("chat.message", msg);
+          attachments,
+          replyTo,
+          clientMsgId,
+        });
         this.streamReply({ replyText: this.buildAssistantReply(text) });
         return { id: msg.id, seq: msg.seq };
+      }
+
+      case "stop": {
+        this.activeStreams.get("__assistant__")?.stop();
+        return { ok: true };
+      }
+
+      case "chat.handleNow": {
+        const key = "__assistant__";
+        const list = this.queuedPayloads.get(key) ?? [];
+        this.queuedPayloads.delete(key);
+        this.activeStreams.get(key)?.stop();
+        this.syncQueuedState();
+        if (list.length > 0) {
+          for (const item of list) {
+            this.emitUserMessage({
+              text: item.text,
+              attachments: item.attachments,
+              replyTo: item.replyTo,
+              clientMsgId: item.clientMsgId,
+            });
+          }
+          const combined = list.map((item) => item.text).filter(Boolean).join("\n");
+          this.streamReply({ replyText: this.buildAssistantReply(combined) });
+        }
+        return { ok: true };
+      }
+
+      case "chat.unqueue": {
+        const qid = String(p.id ?? "");
+        const key = "__assistant__";
+        const list = this.queuedPayloads.get(key) ?? [];
+        const idx = list.findIndex((item) => item.queued.id === qid);
+        if (idx < 0) return { text: "" };
+        const [removed] = list.splice(idx, 1);
+        if (list.length === 0) this.queuedPayloads.delete(key);
+        this.syncQueuedState();
+        return { text: removed.text };
+      }
+
+      case "chat.history": {
+        const beforeSeq =
+          typeof p.beforeSeq === "number" ? p.beforeSeq : Infinity;
+        const limit = Math.min(Math.max(1, Number(p.limit ?? 50)), 200);
+        const filtered = this.messages.filter((m) => m.seq < beforeSeq);
+        return { messages: filtered.slice(-limit) };
+      }
+
+      case "chat.search": {
+        const query = String(p.query ?? "").trim().toLowerCase();
+        const limit = Math.max(1, Math.min(Number(p.limit ?? 50), 100));
+        const beforeSeq =
+          typeof p.beforeSeq === "number" ? p.beforeSeq : Infinity;
+        const palId =
+          typeof p.palId === "string" && p.palId ? p.palId : undefined;
+        const source = palId ? this.palLogs.get(palId) ?? [] : this.messages;
+        if (!query) return { messages: [] };
+        const matches = source
+          .filter(
+            (m) =>
+              m.seq < beforeSeq &&
+              m.text.toLowerCase().includes(query),
+          )
+          .slice(-limit)
+          .reverse();
+        return { messages: matches };
+      }
+
+      case "chat.around": {
+        const seq = Number(p.seq ?? 0);
+        const before = Math.max(0, Math.min(Number(p.before ?? 25), 100));
+        const after = Math.max(0, Math.min(Number(p.after ?? 25), 100));
+        const palId =
+          typeof p.palId === "string" && p.palId ? p.palId : undefined;
+        const source = palId ? this.palLogs.get(palId) ?? [] : this.messages;
+        const idx = source.findIndex((m) => m.seq >= seq);
+        if (idx < 0) return { messages: source.slice(-before) };
+        const start = Math.max(0, idx - before);
+        const end = Math.min(source.length, idx + after + 1);
+        return { messages: source.slice(start, end) };
+      }
+
+      case "chat.rewind": {
+        const messageId = String(p.messageId ?? "");
+        const idx = this.messages.findIndex(
+          (m) => m.id === messageId && m.role === "user" && m.kind === "text",
+        );
+        if (idx < 0) throw new Error("没法回到这条消息之前");
+        this.activeStreams.get("__assistant__")?.stop();
+        const target = this.messages[idx];
+        this.messages = this.messages.slice(0, idx);
+        return { text: target.text };
       }
 
       case "pals.list":
@@ -1445,7 +1953,12 @@ export class DemoHost {
         const log = this.palLogs.get(id);
         if (!log) throw new Error("找不到这个 agent");
         const limit = typeof p.limit === "number" ? p.limit : 50;
-        return { messages: log.slice(-limit) };
+        const beforeVal = p.before;
+        const filtered =
+          beforeVal != null && Number.isFinite(Number(beforeVal))
+            ? log.filter((m) => m.seq < Number(beforeVal))
+            : log;
+        return { messages: filtered.slice(-limit) };
       }
 
       case "pals.send": {
@@ -1453,27 +1966,109 @@ export class DemoHost {
         const text = String(p.text ?? "").trim();
         const pal = this.pals.find((x) => x.id === id);
         if (!pal) throw new Error("找不到这个 agent");
-        if (!text) throw new Error("消息不能为空");
-        const log = this.palLogs.get(id) ?? [];
-        const msg: ChatMessage = {
-          seq: log.length + 1,
-          id: `${id}-${this.nextId("u")}`,
-          role: "user",
-          kind: "text",
-          text,
-          channel: "app",
-          ts: nowMs(),
+        const attachments = this.resolveAttachments(p.attachments);
+        if (!text && !attachments?.length) throw new Error("消息不能为空");
+        const rawReply = p.replyTo as ReplyTo | undefined;
+        const replyTo =
+          rawReply && rawReply.messageId && rawReply.excerpt?.trim()
+            ? {
+                messageId: String(rawReply.messageId),
+                excerpt: rawReply.excerpt.trim().slice(0, 300),
+              }
+            : undefined;
+        const clientMsgId =
+          typeof p.clientMsgId === "string" ? p.clientMsgId : undefined;
+        if (this.activeStreams.has(id)) {
+          const queued: QueuedMessage = {
+            id: this.nextId("q"),
+            text: text || (attachments?.length ? "[附件]" : ""),
+            clientMsgId,
+            at: nowMs(),
+            attachments: attachments?.length,
+          };
+          const list = this.queuedPayloads.get(id) ?? [];
+          list.push({ queued, text, attachments, replyTo, clientMsgId });
+          this.queuedPayloads.set(id, list);
+          this.syncQueuedState(id);
+          return { id: queued.id, seq: 0, queued: true };
+        }
+        const msg = this.emitUserMessage({
           pal: id,
-          clientMsgId: typeof p.clientMsgId === "string" ? p.clientMsgId : undefined,
-        };
-        log.push(msg);
-        this.palLogs.set(id, log);
-        pal.lastLine = text;
-        pal.updatedAt = nowMs();
-        this.emit("chat.message", msg);
-        this.emitPals();
+          text,
+          attachments,
+          replyTo,
+          clientMsgId,
+        });
         this.streamReply({ pal: id, replyText: this.buildPalReply(pal.name, text) });
         return { id: msg.id, seq: msg.seq };
+      }
+
+      case "pals.stop": {
+        const id = String(p.id ?? "");
+        this.activeStreams.get(id)?.stop();
+        return { ok: true };
+      }
+
+      case "pals.handleNow": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        const list = this.queuedPayloads.get(id) ?? [];
+        this.queuedPayloads.delete(id);
+        this.activeStreams.get(id)?.stop();
+        this.syncQueuedState(id);
+        if (list.length > 0) {
+          for (const item of list) {
+            this.emitUserMessage({
+              pal: id,
+              text: item.text,
+              attachments: item.attachments,
+              replyTo: item.replyTo,
+              clientMsgId: item.clientMsgId,
+            });
+          }
+          const combined = list.map((item) => item.text).filter(Boolean).join("\n");
+          this.streamReply({
+            pal: id,
+            replyText: this.buildPalReply(pal.name, combined),
+          });
+        }
+        return { ok: true };
+      }
+
+      case "pals.unqueue": {
+        const id = String(p.id ?? "");
+        const qid = String(p.queuedId ?? "");
+        const list = this.queuedPayloads.get(id) ?? [];
+        const idx = list.findIndex((item) => item.queued.id === qid);
+        if (idx < 0) return { text: "" };
+        const [removed] = list.splice(idx, 1);
+        if (list.length === 0) this.queuedPayloads.delete(id);
+        this.syncQueuedState(id);
+        return { text: removed.text };
+      }
+
+      case "pals.rewind": {
+        const id = String(p.id ?? "");
+        const messageId = String(p.messageId ?? "");
+        if (p.check === true) {
+          return { canRestoreFiles: true };
+        }
+        const log = this.palLogs.get(id);
+        const pal = this.pals.find((x) => x.id === id);
+        if (!log || !pal) throw new Error("找不到这个 agent");
+        const idx = log.findIndex(
+          (m) => m.id === messageId && m.role === "user" && m.kind === "text" && !m.from,
+        );
+        if (idx < 0) throw new Error("没法回到这条消息之前");
+        this.activeStreams.get(id)?.stop();
+        const target = log[idx];
+        const nextLog = log.slice(0, idx);
+        this.palLogs.set(id, nextLog);
+        pal.lastLine = nextLog[nextLog.length - 1]?.text.slice(0, 60) ?? "";
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return { text: target.text, filesRestored: p.restoreFiles === true };
       }
 
       case "pals.detail": {

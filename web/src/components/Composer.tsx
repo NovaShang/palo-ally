@@ -1,32 +1,106 @@
 import * as React from "react";
-import { ArrowUp, Paperclip } from "lucide-react";
+import {
+  ArrowUp,
+  CornerUpLeft,
+  FileText,
+  Loader2,
+  Paperclip,
+  Square,
+  X,
+} from "lucide-react";
+import { formatBytes } from "@/components/chat/AttachmentViews";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { Attachment, QueuedMessage, ReplyTo, SlashCommand } from "@/protocol/types";
+import { useAppStore } from "@/store/appStore";
+
+const MAX_STAGED = 6;
+
+function filterSlashCommands(
+  all: SlashCommand[],
+  typed: string,
+  limit = 8,
+): SlashCommand[] {
+  const q = typed.toLowerCase();
+  if (!q) return all.slice(0, limit);
+  const prefix = all.filter((c) => c.name.toLowerCase().startsWith(q));
+  const contains = all.filter(
+    (c) =>
+      !c.name.toLowerCase().startsWith(q) &&
+      (c.name.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q)),
+  );
+  return [...prefix, ...contains].slice(0, limit);
+}
 
 interface ComposerProps {
+  convKey: string;
+  palId?: string;
   placeholder?: string;
   variant?: "main" | "pane";
   disabled?: boolean;
-  onSend: (text: string) => void | Promise<void>;
+  isBusy?: boolean;
+  isStreaming?: boolean;
+  queued?: QueuedMessage[];
+  onSend: (
+    text: string,
+    opts?: { attachments?: Attachment[]; replyTo?: ReplyTo },
+  ) => void | Promise<void>;
+  onStop?: () => void | Promise<void>;
+  onHandleNow?: () => void | Promise<void>;
+  onWithdrawQueued?: (queuedId: string) => void | Promise<void>;
+  externalFiles?: File[];
+  onExternalFilesConsumed?: () => void;
   className?: string;
 }
 
 /**
- * Editable concentric composer:
- * - main: R23 outer = R17 inner button + 6px padding; single-line height 46px, auto-grows multiline.
- * - pane: R16 outer = R12 inner button + 4px padding; compact split-pane composer.
+ * Editable concentric composer enhanced for Phase 2B:
+ * - main: R20 outer = R15 inner button + 5px padding (when single-line & no attachments).
+ * - pane: R18 outer = R14 inner button + 4px padding.
+ * Supports attachments (picker/paste/drop), replyTo quotes, slash command completion,
+ * stop button while streaming/busy, and queued message bar (handleNow / withdraw).
  */
 export function Composer({
+  convKey,
   placeholder = "说点什么…",
   variant = "main",
   disabled = false,
+  isBusy = false,
+  isStreaming = false,
+  queued,
   onSend,
+  onStop,
+  onHandleNow,
+  onWithdrawQueued,
+  externalFiles,
+  onExternalFilesConsumed,
   className,
 }: ComposerProps) {
-  const [value, setValue] = React.useState("");
+  const draft = useAppStore((s) => s.composerDrafts[convKey] ?? "");
+  const setComposerDraft = useAppStore((s) => s.setComposerDraft);
+  const replyDraft = useAppStore((s) => s.replyDrafts[convKey] ?? null);
+  const setReplyDraft = useAppStore((s) => s.setReplyDraft);
+  const slashCommands = useAppStore((s) => s.slashCommands);
+  const uploadAttachment = useAppStore((s) => s.uploadAttachment);
+  const mediaCache = useAppStore((s) => s.mediaCache);
+
+  const [staged, setStaged] = React.useState<Attachment[]>([]);
+  const [uploading, setUploading] = React.useState(false);
+  const [uploadError, setUploadError] = React.useState<string | null>(null);
+  const [slashDismissedFor, setSlashDismissedFor] = React.useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = React.useState(0);
+
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const isMain = variant === "main";
+  const working = isBusy || isStreaming;
+
+  const setDraft = React.useCallback(
+    (next: string) => setComposerDraft(convKey, next),
+    [convKey, setComposerDraft],
+  );
 
   const syncHeight = React.useCallback(() => {
     const el = textareaRef.current;
@@ -39,81 +113,424 @@ export function Composer({
 
   React.useEffect(() => {
     syncHeight();
-  }, [value, syncHeight]);
+  }, [draft, syncHeight]);
+
+  const stageFiles = React.useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+      const room = Math.max(0, MAX_STAGED - staged.length);
+      if (room === 0) {
+        setUploadError(`最多添加 ${MAX_STAGED} 个附件`);
+        return;
+      }
+      const batch = files.slice(0, room);
+      setUploading(true);
+      setUploadError(null);
+      try {
+        const uploaded: Attachment[] = [];
+        for (const f of batch) {
+          const att = await uploadAttachment(f);
+          uploaded.push(att);
+        }
+        setStaged((prev) => [...prev, ...uploaded].slice(0, MAX_STAGED));
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : "附件上传失败");
+      } finally {
+        setUploading(false);
+      }
+    },
+    [staged.length, uploadAttachment],
+  );
+
+  React.useEffect(() => {
+    if (externalFiles && externalFiles.length > 0) {
+      void stageFiles(externalFiles);
+      onExternalFilesConsumed?.();
+    }
+  }, [externalFiles, onExternalFilesConsumed, stageFiles]);
+
+  // Slash command matching
+  const slashMatch = /^\/([^\s]*)$/.exec(draft);
+  const slashToken = slashMatch ? slashMatch[1] : null;
+  const slashResults = React.useMemo(() => {
+    if (slashToken === null || slashDismissedFor === draft) return [];
+    return filterSlashCommands(slashCommands, slashToken, 8);
+  }, [draft, slashCommands, slashDismissedFor, slashToken]);
+  const slashOpen = slashResults.length > 0;
+
+  React.useEffect(() => {
+    setSlashIndex(0);
+  }, [slashToken]);
+
+  const applySlashCommand = React.useCallback(
+    (cmd: SlashCommand) => {
+      setDraft(`/${cmd.name} `);
+      setSlashDismissedFor(null);
+      textareaRef.current?.focus();
+    },
+    [setDraft],
+  );
+
+  const hasPayload = draft.trim().length > 0 || staged.length > 0;
+  const canSend = hasPayload && !disabled && !uploading;
 
   const submit = React.useCallback(async () => {
-    const trimmed = value.trim();
-    if (!trimmed || disabled) return;
-    setValue("");
-    await onSend(trimmed);
-  }, [disabled, onSend, value]);
+    if (!canSend) return;
+    const text = draft.trim();
+    const attachments = staged.length > 0 ? [...staged] : undefined;
+    const replyTo = replyDraft ?? undefined;
+    setDraft("");
+    setStaged([]);
+    setUploadError(null);
+    setSlashDismissedFor(null);
+    await onSend(text, { attachments, replyTo });
+  }, [canSend, draft, onSend, replyDraft, setDraft, staged]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.nativeEvent.isComposing) return;
+    if (slashOpen) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSlashIndex((i) => (i + 1) % slashResults.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSlashIndex((i) => (i - 1 + slashResults.length) % slashResults.length);
+        return;
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        e.preventDefault();
+        const cmd = slashResults[slashIndex];
+        if (cmd) applySlashCommand(cmd);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSlashDismissedFor(draft);
+        return;
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();
     }
   };
 
-  const canSend = value.trim().length > 0 && !disabled;
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const files: File[] = [];
+    for (const item of items) {
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault();
+      void stageFiles(files);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      void stageFiles(files);
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length > 0) {
+      void stageFiles(files);
+    }
+  };
+
+  const queuedList = queued ?? [];
 
   return (
-    <div
-      className={cn(
-        "flex items-end bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] transition-[box-shadow,ring-color] duration-150 focus-within:ring-[var(--ring-focus)]",
-        isMain
-          ? "min-h-[var(--composer-single-h)] gap-1.5 rounded-[var(--r-composer)] p-[var(--composer-pad)]"
-          : "min-h-[36px] gap-1 rounded-[var(--r-pane-comp)] p-[var(--pane-composer-pad)]",
-        className,
-      )}
-    >
-      {isMain && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          title="附件（Phase 2 接入）"
-          aria-label="添加附件"
-          disabled={disabled}
-          className="h-[30px] w-[30px] shrink-0 rounded-[var(--r-composer-btn)] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+    <div className={cn("relative flex flex-col gap-1.5", className)}>
+      {/* Slash command floating menu */}
+      {slashOpen && (
+        <div
+          data-slot="slash-command-menu"
+          role="listbox"
+          aria-label="斜杠命令"
+          className="flex flex-col gap-0.5 rounded-[18px] bg-[var(--bg-composer)] p-1.5 shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150"
         >
-          <Paperclip className="size-4" />
-        </Button>
+          {slashResults.map((cmd, idx) => {
+            const active = idx === slashIndex;
+            return (
+              <button
+                key={cmd.name}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onMouseEnter={() => setSlashIndex(idx)}
+                onClick={() => applySlashCommand(cmd)}
+                className={cn(
+                  "flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left transition-colors outline-none",
+                  active
+                    ? "bg-[var(--accent-soft)] text-[var(--ink-primary)]"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]",
+                )}
+              >
+                <span className="shrink-0 font-mono text-[12.5px] font-semibold text-[var(--accent)]">
+                  /{cmd.name}
+                </span>
+                {cmd.argumentHint && (
+                  <span className="shrink-0 font-mono text-[11px] text-[var(--ink-tertiary)]">
+                    {cmd.argumentHint}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-secondary)]">
+                  {cmd.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
-      <textarea
-        ref={textareaRef}
-        rows={1}
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={handleKeyDown}
-        className={cn(
-          "soft-scroll flex-1 resize-none border-0 bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none",
-          isMain
-            ? "min-h-[30px] py-[4px] pl-1 text-[14px] leading-[22px]"
-            : "min-h-[28px] py-[5px] pl-2.5 text-[13px] leading-[18px]",
-        )}
-      />
+      {/* Queued messages bar */}
+      {queuedList.length > 0 && (
+        <div
+          data-slot="queued-bar"
+          className={cn(
+            "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3.5 text-[12.5px]" : "mx-0.5 py-1 pr-1.5 pl-3 text-[11.5px]",
+          )}
+        >
+          <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--status-working)]" />
+          <span className="shrink-0 font-medium text-[var(--ink-secondary)]">
+            已排队 {queuedList.length} 条
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
+            {queuedList[0].text}
+          </span>
+          {onHandleNow && (
+            <Button
+              type="button"
+              size="xs"
+              data-slot="queued-handle-now"
+              onClick={() => void onHandleNow()}
+              className="h-6 shrink-0 px-2.5 text-[11.5px]"
+            >
+              插队处理
+            </Button>
+          )}
+          {onWithdrawQueued && (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              data-slot="queued-withdraw"
+              onClick={() => void onWithdrawQueued(queuedList[0].id)}
+              className="h-6 shrink-0 bg-[var(--bg-hover)] px-2 text-[11.5px] hover:bg-[var(--bg-active)]"
+            >
+              撤回
+            </Button>
+          )}
+        </div>
+      )}
 
-      <Button
-        type="button"
-        variant={canSend ? "default" : "secondary"}
-        size="icon"
-        aria-label="发送"
-        disabled={!canSend}
-        onClick={() => void submit()}
+      {/* Reply quote pill */}
+      {replyDraft && (
+        <div
+          data-slot="reply-draft-bar"
+          className={cn(
+            "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[11.5px]",
+          )}
+        >
+          <CornerUpLeft className="size-3.5 shrink-0 text-[var(--accent)]" />
+          <span className="min-w-0 flex-1 truncate text-[var(--ink-secondary)]">
+            回复：{replyDraft.excerpt}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="取消引用"
+            onClick={() => setReplyDraft(convKey, null)}
+            className="h-5 w-5 shrink-0 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
+          >
+            <X className="size-3" />
+          </Button>
+        </div>
+      )}
+
+      {/* Composer shell (preserves exact single-line concentric geometry when empty) */}
+      <div
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types.includes("Files")) {
+            e.preventDefault();
+          }
+        }}
+        onDrop={handleDrop}
         className={cn(
-          "shrink-0 transition-[color,background-color,transform,opacity] duration-150 ease-[var(--ease-soft)] disabled:opacity-100",
+          "flex flex-col bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] transition-[box-shadow,ring-color] duration-150 focus-within:ring-[var(--ring-focus)]",
           isMain
-            ? "h-[30px] w-[30px] rounded-[var(--r-composer-btn)]"
-            : "h-[28px] w-[28px] rounded-[var(--r-pane-btn)]",
-          !canSend && "bg-[var(--bg-hover)] text-[var(--ink-tertiary)]",
+            ? "rounded-[var(--r-composer)] p-[var(--composer-pad)]"
+            : "rounded-[var(--r-pane-comp)] p-[var(--pane-composer-pad)]",
         )}
       >
-        <ArrowUp className={isMain ? "size-4 stroke-[2.2]" : "size-3.5 stroke-[2.2]"} />
-      </Button>
+        {/* Staged attachments row */}
+        {(staged.length > 0 || uploading || uploadError) && (
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 px-1 pt-0.5">
+            {staged.map((att) => {
+              const cached = mediaCache[att.id];
+              return (
+                <div
+                  key={att.id}
+                  data-slot="staged-attachment"
+                  className="group relative flex items-center gap-1.5 rounded-[11px] bg-[var(--bg-subtle)] pr-1.5 pl-1 py-1 ring-1 ring-[var(--ring-subtle)]"
+                >
+                  {att.kind === "image" && cached?.dataUrl ? (
+                    <img
+                      src={cached.dataUrl}
+                      alt={att.name ?? "待发图片"}
+                      className="h-8 w-8 rounded-[8px] object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-[var(--bg-sheet)] text-[var(--accent)]">
+                      <FileText className="size-3.5" />
+                    </span>
+                  )}
+                  <span className="max-w-[120px] truncate text-[11.5px] text-[var(--ink-primary)]">
+                    {att.name ?? "图片"}
+                  </span>
+                  {att.size != null && att.kind !== "image" && (
+                    <span className="text-[10px] tabular-nums text-[var(--ink-tertiary)]">
+                      {formatBytes(att.size)}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="移除附件"
+                    onClick={() =>
+                      setStaged((prev) => prev.filter((item) => item.id !== att.id))
+                    }
+                    className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              );
+            })}
+            {uploading && (
+              <span className="inline-flex items-center gap-1 px-1 text-[11.5px] text-[var(--ink-tertiary)]">
+                <Loader2 className="size-3 animate-spin" />
+                上传中…
+              </span>
+            )}
+            {uploadError && (
+              <span className="px-1 text-[11.5px] text-[var(--status-danger)]">
+                {uploadError}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Main input row */}
+        <div
+          className={cn(
+            "flex items-end",
+            isMain ? "min-h-[30px] gap-1.5" : "min-h-[28px] gap-1",
+          )}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          {isMain && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="添加图片或文件（也可粘贴或拖入）"
+              aria-label="添加附件"
+              disabled={disabled || uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-[30px] w-[30px] shrink-0 rounded-[var(--r-composer-btn)] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+            >
+              <Paperclip className="size-4" />
+            </Button>
+          )}
+
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={draft}
+            disabled={disabled}
+            placeholder={
+              working ? "继续输入以排队发送，或点右侧停止…" : placeholder
+            }
+            onChange={(e) => {
+              setDraft(e.target.value);
+              if (slashDismissedFor && slashDismissedFor !== e.target.value) {
+                setSlashDismissedFor(null);
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            className={cn(
+              "soft-scroll flex-1 resize-none border-0 bg-transparent text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none",
+              isMain
+                ? "min-h-[30px] py-[4px] pl-1 text-[14px] leading-[22px]"
+                : "min-h-[28px] py-[5px] pl-2.5 text-[13px] leading-[18px]",
+            )}
+          />
+
+          {working && onStop && (
+            <Button
+              type="button"
+              variant={hasPayload ? "secondary" : "default"}
+              size="icon"
+              aria-label="停止生成"
+              data-slot="composer-stop"
+              title="停止当前生成"
+              onClick={() => void onStop()}
+              className={cn(
+                "shrink-0 transition-[color,background-color,transform] duration-150 ease-[var(--ease-soft)]",
+                isMain
+                  ? "h-[30px] w-[30px] rounded-[var(--r-composer-btn)]"
+                  : "h-[28px] w-[28px] rounded-[var(--r-pane-btn)]",
+                hasPayload && "bg-[var(--bg-hover)] text-[var(--ink-primary)] hover:bg-[var(--bg-active)]",
+              )}
+            >
+              <Square className={isMain ? "size-3 fill-current" : "size-2.5 fill-current"} />
+            </Button>
+          )}
+
+          {(!working || hasPayload || !onStop) && (
+            <Button
+              type="button"
+              variant={canSend ? "default" : "secondary"}
+              size="icon"
+              aria-label={working ? "排队发送" : "发送"}
+              title={working ? "加入队列，当前轮结束后发送" : "发送 (Enter)"}
+              disabled={!canSend}
+              onClick={() => void submit()}
+              className={cn(
+                "shrink-0 transition-[color,background-color,transform,opacity] duration-150 ease-[var(--ease-soft)] disabled:opacity-100",
+                isMain
+                  ? "h-[30px] w-[30px] rounded-[var(--r-composer-btn)]"
+                  : "h-[28px] w-[28px] rounded-[var(--r-pane-btn)]",
+                !canSend && "bg-[var(--bg-hover)] text-[var(--ink-tertiary)]",
+              )}
+            >
+              <ArrowUp className={isMain ? "size-4 stroke-[2.2]" : "size-3.5 stroke-[2.2]"} />
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

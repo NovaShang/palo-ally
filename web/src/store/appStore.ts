@@ -5,6 +5,7 @@ import type {
   Approval,
   Artifact,
   ArtifactReadResult,
+  Attachment,
   Backlog,
   ChatDeltaEvent,
   ChatMessage,
@@ -15,13 +16,17 @@ import type {
   FileSearchHit,
   HelloResult,
   LayoutNode,
+  MediaGetResult,
   Pal,
   PalDetail,
   PairedDevice,
   PendingItem,
   Question,
+  ReplyTo,
   Settings,
+  SlashCommand,
   Status,
+  SuggestionItem,
   SyncResult,
   Task,
   TaskActivity,
@@ -147,6 +152,33 @@ let activeClient: RPCClient | null = null;
 let initPromise: Promise<void> | null = null;
 let unsubs: Array<() => void> = [];
 
+export interface CachedMedia {
+  mediaType: string;
+  dataUrl: string;
+  name?: string;
+  size?: number;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+const IMAGE_UPLOAD_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+]);
+
+const UPLOAD_CHUNK_BYTES = 256 * 1024;
+
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
 export interface AppState {
   connected: boolean;
   ready: boolean;
@@ -171,6 +203,19 @@ export interface AppState {
   messages: ChatMessage[];
   palMessages: Record<string, ChatMessage[]>;
   streaming: Record<string, { id: string; text: string }>;
+
+  slashCommands: SlashCommand[];
+  suggestions: SuggestionItem[];
+  mediaCache: Record<string, CachedMedia>;
+  replyDrafts: Record<string, ReplyTo | null>;
+  composerDrafts: Record<string, string>;
+  rewindTargets: Record<string, ChatMessage | null>;
+  hasMoreHistory: Record<string, boolean>;
+  loadingHistory: Record<string, boolean>;
+  chatSearchOpen: boolean;
+  highlightedMessageId: string | null;
+  nextUpSkipOffset: Record<string, number>;
+  dismissedNextUp: Record<string, boolean>;
 
   pals: Pal[];
   palDetails: Record<string, PalDetail>;
@@ -239,9 +284,40 @@ export interface AppState {
   setThemeId: (themeId: ThemePresetId) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
 
-  // Messaging
-  sendAssistantMessage: (text: string) => Promise<void>;
-  sendPalMessage: (palId: string, text: string) => Promise<void>;
+  // Messaging & Phase 2B chat UX
+  sendAssistantMessage: (
+    text: string,
+    opts?: { attachments?: Attachment[]; replyTo?: ReplyTo },
+  ) => Promise<void>;
+  sendPalMessage: (
+    palId: string,
+    text: string,
+    opts?: { attachments?: Attachment[]; replyTo?: ReplyTo },
+  ) => Promise<void>;
+  stopAssistant: () => Promise<void>;
+  stopPal: (palId: string) => Promise<void>;
+  handleNow: (palId?: string) => Promise<void>;
+  withdrawQueued: (queuedId: string, palId?: string) => Promise<void>;
+  setComposerDraft: (key: string, text: string) => void;
+  setReplyDraft: (key: string, replyTo: ReplyTo | null) => void;
+  uploadAttachment: (file: File) => Promise<Attachment>;
+  fetchMedia: (id: string) => Promise<string | null>;
+  dismissSuggestion: (id: string) => Promise<void>;
+  ensureBacklogForFolder: (folder: string) => Promise<void>;
+  startBacklogForPal: (folder: string, itemId: string, palId: string) => Promise<void>;
+  skipNextUp: (palId: string) => void;
+  dismissNextUp: (palId: string) => void;
+  setRewindTarget: (key: string, msg: ChatMessage | null) => void;
+  checkCanRestoreFiles: (palId: string, messageId: string) => Promise<boolean>;
+  confirmRewind: (
+    key: string,
+    target: ChatMessage,
+    restoreFiles?: boolean,
+  ) => Promise<{ text: string; filesRestored: boolean }>;
+  loadOlderHistory: (palId?: string) => Promise<void>;
+  searchConversation: (query: string, palId?: string) => Promise<ChatMessage[]>;
+  jumpToMessage: (msg: ChatMessage, palId?: string) => Promise<void>;
+  setChatSearchOpen: (open: boolean) => void;
   loadPalHistory: (palId: string) => Promise<void>;
 
   // Pals & workspaces
@@ -362,6 +438,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   messages: [],
   palMessages: {},
   streaming: {},
+
+  slashCommands: [],
+  suggestions: [],
+  mediaCache: {},
+  replyDrafts: {},
+  composerDrafts: {},
+  rewindTargets: {},
+  hasMoreHistory: {},
+  loadingHistory: {},
+  chatSearchOpen: false,
+  highlightedMessageId: null,
+  nextUpSkipOffset: {},
+  dismissedNextUp: {},
 
   pals: [],
   palDetails: {},
@@ -566,7 +655,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       await client.start();
 
-      const [hello, sync, palsRes, usageRes, devRes, earlierRes] =
+      const [hello, sync, palsRes, usageRes, devRes, earlierRes, cmdRes, sugRes] =
         await Promise.all([
           client.call<HelloResult>("hello", { client: "web", locale: "zh-CN" }),
           client.call<SyncResult>("sync"),
@@ -574,6 +663,12 @@ export const useAppStore = create<AppState>((set, get) => ({
           client.call<{ usage: UsageStatus }>("usage.get"),
           client.call<{ devices: PairedDevice[] }>("device.list"),
           client.call<{ items: EarlierItem[] }>("pals.earlier"),
+          client
+            .call<{ commands: SlashCommand[] }>("commands.list")
+            .catch(() => ({ commands: [] })),
+          client
+            .call<{ suggestions: SuggestionItem[] }>("suggestions.list")
+            .catch(() => ({ suggestions: [] })),
         ]);
 
       // Preload history for all seeded pals so split view renders instantly
@@ -616,6 +711,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         devices: devRes.devices,
         messages: sync.messages,
         palMessages,
+        slashCommands: cmdRes.commands,
+        suggestions: sugRes.suggestions,
+        hasMoreHistory: { assistant: sync.messages.length >= 7 },
         pals: palsRes.pals,
         archivedCount: palsRes.archived,
         earlierItems: earlierRes.items,
@@ -816,22 +914,367 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  sendAssistantMessage: async (text) => {
-    if (!activeClient || !text.trim()) return;
+  sendAssistantMessage: async (text, opts) => {
+    const trimmed = text.trim();
+    const attachments = opts?.attachments;
+    if (!activeClient || (!trimmed && !attachments?.length)) return;
+    const replyTo = opts?.replyTo ?? get().replyDrafts.assistant ?? undefined;
+    set((s) => ({
+      replyDrafts: { ...s.replyDrafts, assistant: null },
+    }));
     await activeClient.call("chat.send", {
-      text: text.trim(),
+      text: trimmed,
       clientMsgId: `c-${Date.now()}`,
+      attachments: attachments?.map((a) => a.id),
+      replyTo,
     });
   },
 
-  sendPalMessage: async (palId, text) => {
-    if (!activeClient || !text.trim()) return;
+  sendPalMessage: async (palId, text, opts) => {
+    const trimmed = text.trim();
+    const attachments = opts?.attachments;
+    if (!activeClient || (!trimmed && !attachments?.length)) return;
+    const replyTo = opts?.replyTo ?? get().replyDrafts[palId] ?? undefined;
+    set((s) => ({
+      replyDrafts: { ...s.replyDrafts, [palId]: null },
+    }));
     await activeClient.call("pals.send", {
       id: palId,
-      text: text.trim(),
+      text: trimmed,
       clientMsgId: `c-${Date.now()}`,
+      attachments: attachments?.map((a) => a.id),
+      replyTo,
     });
   },
+
+  stopAssistant: async () => {
+    if (!activeClient) return;
+    await activeClient.call("stop");
+    set((s) => {
+      const nextStreaming = { ...s.streaming };
+      delete nextStreaming.assistant;
+      return { streaming: nextStreaming };
+    });
+  },
+
+  stopPal: async (palId) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.stop", { id: palId });
+    set((s) => {
+      const nextStreaming = { ...s.streaming };
+      delete nextStreaming[palId];
+      return { streaming: nextStreaming };
+    });
+  },
+
+  handleNow: async (palId) => {
+    if (!activeClient) return;
+    if (palId) {
+      await activeClient.call("pals.handleNow", { id: palId });
+    } else {
+      await activeClient.call("chat.handleNow");
+    }
+  },
+
+  withdrawQueued: async (queuedId, palId) => {
+    if (!activeClient) return;
+    const key = palId ?? "assistant";
+    try {
+      const res = palId
+        ? await activeClient.call<{ text?: string }>("pals.unqueue", {
+            id: palId,
+            queuedId,
+          })
+        : await activeClient.call<{ text?: string }>("chat.unqueue", {
+            id: queuedId,
+          });
+      if (res.text) {
+        const cur = get().composerDrafts[key] ?? "";
+        const next = cur.trim() ? `${res.text}\n${cur}` : res.text;
+        get().setComposerDraft(key, next);
+      }
+    } catch {
+      // ignore if host doesn't support unqueue
+    }
+  },
+
+  setComposerDraft: (key, text) =>
+    set((s) => ({
+      composerDrafts: { ...s.composerDrafts, [key]: text },
+    })),
+
+  setReplyDraft: (key, replyTo) =>
+    set((s) => ({
+      replyDrafts: { ...s.replyDrafts, [key]: replyTo },
+    })),
+
+  uploadAttachment: async (file) => {
+    if (!activeClient) throw new Error("未连接到主机");
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const mime = file.type || "application/octet-stream";
+
+    if (IMAGE_UPLOAD_MIMES.has(mime) && bytes.length <= 2 * 1024 * 1024) {
+      const b64 = bytesToBase64(bytes);
+      const att = await activeClient.call<Attachment>("media.upload", {
+        mediaType: mime,
+        data: b64,
+      });
+      set((s) => ({
+        mediaCache: {
+          ...s.mediaCache,
+          [att.id]: {
+            mediaType: mime,
+            dataUrl: `data:${mime};base64,${b64}`,
+            name: file.name,
+            size: bytes.length,
+          },
+        },
+      }));
+      return att;
+    }
+
+    let uploadId: string | undefined;
+    let offset = 0;
+    let lastRes: unknown = null;
+    while (offset < bytes.length || bytes.length === 0) {
+      const end = Math.min(bytes.length, offset + UPLOAD_CHUNK_BYTES);
+      const chunk = bytes.subarray(offset, end);
+      const done = end >= bytes.length;
+      lastRes = await activeClient.call("media.uploadChunk", {
+        uploadId,
+        name: file.name,
+        mediaType: mime,
+        offset,
+        data: bytesToBase64(chunk),
+        done,
+      });
+      if (!done) {
+        uploadId = (lastRes as { uploadId: string }).uploadId;
+      }
+      offset = end;
+      if (bytes.length === 0) break;
+    }
+
+    const att = lastRes as Attachment;
+    const dataUrl = `data:${mime};base64,${bytesToBase64(bytes)}`;
+    set((s) => ({
+      mediaCache: {
+        ...s.mediaCache,
+        [att.id]: {
+          mediaType: mime,
+          dataUrl,
+          name: file.name,
+          size: bytes.length,
+        },
+      },
+    }));
+    return att;
+  },
+
+  fetchMedia: async (id) => {
+    const cached = get().mediaCache[id];
+    if (cached?.dataUrl) return cached.dataUrl;
+    if (!activeClient) return null;
+    try {
+      const res = await activeClient.call<MediaGetResult>("media.get", { id });
+      const dataUrl = `data:${res.mediaType};base64,${res.data}`;
+      set((s) => ({
+        mediaCache: {
+          ...s.mediaCache,
+          [id]: { mediaType: res.mediaType, dataUrl },
+        },
+      }));
+      return dataUrl;
+    } catch {
+      return null;
+    }
+  },
+
+  dismissSuggestion: async (id) => {
+    set((s) => ({
+      suggestions: s.suggestions.filter((item) => item.id !== id),
+    }));
+    if (!activeClient) return;
+    await activeClient.call("suggestions.dismiss", { id }).catch(() => {});
+  },
+
+  ensureBacklogForFolder: async (folder) => {
+    if (!activeClient || !folder) return;
+    try {
+      const res = await activeClient.call<{ backlog: Backlog }>("backlog.list", {
+        folder,
+      });
+      set((s) => ({
+        backlogs: { ...s.backlogs, [res.backlog.folder]: res.backlog },
+      }));
+    } catch {
+      // ignore missing backlog
+    }
+  },
+
+  startBacklogForPal: async (folder, itemId, palId) => {
+    if (!activeClient) return;
+    await activeClient.call("backlog.start", {
+      folder,
+      id: itemId,
+      agent: palId,
+    });
+    await get().ensureBacklogForFolder(folder);
+  },
+
+  skipNextUp: (palId) =>
+    set((s) => ({
+      nextUpSkipOffset: {
+        ...s.nextUpSkipOffset,
+        [palId]: (s.nextUpSkipOffset[palId] ?? 0) + 1,
+      },
+    })),
+
+  dismissNextUp: (palId) =>
+    set((s) => ({
+      dismissedNextUp: { ...s.dismissedNextUp, [palId]: true },
+    })),
+
+  setRewindTarget: (key, msg) =>
+    set((s) => ({
+      rewindTargets: { ...s.rewindTargets, [key]: msg },
+    })),
+
+  checkCanRestoreFiles: async (palId, messageId) => {
+    if (!activeClient) return false;
+    try {
+      const res = await activeClient.call<{ canRestoreFiles?: boolean }>(
+        "pals.rewind",
+        { id: palId, messageId, check: true },
+      );
+      return Boolean(res.canRestoreFiles);
+    } catch {
+      return false;
+    }
+  },
+
+  confirmRewind: async (key, target, restoreFiles = false) => {
+    if (!activeClient) throw new Error("未连接到主机");
+    const isPal = key !== "assistant";
+    let res: { text: string; filesRestored?: boolean };
+    if (isPal) {
+      res = await activeClient.call<{ text: string; filesRestored?: boolean }>(
+        "pals.rewind",
+        { id: key, messageId: target.id, restoreFiles },
+      );
+    } else {
+      res = await activeClient.call<{ text: string }>("chat.rewind", {
+        messageId: target.id,
+      });
+    }
+
+    set((s) => {
+      const curDraft = (s.composerDrafts[key] ?? "").trim();
+      const restored = curDraft ? `${res.text}\n\n${curDraft}` : res.text;
+      if (isPal) {
+        const list = s.palMessages[key] ?? [];
+        const idx = list.findIndex((m) => m.id === target.id);
+        const kept = idx >= 0 ? list.slice(0, idx) : list.filter((m) => m.seq < target.seq);
+        return {
+          palMessages: { ...s.palMessages, [key]: kept },
+          composerDrafts: { ...s.composerDrafts, [key]: restored },
+          rewindTargets: { ...s.rewindTargets, [key]: null },
+        };
+      }
+      const idx = s.messages.findIndex((m) => m.id === target.id);
+      const kept =
+        idx >= 0 ? s.messages.slice(0, idx) : s.messages.filter((m) => m.seq < target.seq);
+      return {
+        messages: kept,
+        composerDrafts: { ...s.composerDrafts, assistant: restored },
+        replyDrafts: target.replyTo
+          ? { ...s.replyDrafts, assistant: target.replyTo }
+          : s.replyDrafts,
+        rewindTargets: { ...s.rewindTargets, assistant: null },
+      };
+    });
+
+    return { text: res.text, filesRestored: Boolean(res.filesRestored) };
+  },
+
+  loadOlderHistory: async (palId) => {
+    if (!activeClient) return;
+    const key = palId ?? "assistant";
+    if (get().loadingHistory[key]) return;
+    const list = palId ? get().palMessages[palId] ?? [] : get().messages;
+    if (list.length === 0) return;
+    const earliestSeq = Math.min(...list.map((m) => m.seq));
+    set((s) => ({ loadingHistory: { ...s.loadingHistory, [key]: true } }));
+    try {
+      const res = palId
+        ? await activeClient.call<{ messages: ChatMessage[] }>("pals.history", {
+            id: palId,
+            before: earliestSeq,
+            limit: 20,
+          })
+        : await activeClient.call<{ messages: ChatMessage[] }>("chat.history", {
+            beforeSeq: earliestSeq,
+            limit: 20,
+          });
+      const older = res.messages ?? [];
+      set((s) => {
+        const current = palId ? s.palMessages[palId] ?? [] : s.messages;
+        const map = new Map<string, ChatMessage>();
+        for (const m of [...older, ...current]) map.set(m.id, m);
+        const merged = Array.from(map.values()).sort((a, b) => a.seq - b.seq);
+        return {
+          ...(palId
+            ? { palMessages: { ...s.palMessages, [palId]: merged } }
+            : { messages: merged }),
+          hasMoreHistory: { ...s.hasMoreHistory, [key]: older.length > 0 },
+          loadingHistory: { ...s.loadingHistory, [key]: false },
+        };
+      });
+    } catch {
+      set((s) => ({ loadingHistory: { ...s.loadingHistory, [key]: false } }));
+    }
+  },
+
+  searchConversation: async (query, palId) => {
+    if (!activeClient || !query.trim()) return [];
+    const res = await activeClient.call<{ messages: ChatMessage[] }>("chat.search", {
+      query: query.trim(),
+      limit: 30,
+      palId,
+    });
+    return res.messages ?? [];
+  },
+
+  jumpToMessage: async (msg, palId) => {
+    if (!activeClient) return;
+    const list = palId ? get().palMessages[palId] ?? [] : get().messages;
+    if (!list.some((m) => m.id === msg.id)) {
+      const res = await activeClient.call<{ messages: ChatMessage[] }>("chat.around", {
+        seq: msg.seq,
+        before: 20,
+        after: 20,
+        palId,
+      });
+      const around = res.messages ?? [];
+      set((s) => {
+        const current = palId ? s.palMessages[palId] ?? [] : s.messages;
+        const map = new Map<string, ChatMessage>();
+        for (const m of [...around, ...current]) map.set(m.id, m);
+        const merged = Array.from(map.values()).sort((a, b) => a.seq - b.seq);
+        return palId
+          ? { palMessages: { ...s.palMessages, [palId]: merged } }
+          : { messages: merged };
+      });
+    }
+    if (highlightTimer) clearTimeout(highlightTimer);
+    set({ highlightedMessageId: msg.id });
+    highlightTimer = setTimeout(() => {
+      set({ highlightedMessageId: null });
+    }, 2200);
+  },
+
+  setChatSearchOpen: (open) => set({ chatSearchOpen: open }),
 
   loadPalHistory: async (palId) => {
     if (!activeClient) return;

@@ -41,6 +41,8 @@ export function App() {
   const resetSidebarWidth = useAppStore((s) => s.resetSidebarWidth);
   const setInspectorWidth = useAppStore((s) => s.setInspectorWidth);
   const resetInspectorWidth = useAppStore((s) => s.resetInspectorWidth);
+  const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
+  const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
 
   const [windowWidth, setWindowWidth] = React.useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
@@ -58,6 +60,10 @@ export function App() {
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && chatSearchOpen) {
+        setChatSearchOpen(false);
+        return;
+      }
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key.toLowerCase() === "b") {
         e.preventDefault();
@@ -65,11 +71,17 @@ export function App() {
       } else if (e.key.toLowerCase() === "i") {
         e.preventDefault();
         toggleInspector();
+      } else if (
+        e.key.toLowerCase() === "f" &&
+        activeView.kind !== "workspace"
+      ) {
+        e.preventDefault();
+        setChatSearchOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSidebar, toggleInspector]);
+  }, [activeView.kind, chatSearchOpen, setChatSearchOpen, toggleSidebar, toggleInspector]);
 
   const gapCount = (sidebarCollapsed ? 0 : 1) + (inspectorOpen ? 1 : 0);
   const availableWidth = Math.max(

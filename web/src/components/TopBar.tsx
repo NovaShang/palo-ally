@@ -16,6 +16,7 @@ import {
   PanelLeft,
   Pencil,
   Plus,
+  Search,
   Settings,
   Smartphone,
   Sparkles,
@@ -617,6 +618,8 @@ export function TopBar() {
   const setInspectorTab = useAppStore((s) => s.setInspectorTab);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
+  const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
+  const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
 
   const deviceOptions = React.useMemo(() => {
     const seen = new Set<string>([hostName]);
@@ -804,6 +807,23 @@ export function TopBar() {
                 {palSubtitle}
               </span>
             )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={chatSearchOpen ? "soft" : "ghost"}
+                  size="icon-xs"
+                  aria-label="搜索对话"
+                  onClick={() => setChatSearchOpen(!chatSearchOpen)}
+                  className={cn(
+                    "ml-0.5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]",
+                    chatSearchOpen && "text-[var(--accent)]",
+                  )}
+                >
+                  <Search className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">搜索对话 (⌘F)</TooltipContent>
+            </Tooltip>
           </>
         ) : (
           <>
@@ -813,6 +833,23 @@ export function TopBar() {
                 {palSubtitle}
               </span>
             )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={chatSearchOpen ? "soft" : "ghost"}
+                  size="icon-xs"
+                  aria-label="搜索对话"
+                  onClick={() => setChatSearchOpen(!chatSearchOpen)}
+                  className={cn(
+                    "ml-0.5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]",
+                    chatSearchOpen && "text-[var(--accent)]",
+                  )}
+                >
+                  <Search className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">搜索对话 (⌘F)</TooltipContent>
+            </Tooltip>
           </>
         )}
       </div>
