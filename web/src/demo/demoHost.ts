@@ -1,3 +1,5 @@
+import { newIdentity } from "@/protocol/e2e";
+import { buildPairingLink } from "@/protocol/pairing";
 import { InMemoryTransport } from "@/protocol/transport";
 import type {
   Approval,
@@ -194,6 +196,8 @@ export class DemoHost {
   private browseDirs: string[] = [];
   private autoNamedPals = new Set<string>();
   private fileWatches = new Map<string, { scope: FileScope; path: string; root: string }>();
+  private demoIdentity = newIdentity();
+  private authLoginTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -1477,7 +1481,7 @@ export class DemoHost {
         id: "claude-code",
         name: "Claude Code",
         commandPrefix: "/",
-        login: { kind: "oauth-code", account: "Claude", fromPhone: false },
+        login: { kind: "oauth-code", account: "Claude", fromPhone: true },
         models: CLAUDE_MODELS.map((m) => ({
           value: m.id,
           displayName: m.name,
@@ -3682,11 +3686,171 @@ export class DemoHost {
         return { ok: true };
       }
 
+      case "presence":
+        return { ok: true };
+
       case "usage.get":
         return { usage: this.usage };
 
       case "device.list":
         return { devices: this.devices };
+
+      case "device.remove": {
+        const deviceId = String(p.deviceId ?? "");
+        const target = this.devices.find((d) => d.deviceId === deviceId);
+        if (!target) throw new Error("找不到这台设备");
+        if (target.current) throw new Error("不能移除当前设备，请使用解除配对");
+        this.devices = this.devices.filter((d) => d.deviceId !== deviceId);
+        return { ok: true };
+      }
+
+      case "device.unpair":
+        return { ok: true };
+
+      case "pair.invite": {
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const link = buildPairingLink(
+          "https://relay.bentoai.dev",
+          "pa-demo-macbook",
+          code,
+          this.demoIdentity.pub,
+        );
+        return { link, expiresAt: nowMs() + 5 * 60_000 };
+      }
+
+      case "auth.login.start": {
+        if (this.authLoginTimer) clearTimeout(this.authLoginTimer);
+        const startedAt = nowMs();
+        const prevAuth = this.status.auth;
+        this.status = {
+          ...this.status,
+          auth: {
+            state: prevAuth?.state ?? "ok",
+            ...(prevAuth?.since ? { since: prevAuth.since } : {}),
+            ...(prevAuth?.signedOut ? { signedOut: prevAuth.signedOut } : {}),
+            ...(prevAuth?.stopped ? { stopped: prevAuth.stopped } : {}),
+            login: { state: "starting", startedAt },
+          },
+        };
+        this.emit("status", this.status);
+        this.authLoginTimer = setTimeout(() => {
+          this.authLoginTimer = null;
+          if (!this.status.auth?.login) return;
+          this.status = {
+            ...this.status,
+            auth: {
+              ...this.status.auth,
+              login: {
+                state: "waiting",
+                startedAt,
+                url: "https://claude.ai/oauth/authorize?demo=paloally",
+              },
+            },
+          };
+          this.emit("status", this.status);
+        }, Math.round(280 / Math.max(this.speed, 0.1)));
+        return { auth: this.status.auth };
+      }
+
+      case "auth.login.code": {
+        const code = String(p.code ?? "").trim();
+        if (!code) throw new Error("请先粘贴授权码");
+        if (this.authLoginTimer) clearTimeout(this.authLoginTimer);
+        const startedAt = this.status.auth?.login?.startedAt ?? nowMs();
+        this.status = {
+          ...this.status,
+          auth: {
+            ...(this.status.auth ?? { state: "ok" }),
+            login: {
+              state: "checking",
+              startedAt,
+              url: this.status.auth?.login?.url,
+            },
+          },
+        };
+        this.emit("status", this.status);
+        this.authLoginTimer = setTimeout(() => {
+          this.authLoginTimer = null;
+          if (code.toLowerCase() === "invalid") {
+            this.status = {
+              ...this.status,
+              auth: {
+                ...(this.status.auth ?? { state: "expired" }),
+                login: {
+                  state: "invalid",
+                  startedAt,
+                  url: this.status.auth?.login?.url,
+                },
+              },
+            };
+            this.emit("status", this.status);
+            return;
+          }
+          const next = { ...this.status };
+          delete next.auth;
+          this.status = next;
+          this.emit("status", this.status);
+          this.usage = {
+            ...this.usage,
+            state: "limits",
+            at: nowMs(),
+            stale: false,
+            account: this.usage.account ?? { email: "demo@paloally.dev", plan: "max" },
+          };
+          this.emit("usage.updated", this.usage);
+        }, Math.round(450 / Math.max(this.speed, 0.1)));
+        return { auth: this.status.auth };
+      }
+
+      case "auth.login.cancel": {
+        if (this.authLoginTimer) {
+          clearTimeout(this.authLoginTimer);
+          this.authLoginTimer = null;
+        }
+        if (this.status.auth) {
+          if (this.status.auth.state === "ok") {
+            const next = { ...this.status };
+            delete next.auth;
+            this.status = next;
+          } else {
+            const nextAuth = { ...this.status.auth };
+            delete nextAuth.login;
+            this.status = { ...this.status, auth: nextAuth };
+          }
+          this.emit("status", this.status);
+        }
+        return { auth: this.status.auth ?? null };
+      }
+
+      case "auth.logout": {
+        if (this.authLoginTimer) {
+          clearTimeout(this.authLoginTimer);
+          this.authLoginTimer = null;
+        }
+        this.status = {
+          ...this.status,
+          auth: {
+            state: "expired",
+            signedOut: true,
+            since: nowMs(),
+            stopped: {
+              assistant: true,
+              agents: this.pals.slice(0, 2).map((pal) => ({ id: pal.id, name: pal.name })),
+              schedules: this.watches.length,
+            },
+          },
+        };
+        this.emit("status", this.status);
+        return { auth: this.status.auth };
+      }
+
+      case "host.update":
+        return {
+          status: "latest",
+          current: this.status.version || "0.1.8",
+          latest: this.status.version || "0.1.8",
+          detail: "已经是最新版（演示主机）",
+        };
 
       case "settings.update": {
         const patch =
@@ -3695,6 +3859,10 @@ export class DemoHost {
             : {};
         this.settings = { ...this.settings, ...patch };
         this.emit("settings.updated", this.settings);
+        if (typeof patch.useCredit === "boolean") {
+          this.usage = { ...this.usage, useCredit: patch.useCredit };
+          this.emit("usage.updated", this.usage);
+        }
         return { settings: this.settings };
       }
 

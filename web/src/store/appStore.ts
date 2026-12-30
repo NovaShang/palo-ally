@@ -1,6 +1,19 @@
 import { create } from "zustand";
 import { DemoHost } from "@/demo/demoHost";
+import { pairWithHost, parsePairingLink } from "@/protocol/pairing";
+import { RelayTransport } from "@/protocol/relayTransport";
 import { RPCClient } from "@/protocol/rpcClient";
+import {
+  defaultDeviceLabel,
+  loadActiveConnectionMode,
+  loadOrCreateDeviceIdentity,
+  loadPairedHosts,
+  removePairedHost,
+  saveActiveConnectionMode,
+  savePairedHost,
+  type PairedHost,
+} from "@/protocol/storage";
+import type { HostTransport, TransportRoute } from "@/protocol/transport";
 import type {
   Approval,
   Artifact,
@@ -20,6 +33,7 @@ import type {
   FolderBrowseResult,
   HarnessInfo,
   HelloResult,
+  HostUpdateResult,
   LayoutNode,
   MediaGetResult,
   MemoryListResult,
@@ -27,6 +41,7 @@ import type {
   MemoryWriteResult,
   ModelInfo,
   OwnerFolder,
+  PairInviteResult,
   Pal,
   PalDetail,
   PairedDevice,
@@ -211,7 +226,6 @@ export const DEFAULT_INSPECTOR_WIDTH = 344;
 export const MIN_INSPECTOR_WIDTH = 300;
 export const MIN_MAIN_WIDTH = 340;
 
-const ASSISTANT_FOLDER = "/Users/demo/.paloally/home";
 const DEFAULT_PAL_FOLDER = "/Users/demo/code/site";
 const DRAFTS_STORAGE_KEY = "palo.drafts.v1";
 
@@ -310,9 +324,58 @@ function scheduleLayoutRpc(
 }
 
 let activeHost: DemoHost | null = null;
+let activeTransport: HostTransport | null = null;
 let activeClient: RPCClient | null = null;
 let initPromise: Promise<void> | null = null;
 let unsubs: Array<() => void> = [];
+let connectionGen = 0;
+let presenceTimer: ReturnType<typeof setInterval> | null = null;
+let visibilityHandler: (() => void) | null = null;
+
+function mergeMessagesById(
+  existing: ChatMessage[],
+  incoming: ChatMessage[],
+  rewound?: string[],
+): ChatMessage[] {
+  const dropped = new Set(rewound ?? []);
+  const byId = new Map<string, ChatMessage>();
+  for (const m of existing) {
+    if (!dropped.has(m.id)) byId.set(m.id, m);
+  }
+  for (const m of incoming) {
+    if (!dropped.has(m.id)) byId.set(m.id, m);
+  }
+  return Array.from(byId.values()).sort((a, b) => a.seq - b.seq);
+}
+
+function stopPresenceTracking(): void {
+  if (presenceTimer) {
+    clearInterval(presenceTimer);
+    presenceTimer = null;
+  }
+  if (typeof document !== "undefined" && visibilityHandler) {
+    document.removeEventListener("visibilitychange", visibilityHandler);
+  }
+  visibilityHandler = null;
+}
+
+async function stopActiveSession(): Promise<void> {
+  connectionGen += 1;
+  stopPresenceTracking();
+  for (const u of unsubs) u();
+  unsubs = [];
+  const client = activeClient;
+  const host = activeHost;
+  activeClient = null;
+  activeTransport = null;
+  activeHost = null;
+  if (client) {
+    await client.stop().catch(() => {});
+  }
+  if (host) {
+    host.dispose();
+  }
+}
 
 export interface CachedMedia {
   mediaType: string;
@@ -344,6 +407,24 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 export interface AppState {
   connected: boolean;
   ready: boolean;
+  connectionMode: "demo" | "paired";
+  connectionState: "connecting" | "online" | "reconnecting" | "offline" | "rejected";
+  connectionRoute: TransportRoute | null;
+  connectionError: string | null;
+  hostVersion: string;
+  pairedHost: PairedHost | null;
+  savedHosts: PairedHost[];
+  lastSeq: number;
+  assistantBacklogFolder: string;
+  pairingOpen: boolean;
+  pairingInitialLink: string;
+  loginOpen: boolean;
+  loginPurpose: "again" | "switching";
+  hostUpdateState: {
+    checking: boolean;
+    result: HostUpdateResult | null;
+    error: string | null;
+  };
   hostName: string;
   activeView: ActiveView;
   sidebarCollapsed: boolean;
@@ -417,8 +498,29 @@ export interface AppState {
   createDialog: CreateDialogState;
   error: string | null;
 
-  // Lifecycle
+  // Lifecycle & Phase 4 connection / pairing / auth / update
   initialize: () => Promise<void>;
+  connectToPairedHost: (host: PairedHost, opts?: { persistMode?: boolean }) => Promise<void>;
+  switchToDemoMode: (opts?: { persistMode?: boolean }) => Promise<void>;
+  pairWithLink: (
+    rawText: string,
+    manualCode?: string,
+    deviceLabel?: string,
+  ) => Promise<PairedHost>;
+  reconnectNow: () => Promise<void>;
+  refreshDevices: () => Promise<PairedDevice[]>;
+  createPairInvite: () => Promise<PairInviteResult>;
+  removeDevice: (deviceId: string) => Promise<void>;
+  unpairCurrentHost: () => Promise<void>;
+  refreshUsage: () => Promise<void>;
+  setPairingOpen: (open: boolean, initialLink?: string) => void;
+  openLoginDialog: (purpose?: "again" | "switching") => void;
+  closeLoginDialog: () => void;
+  startAuthLogin: () => Promise<void>;
+  submitAuthCode: (code: string) => Promise<void>;
+  cancelAuthLogin: () => Promise<void>;
+  logoutAuth: () => Promise<void>;
+  checkHostUpdate: (checkOnly?: boolean) => Promise<HostUpdateResult | null>;
 
   // Navigation & layout
   selectAssistant: () => void;
@@ -652,493 +754,963 @@ const initialInspectorWidth = readStoredNumber(
 );
 applyThemeToDocument(initialTheme, initialMode);
 
-export const useAppStore = create<AppState>((set, get) => ({
-  connected: false,
-  ready: false,
-  hostName: "我的 MacBook",
-  activeView: { kind: "assistant" },
-  sidebarCollapsed: false,
-  sidebarWidth: initialSidebarWidth,
-  inspectorOpen: true,
-  inspectorWidth: initialInspectorWidth,
-  inspectorTab: "pending",
-  previewItem: null,
-  workbenchTabs: {},
-  previewCache: {},
-  dirtyFiles: {},
-  favoriteFolders: [],
-  activePanes: {},
-  zoomedPanes: {},
-  docCache: {},
-  workspaceDrag: null,
+export const useAppStore = create<AppState>((set, get) => {
+  const wireClientEvents = (
+    client: RPCClient,
+    transport: HostTransport,
+    gen: number,
+    mode: "demo" | "paired",
+    pairedHost: PairedHost | null,
+  ) => {
+    const isCurrent = () => connectionGen === gen && activeClient === client;
 
-  status: null,
-  settings: null,
-  usage: null,
-  devices: [],
-  harnesses: {},
-  modelInfo: null,
-  watches: [],
-  memoryDialog: { open: false, title: "记忆编辑器" },
+    const sendPresence = () => {
+      if (!isCurrent() || !client.isConnected) return;
+      const active = typeof document === "undefined" ? true : !document.hidden;
+      void client.call("presence", { active }).catch(() => {});
+    };
 
-  messages: [],
-  palMessages: {},
-  streaming: {},
+    const startPresenceTracking = () => {
+      stopPresenceTracking();
+      sendPresence();
+      presenceTimer = setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) {
+          sendPresence();
+        }
+      }, 60_000);
+      if (typeof document !== "undefined") {
+        visibilityHandler = () => {
+          if (!isCurrent()) return;
+          if (!document.hidden && !client.isConnected) {
+            void transport.reconnectNow();
+          } else {
+            sendPresence();
+          }
+        };
+        document.addEventListener("visibilitychange", visibilityHandler);
+      }
+    };
 
-  slashCommands: [],
-  suggestions: [],
-  mediaCache: {},
-  replyDrafts: {},
-  composerDrafts: initialDrafts,
-  rewindTargets: {},
-  hasMoreHistory: {},
-  loadingHistory: {},
-  chatSearchOpen: false,
-  highlightedMessageId: null,
-  nextUpSkipOffset: {},
-  dismissedNextUp: {},
+    const performConnectSync = async (isInitial: boolean) => {
+      if (!isCurrent()) return;
+      try {
+        const locale =
+          typeof navigator !== "undefined" && navigator.language
+            ? navigator.language
+            : "zh-CN";
+        const hello = await client.call<HelloResult>("hello", {
+          client: "web",
+          version: "0.1.0",
+          locale,
+        });
+        if (!isCurrent()) return;
 
-  pals: [],
-  palDetails: {},
-  workspaces: [],
-  sessionOrder: [],
-  earlierItems: [],
-  archivedCount: 0,
+        transport.directEndpointsAdvertised?.(hello.direct ?? null);
+        const route = transport.currentRoute();
 
-  tasks: [],
-  taskActivities: {},
-  pendingItems: [],
-  approvals: [],
-  questions: [],
-  artifacts: [],
-  backlogs: {},
-  activeBacklogFolder: DEFAULT_PAL_FOLDER,
+        const prevSeq = get().lastSeq;
+        const syncParams =
+          !isInitial && prevSeq > 0 ? { sinceSeq: prevSeq } : {};
+        const sync = await client.call<SyncResult>("sync", syncParams);
+        if (!isCurrent()) return;
 
-  fileScope: { kind: "pal", id: "pal-site" },
-  filePath: "",
-  fileEntries: [],
-  fileSearchResults: null,
+        const [
+          palsRes,
+          usageRes,
+          devRes,
+          earlierRes,
+          cmdRes,
+          sugRes,
+          favRes,
+          allTabsRes,
+          assistantBacklogRes,
+        ] = await Promise.all([
+          client
+            .call<{ pals: Pal[]; archived: number }>("pals.list")
+            .catch(() => ({ pals: [] as Pal[], archived: 0 })),
+          client
+            .call<{ usage: UsageStatus }>("usage.get")
+            .catch(() => ({ usage: null as UsageStatus | null })),
+          client
+            .call<{ devices: PairedDevice[] }>("device.list")
+            .catch(() => ({ devices: [] as PairedDevice[] })),
+          client
+            .call<{ items: EarlierItem[] }>("pals.earlier")
+            .catch(() => ({ items: [] as EarlierItem[] })),
+          client
+            .call<{ commands: SlashCommand[] }>("commands.list")
+            .catch(() => ({ commands: [] as SlashCommand[] })),
+          client
+            .call<{ suggestions: SuggestionItem[] }>("suggestions.list")
+            .catch(() => ({ suggestions: [] as SuggestionItem[] })),
+          client
+            .call<{ folders: OwnerFolder[] }>("files.folders.list")
+            .catch(() => ({ folders: [] as OwnerFolder[] })),
+          client
+            .call<{ states?: Record<string, TabsState> }>("workbench.tabs.get")
+            .catch(() => ({ states: {} as Record<string, TabsState> })),
+          client
+            .call<{ backlog: Backlog }>("backlog.list", {})
+            .catch(() => null),
+        ]);
+        if (!isCurrent()) return;
 
-  colorMode: initialMode,
-  themeId: initialTheme,
+        const palHistoryPairs = await Promise.all(
+          palsRes.pals.map(async (p) => {
+            const res = await client
+              .call<{ messages: ChatMessage[] }>("pals.history", { id: p.id })
+              .catch(() => ({ messages: [] as ChatMessage[] }));
+            return [p.id, res.messages] as const;
+          }),
+        );
+        if (!isCurrent()) return;
+        const palMessages = Object.fromEntries(palHistoryPairs);
 
-  settingsOpen: false,
-  devicesOpen: false,
-  archivedOpen: false,
-  createDialog: { open: false, mode: "pal" },
-  error: null,
+        const storedTheme = (() => {
+          try {
+            return window.localStorage.getItem("palo.themeId");
+          } catch {
+            return null;
+          }
+        })();
+        const resolvedTheme = storedTheme
+          ? getThemePreset(storedTheme).id
+          : getThemePreset(sync.settings?.color).id;
+        applyThemeToDocument(resolvedTheme, get().colorMode);
 
-  initialize: async () => {
-    if (get().ready) return;
-    if (initPromise) return initPromise;
+        const mergedTabs: Record<string, TabsState> = {};
+        for (const [k, v] of Object.entries(sync.workbenchTabs ?? {})) {
+          mergedTabs[k] = normalizeTabsState(v);
+        }
+        for (const [k, v] of Object.entries(allTabsRes.states ?? {})) {
+          mergedTabs[k] = normalizeTabsState(v);
+        }
+        if (!mergedTabs.palo) mergedTabs.palo = makeDefaultTabsState();
 
-    initPromise = (async () => {
+        const currentView = isInitial ? { kind: "assistant" as const } : get().activeView;
+        const initTs = mergedTabs[contextKeyOf(currentView)] ?? mergedTabs.palo;
+        const discoveredAssistantFolder =
+          assistantBacklogRes?.backlog?.folder || get().assistantBacklogFolder || "";
+        const nextBacklogs = { ...(isInitial ? {} : get().backlogs) };
+        if (assistantBacklogRes?.backlog) {
+          nextBacklogs[assistantBacklogRes.backlog.folder] = assistantBacklogRes.backlog;
+        }
+        const nextMessages =
+          !isInitial && prevSeq > 0
+            ? mergeMessagesById(get().messages, sync.messages ?? [], sync.rewound)
+            : (sync.messages ?? []);
+
+        const firstPal = palsRes.pals[0];
+        const nextFileScope: FileScope = isInitial
+          ? firstPal
+            ? { kind: "pal", id: firstPal.id }
+            : { kind: "palo" }
+          : get().fileScope;
+        const nextBacklogFolder = isInitial
+          ? firstPal?.cwd || discoveredAssistantFolder
+          : get().activeBacklogFolder || discoveredAssistantFolder;
+
+        set({
+          connected: true,
+          ready: true,
+          connectionMode: mode,
+          connectionState: "online",
+          connectionRoute: route,
+          connectionError: null,
+          pairedHost,
+          hostName: pairedHost?.hostLabel || hello.hostName,
+          hostVersion: hello.version || sync.status?.version || "",
+          lastSeq: sync.seq ?? prevSeq,
+          assistantBacklogFolder: discoveredAssistantFolder,
+          harnesses: hello.harnesses ?? {},
+          status: sync.status,
+          settings: sync.settings,
+          usage: usageRes.usage,
+          devices: devRes.devices,
+          messages: nextMessages,
+          palMessages,
+          slashCommands: cmdRes.commands,
+          suggestions: sugRes.suggestions,
+          hasMoreHistory: { assistant: nextMessages.length >= 7 },
+          pals: palsRes.pals,
+          archivedCount: palsRes.archived,
+          earlierItems: earlierRes.items,
+          workspaces: sync.workspaces ?? [],
+          sessionOrder: sync.sessionOrder ?? [],
+          tasks: sync.tasks ?? [],
+          watches: sync.watches ?? [],
+          pendingItems: sync.pending ?? [],
+          approvals: sync.approvals ?? [],
+          questions: sync.questions ?? [],
+          artifacts: sync.artifacts ?? [],
+          favoriteFolders: favRes.folders ?? [],
+          backlogs: nextBacklogs,
+          activeBacklogFolder: nextBacklogFolder,
+          fileScope: nextFileScope,
+          workbenchTabs: mergedTabs,
+          themeId: resolvedTheme,
+          activeView: currentView,
+          inspectorOpen: initTs.open,
+          inspectorTab: tabToInspectorTab(initTs.tabs[initTs.active]),
+          previewItem: resolvePreviewItemForTab(
+            initTs.tabs[initTs.active],
+            get().previewCache,
+          ),
+        });
+
+        startPresenceTracking();
+
+        const loads: Promise<void>[] = [get().loadFiles(nextFileScope, "")];
+        if (nextBacklogFolder && nextBacklogFolder !== discoveredAssistantFolder) {
+          loads.push(get().loadBacklog(nextBacklogFolder));
+        }
+        await Promise.all(loads.map((p) => p.catch(() => {})));
+      } catch (err) {
+        if (!isCurrent()) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        set({
+          ready: true,
+          connected: false,
+          connectionState: "reconnecting",
+          connectionError: msg,
+        });
+      }
+    };
+
+    let hasSyncedOnce = false;
+    unsubs.push(
+      client.onConnectionChange((connected, reason) => {
+        if (!isCurrent()) return;
+        if (connected) {
+          const isInitial = !hasSyncedOnce;
+          hasSyncedOnce = true;
+          set({
+            connected: true,
+            connectionState: "online",
+            connectionRoute: transport.currentRoute(),
+            connectionError: null,
+          });
+          void performConnectSync(isInitial);
+        } else {
+          stopPresenceTracking();
+          if (reason?.kind === "rejected") {
+            set({
+              ready: true,
+              connected: false,
+              connectionState: "rejected",
+              connectionRoute: null,
+              connectionError: reason.message || "设备未被授权或已解除配对",
+            });
+          } else if (reason?.kind === "closed") {
+            set({
+              connected: false,
+              connectionState: "offline",
+              connectionRoute: null,
+            });
+          } else {
+            set({
+              ready: true,
+              connected: false,
+              connectionState: "reconnecting",
+              connectionRoute: null,
+              connectionError: reason?.message || "连接已断开，正在重连…",
+            });
+          }
+        }
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("chat.message", (raw) => {
+        const msg = raw as ChatMessage;
+        if (!msg || !msg.id) return;
+        if (msg.pal) {
+          set((state) => {
+            const prev = state.palMessages[msg.pal!] ?? [];
+            const existingIdx = prev.findIndex((m) => m.id === msg.id);
+            const next =
+              existingIdx >= 0
+                ? prev.map((m, i) => (i === existingIdx ? msg : m))
+                : [...prev, msg];
+            const nextStreaming = { ...state.streaming };
+            if (nextStreaming[msg.pal!]?.id === msg.id) {
+              delete nextStreaming[msg.pal!];
+            }
+            return {
+              palMessages: { ...state.palMessages, [msg.pal!]: next },
+              streaming: nextStreaming,
+            };
+          });
+        } else {
+          set((state) => {
+            const existingIdx = state.messages.findIndex((m) => m.id === msg.id);
+            const next =
+              existingIdx >= 0
+                ? state.messages.map((m, i) => (i === existingIdx ? msg : m))
+                : [...state.messages, msg];
+            const nextStreaming = { ...state.streaming };
+            if (nextStreaming.assistant?.id === msg.id) {
+              delete nextStreaming.assistant;
+            }
+            return {
+              messages: next,
+              streaming: nextStreaming,
+              lastSeq: Math.max(state.lastSeq, msg.seq ?? 0),
+            };
+          });
+        }
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("chat.delta", (raw) => {
+        const ev = raw as ChatDeltaEvent;
+        if (!ev || !ev.id) return;
+        const key = ev.pal ?? "assistant";
+        set((state) => {
+          const nextStreaming = { ...state.streaming };
+          if (ev.done) {
+            delete nextStreaming[key];
+          } else {
+            nextStreaming[key] = { id: ev.id, text: ev.text };
+          }
+          return { streaming: nextStreaming };
+        });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("status", (raw) => {
+        const nextStatus = raw as Status;
+        set({
+          status: nextStatus,
+          ...(nextStatus?.version ? { hostVersion: nextStatus.version } : {}),
+        });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("usage.updated", (raw) => {
+        set({ usage: raw as UsageStatus });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("harness.updated", (raw) => {
+        const data = raw as { harnesses?: Record<string, HarnessInfo> };
+        if (data?.harnesses) {
+          set({ harnesses: data.harnesses });
+        }
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("pals.updated", (raw) => {
+        const data = raw as { pals?: Pal[]; archived?: number };
+        set((state) => ({
+          pals: data.pals ?? state.pals,
+          archivedCount:
+            typeof data.archived === "number" ? data.archived : state.archivedCount,
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("workspaces.updated", (raw) => {
+        const data = raw as { workspaces?: Workspace[]; sessionOrder?: string[] };
+        set((state) => ({
+          workspaces: data.workspaces ?? state.workspaces,
+          sessionOrder: data.sessionOrder ?? state.sessionOrder,
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("pending.updated", (raw) => {
+        const data = raw as { items?: PendingItem[] };
+        if (data.items) set({ pendingItems: data.items });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("approval.updated", (raw) => {
+        const updated = raw as Approval;
+        set((state) => ({
+          approvals: state.approvals.some((a) => a.id === updated.id)
+            ? state.approvals.map((a) => (a.id === updated.id ? updated : a))
+            : [...state.approvals, updated],
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("question.updated", (raw) => {
+        const updated = raw as Question;
+        set((state) => ({
+          questions: state.questions.some((q) => q.id === updated.id)
+            ? state.questions.map((q) => (q.id === updated.id ? updated : q))
+            : [...state.questions, updated],
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("task.updated", (raw) => {
+        const updated = raw as Task;
+        set((state) => ({
+          tasks: state.tasks.some((t) => t.id === updated.id)
+            ? state.tasks.map((t) => (t.id === updated.id ? updated : t))
+            : [...state.tasks, updated],
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("watch.updated", (raw) => {
+        const ev = raw as { watch?: Watch; removed?: string };
+        if (ev.removed) {
+          set((state) => ({
+            watches: state.watches.filter((w) => w.id !== ev.removed),
+          }));
+        } else if (ev.watch) {
+          const w = ev.watch;
+          set((state) => ({
+            watches: state.watches.some((x) => x.id === w.id)
+              ? state.watches.map((x) => (x.id === w.id ? w : x))
+              : [w, ...state.watches],
+          }));
+        }
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("artifact.updated", (raw) => {
+        const updated = raw as Artifact;
+        set((state) => {
+          const exists = state.artifacts.some((a) => a.id === updated.id);
+          const artKey = previewKeyOf("artifact", updated.id);
+          const cached = state.previewCache[artKey];
+          return {
+            artifacts: exists
+              ? state.artifacts.map((a) => (a.id === updated.id ? updated : a))
+              : [updated, ...state.artifacts],
+            previewCache: cached
+              ? {
+                  ...state.previewCache,
+                  [artKey]: { ...cached, pinned: updated.pinned, title: updated.title },
+                }
+              : state.previewCache,
+            previewItem:
+              state.previewItem?.kind === "artifact" && state.previewItem.id === updated.id
+                ? { ...state.previewItem, pinned: updated.pinned, title: updated.title }
+                : state.previewItem,
+          };
+        });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("artifact.removed", (raw) => {
+        const ev = raw as { id?: string };
+        const id = ev?.id;
+        if (!id) return;
+        set((state) => {
+          const nextArtifacts = state.artifacts.filter((a) => a.id !== id);
+          const nextTabsMap: Record<string, TabsState> = {};
+          for (const [key, ts] of Object.entries(state.workbenchTabs)) {
+            const filtered = ts.tabs.filter(
+              (t) => !(t.kind === "artifact" && t.path === id),
+            );
+            const active = Math.max(0, Math.min(ts.active, filtered.length - 1));
+            nextTabsMap[key] = { ...ts, tabs: filtered, active };
+          }
+          const nextCache = { ...state.previewCache };
+          delete nextCache[previewKeyOf("artifact", id)];
+          const activeTs = nextTabsMap[contextKeyOf(state.activeView)] ?? makeDefaultTabsState();
+          return {
+            artifacts: nextArtifacts,
+            workbenchTabs: nextTabsMap,
+            previewCache: nextCache,
+            inspectorOpen: activeTs.open,
+            inspectorTab: tabToInspectorTab(activeTs.tabs[activeTs.active]),
+            previewItem: resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache),
+          };
+        });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("workbench.updated", (raw) => {
+        const ev = raw as { key?: string; state?: TabsState | null };
+        if (!ev?.key || !ev.state) return;
+        const normalized = normalizeTabsState(ev.state);
+        set((state) => {
+          const nextMap = { ...state.workbenchTabs, [ev.key!]: normalized };
+          if (ev.key !== contextKeyOf(state.activeView)) {
+            return { workbenchTabs: nextMap };
+          }
+          return {
+            workbenchTabs: nextMap,
+            inspectorOpen: normalized.open,
+            inspectorTab: tabToInspectorTab(normalized.tabs[normalized.active]),
+            previewItem: resolvePreviewItemForTab(
+              normalized.tabs[normalized.active],
+              state.previewCache,
+            ),
+          };
+        });
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("files.changed", (raw) => {
+        const ev = raw as FileChangedEvent;
+        if (!ev?.path) return;
+        const cacheKey = previewKeyOf("file", ev.path, ev.scope);
+        const dirty = get().dirtyFiles[cacheKey];
+        if (dirty) {
+          set((state) => ({
+            dirtyFiles: {
+              ...state.dirtyFiles,
+              [cacheKey]: { ...dirty, externalChanged: true },
+            },
+          }));
+          return;
+        }
+        if (!get().previewCache[cacheKey]) return;
+        void client
+          .call<FileReadResult>("files.read", { scope: ev.scope, path: ev.path })
+          .then((res) => {
+            set((state) => {
+              const prev = state.previewCache[cacheKey];
+              if (!prev || state.dirtyFiles[cacheKey]) return state;
+              const nextPreview: PreviewState = {
+                ...prev,
+                content: res.content,
+                version: res.version,
+                mediaType: res.mediaType,
+                syncedAt: Date.now(),
+              };
+              const nextCache = { ...state.previewCache, [cacheKey]: nextPreview };
+              const activeTs = state.workbenchTabs[contextKeyOf(state.activeView)];
+              return {
+                previewCache: nextCache,
+                previewItem: activeTs
+                  ? resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache)
+                  : state.previewItem,
+              };
+            });
+          })
+          .catch(() => {});
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("backlog.updated", (raw) => {
+        const data = raw as { backlog?: Backlog };
+        if (!data.backlog) return;
+        set((state) => ({
+          backlogs: { ...state.backlogs, [data.backlog!.folder]: data.backlog! },
+        }));
+      }),
+    );
+
+    unsubs.push(
+      client.onEvent("settings.updated", (raw) => {
+        const next = raw as Settings;
+        set({ settings: next });
+      }),
+    );
+  };
+
+  const resetSessionData = (
+    mode: "demo" | "paired",
+    host: PairedHost | null,
+  ) => {
+    set({
+      connected: false,
+      connectionMode: mode,
+      connectionState: "connecting",
+      connectionRoute: null,
+      connectionError: null,
+      pairedHost: host,
+      hostName: host?.hostLabel || (mode === "demo" ? "我的 MacBook" : "正在连接主机…"),
+      hostVersion: "",
+      lastSeq: 0,
+      assistantBacklogFolder: "",
+      activeView: { kind: "assistant" },
+      messages: [],
+      palMessages: {},
+      streaming: {},
+      pals: [],
+      palDetails: {},
+      workspaces: [],
+      sessionOrder: [],
+      earlierItems: [],
+      archivedCount: 0,
+      tasks: [],
+      taskActivities: {},
+      pendingItems: [],
+      approvals: [],
+      questions: [],
+      artifacts: [],
+      watches: [],
+      backlogs: {},
+      activeBacklogFolder: "",
+      favoriteFolders: [],
+      workbenchTabs: {},
+      previewCache: {},
+      dirtyFiles: {},
+      previewItem: null,
+      filePath: "",
+      fileEntries: [],
+      fileSearchResults: null,
+      devices: [],
+      usage: null,
+      status: null,
+      hostUpdateState: { checking: false, result: null, error: null },
+      savedHosts: loadPairedHosts(),
+    });
+  };
+
+  return {
+    connected: false,
+    ready: false,
+    connectionMode: "demo",
+    connectionState: "connecting",
+    connectionRoute: null,
+    connectionError: null,
+    hostVersion: "",
+    pairedHost: null,
+    savedHosts: loadPairedHosts(),
+    lastSeq: 0,
+    assistantBacklogFolder: "",
+    pairingOpen: false,
+    pairingInitialLink: "",
+    loginOpen: false,
+    loginPurpose: "again",
+    hostUpdateState: { checking: false, result: null, error: null },
+    hostName: "我的 MacBook",
+    activeView: { kind: "assistant" },
+    sidebarCollapsed: false,
+    sidebarWidth: initialSidebarWidth,
+    inspectorOpen: true,
+    inspectorWidth: initialInspectorWidth,
+    inspectorTab: "pending",
+    previewItem: null,
+    workbenchTabs: {},
+    previewCache: {},
+    dirtyFiles: {},
+    favoriteFolders: [],
+    activePanes: {},
+    zoomedPanes: {},
+    docCache: {},
+    workspaceDrag: null,
+
+    status: null,
+    settings: null,
+    usage: null,
+    devices: [],
+    harnesses: {},
+    modelInfo: null,
+    watches: [],
+    memoryDialog: { open: false, title: "记忆编辑器" },
+
+    messages: [],
+    palMessages: {},
+    streaming: {},
+
+    slashCommands: [],
+    suggestions: [],
+    mediaCache: {},
+    replyDrafts: {},
+    composerDrafts: initialDrafts,
+    rewindTargets: {},
+    hasMoreHistory: {},
+    loadingHistory: {},
+    chatSearchOpen: false,
+    highlightedMessageId: null,
+    nextUpSkipOffset: {},
+    dismissedNextUp: {},
+
+    pals: [],
+    palDetails: {},
+    workspaces: [],
+    sessionOrder: [],
+    earlierItems: [],
+    archivedCount: 0,
+
+    tasks: [],
+    taskActivities: {},
+    pendingItems: [],
+    approvals: [],
+    questions: [],
+    artifacts: [],
+    backlogs: {},
+    activeBacklogFolder: DEFAULT_PAL_FOLDER,
+
+    fileScope: { kind: "pal", id: "pal-site" },
+    filePath: "",
+    fileEntries: [],
+    fileSearchResults: null,
+
+    colorMode: initialMode,
+    themeId: initialTheme,
+
+    settingsOpen: false,
+    devicesOpen: false,
+    archivedOpen: false,
+    createDialog: { open: false, mode: "pal" },
+    error: null,
+
+    initialize: async () => {
+      if (get().ready) return;
+      if (initPromise) return initPromise;
+
+      initPromise = (async () => {
+        const savedHosts = loadPairedHosts();
+        set({ savedHosts });
+
+        const params =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search)
+            : new URLSearchParams();
+        const forceDemo = params.get("demo") === "1";
+        const hostParam = params.get("host");
+        const pairParam = params.get("pair");
+
+        if (pairParam) {
+          set({ pairingOpen: true, pairingInitialLink: pairParam });
+        }
+
+        if (forceDemo) {
+          await get().switchToDemoMode({ persistMode: false });
+          return;
+        }
+
+        if (hostParam) {
+          const target = savedHosts.find((h) => h.daemonId === hostParam);
+          if (target) {
+            await get().connectToPairedHost(target, { persistMode: false });
+            return;
+          }
+          set({
+            connectionError: `未找到主机 ${hostParam} 的配对信息，已打开演示模式`,
+          });
+          await get().switchToDemoMode({ persistMode: false });
+          return;
+        }
+
+        const storedMode = loadActiveConnectionMode();
+        if (storedMode.mode === "paired") {
+          const target = savedHosts.find((h) => h.daemonId === storedMode.daemonId);
+          if (target) {
+            await get().connectToPairedHost(target, { persistMode: false });
+            return;
+          }
+        }
+
+        await get().switchToDemoMode({ persistMode: false });
+      })();
+
+      return initPromise;
+    },
+
+    connectToPairedHost: async (host, opts) => {
+      await stopActiveSession();
+      if (opts?.persistMode !== false) {
+        saveActiveConnectionMode({ mode: "paired", daemonId: host.daemonId });
+      }
+      resetSessionData("paired", host);
+      const gen = connectionGen;
+      const identity = loadOrCreateDeviceIdentity();
+      const transport = new RelayTransport(host, identity);
+      const client = new RPCClient(transport);
+      activeHost = null;
+      activeTransport = transport;
+      activeClient = client;
+      wireClientEvents(client, transport, gen, "paired", host);
+      await client.start();
+      // Keep UI usable while connecting/reconnecting so user sees ConnectionBanner instead of infinite spinner
+      setTimeout(() => {
+        if (connectionGen === gen && !get().ready) {
+          set({ ready: true, connectionState: "reconnecting" });
+        }
+      }, 2500);
+    },
+
+    switchToDemoMode: async (opts) => {
+      await stopActiveSession();
+      if (opts?.persistMode !== false) {
+        saveActiveConnectionMode({ mode: "demo" });
+      }
+      resetSessionData("demo", null);
+      const gen = connectionGen;
       const host = new DemoHost({ speed: 1, autoConnect: true });
       const client = new RPCClient(host.transport);
       activeHost = host;
+      activeTransport = host.transport;
       activeClient = client;
-
-      for (const u of unsubs) u();
-      unsubs = [];
-
-      unsubs.push(
-        client.onConnectionChange((connected) => {
-          set({ connected });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("chat.message", (raw) => {
-          const msg = raw as ChatMessage;
-          if (!msg || !msg.id) return;
-          if (msg.pal) {
-            set((state) => {
-              const prev = state.palMessages[msg.pal!] ?? [];
-              const existingIdx = prev.findIndex((m) => m.id === msg.id);
-              const next =
-                existingIdx >= 0
-                  ? prev.map((m, i) => (i === existingIdx ? msg : m))
-                  : [...prev, msg];
-              const nextStreaming = { ...state.streaming };
-              if (nextStreaming[msg.pal!]?.id === msg.id) {
-                delete nextStreaming[msg.pal!];
-              }
-              return {
-                palMessages: { ...state.palMessages, [msg.pal!]: next },
-                streaming: nextStreaming,
-              };
-            });
-          } else {
-            set((state) => {
-              const existingIdx = state.messages.findIndex((m) => m.id === msg.id);
-              const next =
-                existingIdx >= 0
-                  ? state.messages.map((m, i) => (i === existingIdx ? msg : m))
-                  : [...state.messages, msg];
-              const nextStreaming = { ...state.streaming };
-              if (nextStreaming.assistant?.id === msg.id) {
-                delete nextStreaming.assistant;
-              }
-              return { messages: next, streaming: nextStreaming };
-            });
-          }
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("chat.delta", (raw) => {
-          const ev = raw as ChatDeltaEvent;
-          if (!ev || !ev.id) return;
-          const key = ev.pal ?? "assistant";
-          set((state) => {
-            const nextStreaming = { ...state.streaming };
-            if (ev.done) {
-              delete nextStreaming[key];
-            } else {
-              nextStreaming[key] = { id: ev.id, text: ev.text };
-            }
-            return { streaming: nextStreaming };
-          });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("status", (raw) => {
-          set({ status: raw as Status });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("pals.updated", (raw) => {
-          const data = raw as { pals?: Pal[]; archived?: number };
-          set((state) => ({
-            pals: data.pals ?? state.pals,
-            archivedCount:
-              typeof data.archived === "number" ? data.archived : state.archivedCount,
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("workspaces.updated", (raw) => {
-          const data = raw as { workspaces?: Workspace[]; sessionOrder?: string[] };
-          set((state) => ({
-            workspaces: data.workspaces ?? state.workspaces,
-            sessionOrder: data.sessionOrder ?? state.sessionOrder,
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("pending.updated", (raw) => {
-          const data = raw as { items?: PendingItem[] };
-          if (data.items) set({ pendingItems: data.items });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("approval.updated", (raw) => {
-          const updated = raw as Approval;
-          set((state) => ({
-            approvals: state.approvals.some((a) => a.id === updated.id)
-              ? state.approvals.map((a) => (a.id === updated.id ? updated : a))
-              : [...state.approvals, updated],
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("question.updated", (raw) => {
-          const updated = raw as Question;
-          set((state) => ({
-            questions: state.questions.some((q) => q.id === updated.id)
-              ? state.questions.map((q) => (q.id === updated.id ? updated : q))
-              : [...state.questions, updated],
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("task.updated", (raw) => {
-          const updated = raw as Task;
-          set((state) => ({
-            tasks: state.tasks.some((t) => t.id === updated.id)
-              ? state.tasks.map((t) => (t.id === updated.id ? updated : t))
-              : [...state.tasks, updated],
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("watch.updated", (raw) => {
-          const ev = raw as { watch?: Watch; removed?: string };
-          if (ev.removed) {
-            set((state) => ({
-              watches: state.watches.filter((w) => w.id !== ev.removed),
-            }));
-          } else if (ev.watch) {
-            const w = ev.watch;
-            set((state) => ({
-              watches: state.watches.some((x) => x.id === w.id)
-                ? state.watches.map((x) => (x.id === w.id ? w : x))
-                : [w, ...state.watches],
-            }));
-          }
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("artifact.updated", (raw) => {
-          const updated = raw as Artifact;
-          set((state) => {
-            const exists = state.artifacts.some((a) => a.id === updated.id);
-            const artKey = previewKeyOf("artifact", updated.id);
-            const cached = state.previewCache[artKey];
-            return {
-              artifacts: exists
-                ? state.artifacts.map((a) => (a.id === updated.id ? updated : a))
-                : [updated, ...state.artifacts],
-              previewCache: cached
-                ? { ...state.previewCache, [artKey]: { ...cached, pinned: updated.pinned, title: updated.title } }
-                : state.previewCache,
-              previewItem:
-                state.previewItem?.kind === "artifact" && state.previewItem.id === updated.id
-                  ? { ...state.previewItem, pinned: updated.pinned, title: updated.title }
-                  : state.previewItem,
-            };
-          });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("artifact.removed", (raw) => {
-          const ev = raw as { id?: string };
-          const id = ev?.id;
-          if (!id) return;
-          set((state) => {
-            const nextArtifacts = state.artifacts.filter((a) => a.id !== id);
-            const nextTabsMap: Record<string, TabsState> = {};
-            for (const [key, ts] of Object.entries(state.workbenchTabs)) {
-              const filtered = ts.tabs.filter(
-                (t) => !(t.kind === "artifact" && t.path === id),
-              );
-              const active = Math.max(0, Math.min(ts.active, filtered.length - 1));
-              nextTabsMap[key] = { ...ts, tabs: filtered, active };
-            }
-            const nextCache = { ...state.previewCache };
-            delete nextCache[previewKeyOf("artifact", id)];
-            const activeTs = nextTabsMap[contextKeyOf(state.activeView)] ?? makeDefaultTabsState();
-            return {
-              artifacts: nextArtifacts,
-              workbenchTabs: nextTabsMap,
-              previewCache: nextCache,
-              inspectorOpen: activeTs.open,
-              inspectorTab: tabToInspectorTab(activeTs.tabs[activeTs.active]),
-              previewItem: resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache),
-            };
-          });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("workbench.updated", (raw) => {
-          const ev = raw as { key?: string; state?: TabsState | null };
-          if (!ev?.key || !ev.state) return;
-          const normalized = normalizeTabsState(ev.state);
-          set((state) => {
-            const nextMap = { ...state.workbenchTabs, [ev.key!]: normalized };
-            if (ev.key !== contextKeyOf(state.activeView)) {
-              return { workbenchTabs: nextMap };
-            }
-            return {
-              workbenchTabs: nextMap,
-              inspectorOpen: normalized.open,
-              inspectorTab: tabToInspectorTab(normalized.tabs[normalized.active]),
-              previewItem: resolvePreviewItemForTab(
-                normalized.tabs[normalized.active],
-                state.previewCache,
-              ),
-            };
-          });
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("files.changed", (raw) => {
-          const ev = raw as FileChangedEvent;
-          if (!ev?.path) return;
-          const cacheKey = previewKeyOf("file", ev.path, ev.scope);
-          const dirty = get().dirtyFiles[cacheKey];
-          if (dirty) {
-            set((state) => ({
-              dirtyFiles: {
-                ...state.dirtyFiles,
-                [cacheKey]: { ...dirty, externalChanged: true },
-              },
-            }));
-            return;
-          }
-          if (!get().previewCache[cacheKey]) return;
-          void client
-            .call<FileReadResult>("files.read", { scope: ev.scope, path: ev.path })
-            .then((res) => {
-              set((state) => {
-                const prev = state.previewCache[cacheKey];
-                if (!prev || state.dirtyFiles[cacheKey]) return state;
-                const nextPreview: PreviewState = {
-                  ...prev,
-                  content: res.content,
-                  version: res.version,
-                  mediaType: res.mediaType,
-                  syncedAt: Date.now(),
-                };
-                const nextCache = { ...state.previewCache, [cacheKey]: nextPreview };
-                const activeTs = state.workbenchTabs[contextKeyOf(state.activeView)];
-                return {
-                  previewCache: nextCache,
-                  previewItem: activeTs
-                    ? resolvePreviewItemForTab(activeTs.tabs[activeTs.active], nextCache)
-                    : state.previewItem,
-                };
-              });
-            })
-            .catch(() => {});
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("backlog.updated", (raw) => {
-          const data = raw as { backlog?: Backlog };
-          if (!data.backlog) return;
-          set((state) => ({
-            backlogs: { ...state.backlogs, [data.backlog!.folder]: data.backlog! },
-          }));
-        }),
-      );
-
-      unsubs.push(
-        client.onEvent("settings.updated", (raw) => {
-          const next = raw as Settings;
-          set({ settings: next });
-        }),
-      );
-
+      wireClientEvents(client, host.transport, gen, "demo", null);
       await client.start();
+    },
 
-      const [hello, sync, palsRes, usageRes, devRes, earlierRes, cmdRes, sugRes, favRes] =
-        await Promise.all([
-          client.call<HelloResult>("hello", { client: "web", locale: "zh-CN" }),
-          client.call<SyncResult>("sync"),
-          client.call<{ pals: Pal[]; archived: number }>("pals.list"),
-          client.call<{ usage: UsageStatus }>("usage.get"),
-          client.call<{ devices: PairedDevice[] }>("device.list"),
-          client.call<{ items: EarlierItem[] }>("pals.earlier"),
-          client
-            .call<{ commands: SlashCommand[] }>("commands.list")
-            .catch(() => ({ commands: [] })),
-          client
-            .call<{ suggestions: SuggestionItem[] }>("suggestions.list")
-            .catch(() => ({ suggestions: [] })),
-          client
-            .call<{ folders: OwnerFolder[] }>("files.folders.list")
-            .catch(() => ({ folders: [] })),
-        ]);
-
-      // Preload history for all seeded pals so split view renders instantly
-      const palHistoryPairs = await Promise.all(
-        palsRes.pals.map(async (p) => {
-          const res = await client.call<{ messages: ChatMessage[] }>("pals.history", {
-            id: p.id,
-          });
-          return [p.id, res.messages] as const;
-        }),
+    pairWithLink: async (rawText, manualCode, deviceLabel) => {
+      const parsed = parsePairingLink(rawText);
+      const code = (manualCode ?? "").replace(/\s+/g, "") || parsed.code;
+      const link = { ...parsed, code };
+      const identity = loadOrCreateDeviceIdentity();
+      const paired = await pairWithHost(
+        link,
+        identity,
+        deviceLabel || defaultDeviceLabel(),
       );
-      const palMessages = Object.fromEntries(palHistoryPairs);
+      const savedHosts = savePairedHost(paired);
+      set({ savedHosts, pairingOpen: false, pairingInitialLink: "" });
+      await get().connectToPairedHost(paired, { persistMode: true });
+      return paired;
+    },
 
-      // Keep user's locally persisted accent if present, otherwise take host color
-      const storedTheme = (() => {
-        try {
-          return window.localStorage.getItem("palo.themeId");
-        } catch {
-          return null;
-        }
-      })();
-      const resolvedTheme = storedTheme
-        ? getThemePreset(storedTheme).id
-        : getThemePreset(sync.settings.color).id;
-      applyThemeToDocument(resolvedTheme, get().colorMode);
+    reconnectNow: async () => {
+      if (!activeTransport) return;
+      set({ connectionState: "reconnecting", connectionError: null });
+      await activeTransport.reconnectNow();
+    },
 
-      const allTabsRes = await client
-        .call<{ states?: Record<string, TabsState> }>("workbench.tabs.get")
-        .catch(() => ({ states: {} as Record<string, TabsState> }));
-      const mergedTabs: Record<string, TabsState> = {};
-      for (const [k, v] of Object.entries(sync.workbenchTabs ?? {})) {
-        mergedTabs[k] = normalizeTabsState(v);
+    refreshDevices: async () => {
+      if (!activeClient) return [];
+      const res = await activeClient.call<{ devices: PairedDevice[] }>("device.list");
+      set({ devices: res.devices });
+      return res.devices;
+    },
+
+    createPairInvite: async () => {
+      if (!activeClient) throw new Error("还没连上主机");
+      return await activeClient.call<PairInviteResult>("pair.invite");
+    },
+
+    removeDevice: async (deviceId) => {
+      if (!activeClient) return;
+      await activeClient.call("device.remove", { deviceId });
+      set((s) => ({
+        devices: s.devices.filter((d) => d.deviceId !== deviceId),
+      }));
+    },
+
+    unpairCurrentHost: async () => {
+      const host = get().pairedHost;
+      if (activeClient && get().connectionMode === "paired") {
+        await activeClient.call("device.unpair").catch(() => {});
       }
-      for (const [k, v] of Object.entries(allTabsRes.states ?? {})) {
-        mergedTabs[k] = normalizeTabsState(v);
+      if (host) {
+        const nextHosts = removePairedHost(host.daemonId);
+        set({ savedHosts: nextHosts });
       }
-      if (!mergedTabs.palo) mergedTabs.palo = makeDefaultTabsState();
-      const initTs = mergedTabs.palo;
+      set({ devicesOpen: false });
+      await get().switchToDemoMode({ persistMode: true });
+    },
 
-      set({
-        connected: true,
-        ready: true,
-        hostName: hello.hostName,
-        harnesses: hello.harnesses ?? {},
-        status: sync.status,
-        settings: sync.settings,
-        usage: usageRes.usage,
-        devices: devRes.devices,
-        messages: sync.messages,
-        palMessages,
-        slashCommands: cmdRes.commands,
-        suggestions: sugRes.suggestions,
-        hasMoreHistory: { assistant: sync.messages.length >= 7 },
-        pals: palsRes.pals,
-        archivedCount: palsRes.archived,
-        earlierItems: earlierRes.items,
-        workspaces: sync.workspaces,
-        sessionOrder: sync.sessionOrder,
-        tasks: sync.tasks ?? [],
-        watches: sync.watches ?? [],
-        pendingItems: sync.pending,
-        approvals: sync.approvals,
-        questions: sync.questions,
-        artifacts: sync.artifacts,
-        favoriteFolders: favRes.folders ?? [],
-        workbenchTabs: mergedTabs,
-        themeId: resolvedTheme,
-        inspectorOpen: initTs.open,
-        inspectorTab: tabToInspectorTab(initTs.tabs[initTs.active]),
+    refreshUsage: async () => {
+      if (!activeClient) return;
+      const res = await activeClient
+        .call<{ usage: UsageStatus }>("usage.get", { refresh: true })
+        .catch(() => null);
+      if (res?.usage) set({ usage: res.usage });
+    },
+
+    setPairingOpen: (open, initialLink = "") =>
+      set({ pairingOpen: open, pairingInitialLink: open ? initialLink : "" }),
+
+    openLoginDialog: (purpose = "again") =>
+      set({ loginOpen: true, loginPurpose: purpose }),
+
+    closeLoginDialog: () => set({ loginOpen: false }),
+
+    startAuthLogin: async () => {
+      if (!activeClient) return;
+      const res = await activeClient.call<{ auth?: Status["auth"] }>(
+        "auth.login.start",
+      );
+      if (res?.auth) {
+        set((s) => ({
+          status: s.status ? { ...s.status, auth: res.auth } : s.status,
+        }));
+      }
+    },
+
+    submitAuthCode: async (code) => {
+      if (!activeClient) throw new Error("还没连上主机");
+      const res = await activeClient.call<{ auth?: Status["auth"] }>(
+        "auth.login.code",
+        { code },
+      );
+      if (res?.auth) {
+        set((s) => ({
+          status: s.status ? { ...s.status, auth: res.auth } : s.status,
+        }));
+      }
+    },
+
+    cancelAuthLogin: async () => {
+      if (!activeClient) return;
+      const res = await activeClient
+        .call<{ auth?: Status["auth"] | null }>("auth.login.cancel")
+        .catch(() => null);
+      if (res) {
+        set((s) => {
+          if (!s.status) return s;
+          const next = { ...s.status };
+          if (res.auth) next.auth = res.auth;
+          else delete next.auth;
+          return { status: next };
+        });
+      }
+    },
+
+    logoutAuth: async () => {
+      if (!activeClient) return;
+      const res = await activeClient.call<{ auth?: Status["auth"] | null }>(
+        "auth.logout",
+      );
+      if (res?.auth) {
+        set((s) => ({
+          status: s.status ? { ...s.status, auth: res.auth ?? undefined } : s.status,
+        }));
+      }
+    },
+
+    checkHostUpdate: async (checkOnly = true) => {
+      if (!activeClient) return null;
+      set({ hostUpdateState: { checking: true, result: null, error: null } });
+      try {
+        const res = await activeClient.call<HostUpdateResult>("host.update", {
+          check: checkOnly,
+        });
+        set({ hostUpdateState: { checking: false, result: res, error: null } });
+        return res;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "检查更新失败";
+        set({ hostUpdateState: { checking: false, result: null, error: msg } });
+        return null;
+      }
+    },
+
+    selectAssistant: () => {
+      const assistantFolder = get().assistantBacklogFolder;
+      set((state) => {
+        const ts = state.workbenchTabs.palo ?? makeDefaultTabsState();
+        return {
+          activeView: { kind: "assistant" },
+          activeBacklogFolder: assistantFolder || state.activeBacklogFolder,
+          fileScope: { kind: "palo" },
+          inspectorOpen: ts.open,
+          inspectorTab: tabToInspectorTab(ts.tabs[ts.active]),
+          previewItem: resolvePreviewItemForTab(ts.tabs[ts.active], state.previewCache),
+        };
       });
-
-      // Load default backlog & files for the right inspector
-      await Promise.all([
-        get().loadBacklog(DEFAULT_PAL_FOLDER),
-        get().loadBacklog(ASSISTANT_FOLDER),
-        get().loadFiles({ kind: "pal", id: "pal-site" }, ""),
-      ]);
-    })();
-
-    return initPromise;
-  },
-
-  selectAssistant: () => {
-    set((state) => {
-      const ts = state.workbenchTabs.palo ?? makeDefaultTabsState();
-      return {
-        activeView: { kind: "assistant" },
-        activeBacklogFolder: ASSISTANT_FOLDER,
-        fileScope: { kind: "palo" },
-        inspectorOpen: ts.open,
-        inspectorTab: tabToInspectorTab(ts.tabs[ts.active]),
-        previewItem: resolvePreviewItemForTab(ts.tabs[ts.active], state.previewCache),
-      };
-    });
-    void get().loadBacklog(ASSISTANT_FOLDER);
-    void get().loadFiles({ kind: "palo" }, "");
-  },
+      void get().loadBacklog(assistantFolder || undefined);
+      void get().loadFiles({ kind: "palo" }, "");
+    },
 
   selectWorkspace: (workspaceId) => {
     const ws = get().workspaces.find((w) => w.id === workspaceId);
@@ -2382,12 +2954,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   loadBacklog: async (folder) => {
     if (!activeClient) return;
-    const targetFolder = folder || get().activeBacklogFolder || ASSISTANT_FOLDER;
-    const res = await activeClient.call<{ backlog: Backlog }>("backlog.list", {
-      folder: targetFolder,
-    });
+    const targetFolder = folder || get().activeBacklogFolder || get().assistantBacklogFolder || "";
+    const params = targetFolder ? { folder: targetFolder } : {};
+    const res = await activeClient.call<{ backlog: Backlog }>("backlog.list", params);
     set((state) => ({
-      activeBacklogFolder: targetFolder,
+      activeBacklogFolder: res.backlog.folder,
       backlogs: { ...state.backlogs, [res.backlog.folder]: res.backlog },
     }));
   },
@@ -2504,16 +3075,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     const rel = path.replace(/^\/+/, "");
     let fullPath = rel.startsWith("/") ? rel : "";
     if (!fullPath) {
+      const baseHome = get().assistantBacklogFolder;
       if (scope.kind === "palo" || scope.kind === "home" || scope.kind === "artifact") {
-        fullPath = `${ASSISTANT_FOLDER}/${rel}`;
+        fullPath = baseHome ? `${baseHome}/${rel}` : rel;
       } else if (scope.kind === "pal") {
         const pal = get().pals.find((p) => p.id === scope.id);
-        fullPath = `${pal?.cwd ?? DEFAULT_PAL_FOLDER}/${rel}`;
+        const root = pal?.cwd || baseHome;
+        fullPath = root ? `${root}/${rel}` : rel;
       } else if (scope.kind === "folder") {
         const fav = get().favoriteFolders.find((f) => f.id === scope.id);
-        fullPath = `${fav?.path ?? DEFAULT_PAL_FOLDER}/${rel}`;
+        const root = fav?.path || baseHome;
+        fullPath = root ? `${root}/${rel}` : rel;
       } else {
-        fullPath = `${DEFAULT_PAL_FOLDER}/${rel}`;
+        fullPath = baseHome ? `${baseHome}/${rel}` : rel;
       }
     }
     const view = get().activeView;
@@ -2723,7 +3297,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
     }
   },
-}));
+  };
+});
 
 export function getDemoHost(): DemoHost | null {
   return activeHost;

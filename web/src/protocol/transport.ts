@@ -1,4 +1,5 @@
 // Mirrors ios/PaloAllyKit/Sources/PaloAllyKit/Transport/HostTransport.swift
+import type { DirectEndpoints } from "./types";
 
 export type DisconnectReason =
   | { kind: "closed" }
@@ -10,7 +11,7 @@ export type TransportEvent =
   | { type: "disconnected"; reason: DisconnectReason }
   | { type: "message"; data: string };
 
-export type TransportRoute = "direct" | "relay";
+export type TransportRoute = "local" | "lan" | "tailscale" | "relay";
 
 export class TransportError extends Error {
   readonly code: "notConnected" | "timeout";
@@ -33,6 +34,7 @@ export interface HostTransport {
   reconnectNow(): Promise<void>;
   forceReconnect(): Promise<void>;
   currentRoute(): TransportRoute | null;
+  directEndpointsAdvertised?(endpoints: DirectEndpoints | null): void;
 }
 
 /**
@@ -61,6 +63,10 @@ export class InMemoryTransport implements HostTransport {
 
   currentRoute(): TransportRoute | null {
     return null;
+  }
+
+  directEndpointsAdvertised(_endpoints: DirectEndpoints | null): void {
+    // no-op for in-memory transport
   }
 
   subscribe(listener: TransportEventListener): () => void {

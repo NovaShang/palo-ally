@@ -307,6 +307,7 @@ interface DeletedUndoState {
 
 export function BacklogTab() {
   const activeFolder = useAppStore((s) => s.activeBacklogFolder);
+  const assistantBacklogFolder = useAppStore((s) => s.assistantBacklogFolder);
   const backlog = useAppStore((s) => s.backlogs[activeFolder]);
   const pals = useAppStore((s) => s.pals);
   const selectPal = useAppStore((s) => s.selectPal);
@@ -345,12 +346,13 @@ export function BacklogTab() {
 
   const folderOptions = React.useMemo(() => {
     const map = new Map<string, string>();
-    map.set("/Users/demo/.paloally/home", "Palo");
+    const paloFolder = assistantBacklogFolder || activeFolder;
+    if (paloFolder) map.set(paloFolder, "Palo");
     for (const p of pals) {
       map.set(p.cwd, p.cwd.split("/").pop() || p.name);
     }
     return Array.from(map.entries());
-  }, [pals]);
+  }, [assistantBacklogFolder, activeFolder, pals]);
 
   const items = backlog?.items ?? [];
   const doingItems = React.useMemo(

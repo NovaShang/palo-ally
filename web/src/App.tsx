@@ -1,10 +1,13 @@
 import * as React from "react";
 import { ArchivedDialog } from "@/components/ArchivedDialog";
+import { AuthLoginDialog } from "@/components/AuthLoginDialog";
 import { CommandPalette } from "@/components/CommandPalette";
+import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { CreateAgentDialog } from "@/components/CreateAgentDialog";
 import { DevicesDialog } from "@/components/DevicesDialog";
 import { MainSheet } from "@/components/MainSheet";
 import { MemoryEditorDialog } from "@/components/MemoryEditorDialog";
+import { PairingDialog } from "@/components/PairingDialog";
 import { PaloMark } from "@/components/PaloMark";
 import { RightInspector } from "@/components/RightInspector";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -169,6 +172,7 @@ export function App() {
     <TooltipProvider delayDuration={250}>
       <div className="flex h-full w-full flex-col gap-2 overflow-hidden bg-[var(--bg-chrome)] p-[var(--shell-pad)]">
         <TopBar />
+        <ConnectionBanner />
         <div className="relative flex min-h-0 flex-1">
           {!sidebarCollapsed && (
             <>
@@ -246,6 +250,8 @@ export function App() {
       <CreateAgentDialog />
       <ArchivedDialog />
       <MemoryEditorDialog />
+      <PairingDialog />
+      <AuthLoginDialog />
     </TooltipProvider>
   );
 }

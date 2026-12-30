@@ -691,12 +691,30 @@ export interface Settings {
   useCredit: boolean;
 }
 
+export interface DirectEndpoints {
+  port: number;
+  addrs: string[];
+}
+
+export interface PairInviteResult {
+  link: string;
+  expiresAt: number;
+}
+
+export interface HostUpdateResult {
+  status: string;
+  current: string;
+  latest?: string;
+  detail?: string;
+}
+
 export interface HelloResult {
   hostName: string;
   version: string;
   status: Status;
   language: "zh" | "en";
   machineId?: string;
+  direct?: DirectEndpoints;
   harnesses?: Record<string, HarnessInfo>;
   harness?: string;
 }

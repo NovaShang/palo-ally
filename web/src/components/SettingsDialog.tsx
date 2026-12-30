@@ -164,8 +164,78 @@ export function SettingsDialog() {
               />
             </div>
           )}
+
+          {/* Host version & update */}
+          <HostUpdateSection />
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function HostUpdateSection() {
+  const hostVersion = useAppStore((s) => s.hostVersion);
+  const connectionMode = useAppStore((s) => s.connectionMode);
+  const connected = useAppStore((s) => s.connected);
+  const hostUpdateState = useAppStore((s) => s.hostUpdateState);
+  const checkHostUpdate = useAppStore((s) => s.checkHostUpdate);
+
+  const canApply = hostUpdateState.result?.status === "available";
+
+  return (
+    <div
+      data-slot="host-update-section"
+      className="space-y-2 rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <p className="text-[13px] font-medium text-[var(--ink-primary)]">
+            主机版本 {hostVersion ? `v${hostVersion}` : "—"}
+          </p>
+          <p className="text-[11px] text-[var(--ink-tertiary)]">
+            {connectionMode === "demo" ? "演示主机" : "已配对主机"}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {canApply && (
+            <button
+              type="button"
+              disabled={!connected || hostUpdateState.checking}
+              onClick={() => void checkHostUpdate(false)}
+              className="cursor-pointer rounded-full bg-[var(--accent)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-on-accent)] transition-opacity hover:opacity-90 disabled:opacity-50"
+            >
+              立即更新
+            </button>
+          )}
+          <button
+            type="button"
+            data-slot="host-update-check-btn"
+            disabled={!connected || hostUpdateState.checking}
+            onClick={() => void checkHostUpdate(true)}
+            className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+          >
+            {hostUpdateState.checking ? "检查中…" : "检查主机更新"}
+          </button>
+        </div>
+      </div>
+
+      {hostUpdateState.result && (
+        <p data-slot="host-update-status" className="text-[11px] text-[var(--ink-secondary)]">
+          {hostUpdateState.result.detail ||
+            (hostUpdateState.result.status === "latest"
+              ? `已经是最新版（${hostUpdateState.result.current}）`
+              : hostUpdateState.result.status === "available"
+                ? `发现新版本 ${hostUpdateState.result.latest ?? ""}`
+                : hostUpdateState.result.status === "staged"
+                  ? `新版本 ${hostUpdateState.result.latest ?? ""} 已准备好，空闲时自动重启`
+                  : hostUpdateState.result.status)}
+        </p>
+      )}
+      {hostUpdateState.error && (
+        <p className="text-[11px] text-[var(--status-danger)]">
+          {hostUpdateState.error}
+        </p>
+      )}
+    </div>
   );
 }

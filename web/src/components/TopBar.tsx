@@ -2,22 +2,23 @@ import * as React from "react";
 import {
   Bell,
   ChevronDown,
+  ExternalLink,
   FolderKanban,
   FolderOpen,
   Globe,
   Laptop,
   Layers,
   LayoutGrid,
+  Link2,
   ListTodo,
   MoreHorizontal,
   PanelLeft,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Settings,
-  Smartphone,
   Sparkles,
-  Tablet,
   Trash2,
 } from "lucide-react";
 import { AssistantDetailPopover } from "@/components/detail/AssistantDetailPopover";
@@ -48,8 +49,6 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -65,6 +64,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn, workspaceTitle } from "@/lib/utils";
+import { routeLabel } from "@/protocol/pairing";
 import type { LayoutNode, Workspace } from "@/protocol/types";
 import {
   contextKeyOf,
@@ -267,13 +267,6 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
   );
 }
 
-function deviceIcon(platform?: string, label = "") {
-  if (platform === "web") return Globe;
-  if (platform === "mac") return Laptop;
-  if (label.includes("iPad")) return Tablet;
-  return Smartphone;
-}
-
 /**
  * Unified single-row top bar spanning the entire desktop shell:
  * - Left: [Palo logo] [Device switcher]  [Settings] [Sidebar toggle]
@@ -286,7 +279,11 @@ export function TopBar() {
   const settings = useAppStore((s) => s.settings);
   const status = useAppStore((s) => s.status);
   const hostName = useAppStore((s) => s.hostName);
-  const devices = useAppStore((s) => s.devices);
+  const connectionMode = useAppStore((s) => s.connectionMode);
+  const connectionState = useAppStore((s) => s.connectionState);
+  const connectionRoute = useAppStore((s) => s.connectionRoute);
+  const pairedHost = useAppStore((s) => s.pairedHost);
+  const savedHosts = useAppStore((s) => s.savedHosts);
   const pals = useAppStore((s) => s.pals);
   const workspaces = useAppStore((s) => s.workspaces);
   const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
@@ -302,42 +299,32 @@ export function TopBar() {
   const openWebTab = useAppStore((s) => s.openWebTab);
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
+  const setPairingOpen = useAppStore((s) => s.setPairingOpen);
+  const reconnectNow = useAppStore((s) => s.reconnectNow);
+  const switchToDemoMode = useAppStore((s) => s.switchToDemoMode);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
   const [summaryOpen, setSummaryOpen] = React.useState(false);
 
-  const deviceOptions = React.useMemo(() => {
-    const seen = new Set<string>([hostName]);
-    const list: Array<{
-      deviceId: string;
-      label: string;
-      platform?: "ios" | "mac" | "web";
-      online: boolean;
-    }> = [
-      {
-        deviceId: "host-current",
-        label: hostName,
-        platform: "mac",
-        online: true,
-      },
-    ];
-    for (const d of devices) {
-      if (d.current || seen.has(d.label)) continue;
-      seen.add(d.label);
-      list.push({
-        deviceId: d.deviceId,
-        label: d.label,
-        platform: d.platform,
-        online: d.online,
-      });
-    }
-    return list;
-  }, [hostName, devices]);
-
-  const [selectedDeviceId, setSelectedDeviceId] = React.useState("host-current");
-  const activeDevice =
-    deviceOptions.find((d) => d.deviceId === selectedDeviceId) ?? deviceOptions[0];
-  const ActiveDeviceIcon = deviceIcon(activeDevice.platform, activeDevice.label);
+  const hostStatusDot =
+    connectionState === "online"
+      ? "var(--status-done)"
+      : connectionState === "reconnecting" || connectionState === "connecting"
+        ? "var(--status-waiting)"
+        : "var(--status-danger)";
+  const hostRouteText =
+    connectionMode === "demo"
+      ? "演示模式"
+      : connectionState === "online"
+        ? routeLabel(connectionRoute)
+        : connectionState === "reconnecting" || connectionState === "connecting"
+          ? "重连中…"
+          : connectionState === "rejected"
+            ? "被拒绝"
+            : "已断开";
+  const otherSavedHosts = savedHosts.filter(
+    (h) => h.daemonId !== pairedHost?.daemonId,
+  );
 
   const activeWorkspace =
     activeView.kind === "workspace"
@@ -387,7 +374,7 @@ export function TopBar() {
       data-slot="app-topbar"
       className="grid h-8 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-1 select-none"
     >
-      {/* Left: Identity group ([Palo logo] [Device switcher]) + Controls group ([Settings] [Sidebar toggle]) */}
+      {/* Left: Identity group ([Palo logo] [Host dropdown]) + Controls group ([Settings] [Sidebar toggle]) */}
       <div className="flex min-w-0 items-center justify-start gap-1.5">
         <div className="flex items-center gap-0.5">
           <Tooltip>
@@ -409,46 +396,75 @@ export function TopBar() {
               <Button
                 variant="ghost"
                 size="sm"
+                data-slot="host-switcher-trigger"
                 aria-label="切换设备"
                 className="gap-1.5 px-2.5 text-[13px] font-medium text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
               >
-                <ActiveDeviceIcon className="size-3.5 shrink-0 text-[var(--ink-secondary)]" />
-                <span className="max-w-[120px] truncate">
-                  {activeDevice.label}
-                </span>
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: hostStatusDot }}
+                />
+                <span className="max-w-[128px] truncate">{hostName}</span>
                 <ChevronDown className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-[240px]">
-              <DropdownMenuLabel>切换设备</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={activeDevice.deviceId}
-                onValueChange={setSelectedDeviceId}
-              >
-                {deviceOptions.map((dev) => {
-                  const Icon = deviceIcon(dev.platform, dev.label);
-                  return (
-                    <DropdownMenuRadioItem
-                      key={dev.deviceId}
-                      value={dev.deviceId}
-                      className="gap-2"
+            <DropdownMenuContent align="start" className="w-[260px]">
+              <DropdownMenuLabel className="flex items-center justify-between gap-2">
+                <span className="truncate">{hostName}</span>
+                <Badge
+                  variant={connectionState === "online" ? "success" : "secondary"}
+                  className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                >
+                  {hostRouteText}
+                </Badge>
+              </DropdownMenuLabel>
+
+              {connectionMode === "paired" && connectionState !== "online" && (
+                <DropdownMenuItem onClick={() => void reconnectNow()}>
+                  <RefreshCw className="size-3.5" />
+                  立即重连
+                </DropdownMenuItem>
+              )}
+
+              <DropdownMenuItem onClick={() => setPairingOpen(true)}>
+                <Link2 className="size-3.5" />
+                连接真实主机 / 配对…
+              </DropdownMenuItem>
+
+              {connectionMode === "paired" && (
+                <DropdownMenuItem onClick={() => void switchToDemoMode()}>
+                  <Sparkles className="size-3.5" />
+                  切换到演示模式
+                </DropdownMenuItem>
+              )}
+
+              {otherSavedHosts.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-[10.5px] font-normal text-[var(--ink-tertiary)]">
+                    其他主机（在新标签页打开）
+                  </DropdownMenuLabel>
+                  {otherSavedHosts.map((h) => (
+                    <DropdownMenuItem
+                      key={h.daemonId}
+                      onClick={() =>
+                        window.open(
+                          `${window.location.origin}/?host=${encodeURIComponent(h.daemonId)}`,
+                          "_blank",
+                          "noopener,noreferrer",
+                        )
+                      }
                     >
-                      <Icon className="size-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                      <Laptop className="size-3.5 shrink-0" />
                       <span className="min-w-0 flex-1 truncate">
-                        {dev.label}
+                        {h.hostLabel || h.daemonId}
                       </span>
-                      <span
-                        className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: dev.online
-                            ? "var(--status-done)"
-                            : "var(--status-idle)",
-                        }}
-                      />
-                    </DropdownMenuRadioItem>
-                  );
-                })}
-              </DropdownMenuRadioGroup>
+                      <ExternalLink className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setDevicesOpen(true)}>
                 <Laptop className="size-3.5" />

@@ -309,6 +309,7 @@ export function Sidebar({
   const openCreateDialog = useAppStore((s) => s.openCreateDialog);
   const setArchivedOpen = useAppStore((s) => s.setArchivedOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
+  const openLoginDialog = useAppStore((s) => s.openLoginDialog);
   const renamePal = useAppStore((s) => s.renamePal);
   const endPal = useAppStore((s) => s.endPal);
   const renameWorkspace = useAppStore((s) => s.renameWorkspace);
@@ -929,25 +930,57 @@ export function Sidebar({
 
       {/* Footer: 额度 bar only (设备与设置已移至左上角顶栏) */}
       <div className="flex flex-col px-1 pb-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            setDevicesOpen(true);
-            onNavigate?.();
-          }}
-          className="flex w-full cursor-pointer flex-col gap-2 rounded-[18px] bg-[var(--bg-subtle)]/90 p-3 text-left transition-[background-color,box-shadow,transform] duration-150 outline-none hover:bg-[var(--bg-sheet)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] active:scale-[0.99]"
-        >
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-[var(--ink-secondary)]">额度</span>
-            <span className="tabular-nums text-[var(--ink-tertiary)]">
-              5h {usedPct}%
-            </span>
-          </div>
-          <Progress
-            value={Math.max(usedPct > 0 ? 4 : 0, usedPct)}
-            indicatorClassName={usedPct >= 85 ? "bg-[var(--status-waiting)]" : undefined}
-          />
-        </button>
+        {status?.auth?.state === "expired" ? (
+          <button
+            type="button"
+            data-slot="sidebar-auth-expired"
+            onClick={() => {
+              openLoginDialog("again");
+              onNavigate?.();
+            }}
+            className="flex w-full cursor-pointer flex-col gap-1 rounded-[18px] bg-[var(--status-waiting)]/14 p-3 text-left transition-[background-color,transform] duration-150 outline-none hover:bg-[var(--status-waiting)]/22 focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="font-semibold text-[var(--ink-primary)]">
+                {status.auth.signedOut ? "已退出登录" : "登录已过期"}
+              </span>
+              <span className="text-[var(--status-waiting)]">重新登录</span>
+            </div>
+            <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+              点击重新登录后恢复全部会话
+            </p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDevicesOpen(true);
+              onNavigate?.();
+            }}
+            className="flex w-full cursor-pointer flex-col gap-2 rounded-[18px] bg-[var(--bg-subtle)]/90 p-3 text-left transition-[background-color,box-shadow,transform] duration-150 outline-none hover:bg-[var(--bg-sheet)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-[var(--ink-secondary)]">
+                {usage?.guard ? "接近额度上限" : "额度"}
+              </span>
+              <span className="tabular-nums text-[var(--ink-tertiary)]">
+                {usage?.state === "limits" && usage.limits.length > 0
+                  ? `5h ${usedPct}%`
+                  : "暂无数据"}
+              </span>
+            </div>
+            {usage?.state === "limits" && usage.limits.length > 0 && (
+              <Progress
+                value={Math.max(usedPct > 0 ? 4 : 0, usedPct)}
+                indicatorClassName={
+                  usedPct >= 85 || usage?.guard
+                    ? "bg-[var(--status-waiting)]"
+                    : undefined
+                }
+              />
+            )}
+          </button>
+        )}
       </div>
 
       {/* Rename Dialog (shared for agent & workspace) */}
