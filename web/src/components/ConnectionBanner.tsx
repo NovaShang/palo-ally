@@ -70,7 +70,7 @@ export function ConnectionBanner() {
                 立即重连
               </Button>
             )}
-            {connectionMode === "paired" && (
+            {(connectionMode === "paired" || connectionMode === "local") && (
               <>
                 <Button
                   type="button"
@@ -79,7 +79,7 @@ export function ConnectionBanner() {
                   onClick={() => setPairingOpen(true)}
                   className="h-6 px-2.5 text-[11px]"
                 >
-                  重新配对
+                  {connectionMode === "local" ? "切换连接" : "重新配对"}
                 </Button>
                 <Button
                   type="button"

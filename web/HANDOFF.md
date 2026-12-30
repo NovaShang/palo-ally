@@ -45,7 +45,8 @@
 - `d923805` — 按旧 Mac 版 1:1 重构新建 agent / `FolderPicker` / `NewWorkspaceSheet`（无多余表单项、固定底部操作区、原地文件夹选择器、`⌘N` / `⌘⇧N`）。
 - `de40e6d` — Phase 3B（3.5–3.7）：按上下文隔离并同步 `workbench.tabs.get/set` 的多动态标签与未保存关闭保护、保活 `WebTab` iframe、CodeMirror 6 在线编辑与 `files.write` 冲突检测及 `files.watch/unwatch`、Markdown/HTML/SVG 富预览、成果上下文筛选/分组/留存/移除确认、文件常用目录与 `+ 目录` 弹窗、`@dnd-kit` 待办排序/行内编辑/指派/5s 撤回 toast、等你上下文自动筛选。
 - `dab2050` — Phase 4A（4.1–4.4）：真实 Host 直连/中转 E2E 传输层、配对流、设备邀请二维码、OAuth 登录与额度/主机更新 UI。
-- **本提交（Phase 4.5）**：真实 `host/` + 本地 Mini-Relay 联调回归与视觉验收；新增 `src/protocol/wire.ts` 对齐真实 `host/` 分片 base64 `files.read`/`artifact.read`、`files.search` `matches`、`files.write` 冲突检测与强制覆盖、`workbench.tabs.set`/`workbench.updated` 过滤与元数据合并、以及 `backlog.updated`/`pending.updated`/`usage.updated`/`harness.updated` 事件格式；修复 `DialogContent`/`Tabs` 长链接水平溢出与冲突条「覆盖保存」按钮对比度。
+- `6dc2c09` — Phase 4.5：真实 `host/` + 本地 Mini-Relay 联调回归与视觉验收；新增 `src/protocol/wire.ts` 对齐真实 `host/` 分片 base64 `files.read`/`artifact.read`、`files.search` `matches`、`files.write` 冲突检测与强制覆盖、`workbench.tabs.set`/`workbench.updated` 过滤与元数据合并、以及 `backlog.updated`/`pending.updated`/`usage.updated`/`harness.updated` 事件格式；修复 `DialogContent`/`Tabs` 长链接水平溢出与冲突条「覆盖保存」按钮对比度。
+- **本提交（Skip-Relay 直连模式）**：支持跳过 Relay 直连（`host/` 新增 `GET /v1/direct/info`、`POST /v1/pair` + CORS、`startDaemon({ relay: false, direct: true })`、`paloally pair --direct [--host <ip>]`；`web/` 新增 `skipRelay` 直连重连、`PairingDialog` 双 Tab「跳过 Relay 直连」/「中转配对」、`localRpcBridge.ts` 仅限 loopback 的 `~/.paloally/run/host.sock` 桥接 `?local=1`；修复切主机时未清空 `suggestions`/`slashCommands` 的状态残留）。
 
 ---
 

@@ -417,7 +417,13 @@ async function main(): Promise<void> {
       return;
     }
     case "pair": {
-      const r = await call("pair.open", { ttl: 180 });
+      const directMode = args.includes("--direct");
+      const hostIdx = args.indexOf("--host");
+      const directHost = hostIdx >= 0 ? args[hostIdx + 1] : undefined;
+      const r = await call("pair.open", {
+        ttl: 180,
+        ...(directMode ? { direct: true, ...(directHost ? { host: directHost } : {}) } : {}),
+      });
       const qrcode = (await import("qrcode-terminal")).default;
       qrcode.generate(r.link, { small: true });
       console.log(t("cli.pairScan", { min: Math.round(r.ttl / 60) }));

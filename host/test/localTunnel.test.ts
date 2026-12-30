@@ -3,10 +3,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { LocalTunnel, directAddrs, isTailscaleV4 } from "../src/channels/localTunnel.ts";
 import { RelayChannel, loadHostIdentity } from "../src/channels/relay.ts";
-import { b64, newIdentity } from "../src/proto/e2e.ts";
+import { b64, newIdentity, sshWirePubkey } from "../src/proto/e2e.ts";
 import { writeJson } from "../src/util.ts";
 import { AppClient, waitFor } from "./relayClient.ts";
-import { cleanup, makeHub } from "./helpers.ts";
+import { LocalClient } from "../src/channels/local.ts";
+import { startDaemon } from "../src/daemon.ts";
+import { FakeDriver } from "./fakeDriver.ts";
+import { cleanup, makeHub, testConfig, tmpPaths } from "./helpers.ts";
 
 test("addresses: loopback first, then the local network, then Tailscale", () => {
   const iface = (address: string, internal = false) => ({ address, internal, family: "IPv4" as const, netmask: "", mac: "", cidr: null });
@@ -93,6 +96,95 @@ describe("local tunnel", () => {
       expect(other.start(tunnel.port, "127.0.0.1")).toBe(tunnel.port + 1);
     } finally {
       other.stop();
+    }
+  });
+
+  test("direct HTTP info, CORS preflight, and direct pairing work without relay", async () => {
+    const preflight = await fetch(`${base}/v1/pair`, { method: "OPTIONS" });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+
+    const infoRes = await fetch(`${base}/v1/direct/info`);
+    expect(infoRes.status).toBe(200);
+    expect(infoRes.headers.get("access-control-allow-origin")).toBe("*");
+    const info = (await infoRes.json()) as any;
+    expect(info.ok).toBe(true);
+    expect(info.daemonId).toBe(daemonId);
+    expect(info.hostName).toBe(ctx.hub.config.hostName);
+    expect(info.port).toBe(tunnel.port);
+
+    const freshDevice = newIdentity();
+    const pub = sshWirePubkey(freshDevice.pub);
+
+    // No window open yet -> 400
+    const noWin = await fetch(`${base}/v1/pair?daemon_id=${daemonId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "123456", device_pubkey: pub, device_label: "Web" }),
+    });
+    expect(noWin.status).toBe(400);
+
+    // Open direct pairing window
+    const opened = relay.openLocalPairing(120, base);
+    expect(opened.link).toContain("direct=1");
+    expect(opened.code).toMatch(/^\d{6}$/);
+
+    // Wrong code -> 401
+    const bad = await fetch(`${base}/v1/pair?daemon_id=${daemonId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: opened.code === "000000" ? "111111" : "000000", device_pubkey: pub, device_label: "Web" }),
+    });
+    expect(bad.status).toBe(401);
+
+    // Correct code -> 200 ok
+    const ok = await fetch(`${base}/v1/pair?daemon_id=${daemonId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: opened.code, device_pubkey: pub, device_label: "Direct Web" }),
+    });
+    expect(ok.status).toBe(200);
+    const ack = (await ok.json()) as any;
+    expect(ack.status).toBe("ok");
+    expect(ack.device_id).toMatch(/^dev-/);
+
+    // Slot is burned -> 400
+    const replay = await fetch(`${base}/v1/pair?daemon_id=${daemonId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: opened.code, device_pubkey: pub, device_label: "Direct Web" }),
+    });
+    expect(replay.status).toBe(400);
+
+    // Immediately connect E2E over direct WS
+    const app = await AppClient.connect(base, daemonId, ack.device_id, freshDevice, hostPub);
+    const hello = await app.call("hello", { client: "web" });
+    expect(hello.hostName).toBe(ctx.hub.config.hostName);
+    app.close();
+  });
+
+  test("startDaemon with relay:false and direct:true supports pair.open and keeps relay disabled", async () => {
+    const paths = tmpPaths();
+    const cfg = testConfig((c) => {
+      c.relay.enabled = false;
+      c.direct.enabled = true;
+      c.direct.port = 47910;
+    });
+    const d = await startDaemon(paths, { driver: new FakeDriver(), config: cfg, relay: false, direct: true, probe: false });
+    try {
+      expect(d.relay).toBeNull();
+      expect(d.direct).toBeTruthy();
+      const cli = await LocalClient.connect(paths.socket);
+      const status = await cli.call("relay.status");
+      expect(status.enabled).toBe(false);
+      expect(status.direct.port).toBe(d.direct!.port);
+      const pair = await cli.call("pair.open", { ttl: 60, direct: true });
+      expect(pair.link).toContain("direct=1");
+      expect(pair.link).toContain(String(d.direct!.port));
+      cli.close();
+    } finally {
+      d.stop();
+      cleanup(paths);
     }
   });
 });

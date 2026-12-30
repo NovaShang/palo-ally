@@ -206,4 +206,44 @@ describe("protocol/relayTransport", () => {
     expect(srv.dialedUrls.length).toBe(1);
     await transport.stop();
   });
+
+  it("never dials relay when skipRelay is true and reconnects directly", async () => {
+    const hostId = newIdentity();
+    const devId = newIdentity();
+    const host: PairedHost = {
+      relay: "http://127.0.0.1:48899",
+      daemonId: "pa-direct",
+      deviceId: "dev-d1",
+      hostKey: b64(hostId.pub),
+      hostLabel: "Direct Only",
+      hostFingerprint: "fp",
+      pairedAt: Date.now(),
+      skipRelay: true,
+    };
+    let directUp = false;
+    const srv = makeMockHostServer(
+      hostId,
+      { id: "dev-d1", pub: devId.pub },
+      { allowUrls: (u) => directUp && u.startsWith("ws://127.0.0.1:48899/v1/tunnel?") },
+    );
+
+    const transport = new RelayTransport(host, devId, {
+      linkFactory: srv.factory,
+      persistEndpoints: false,
+      directTimeoutMs: 100,
+      backoffBaseMs: 30,
+      backoffMaxMs: 60,
+    });
+    await transport.start();
+    await new Promise((r) => setTimeout(r, 120));
+    expect(transport.isConnected).toBe(false);
+    expect(srv.dialedUrls.length).toBeGreaterThanOrEqual(2);
+    expect(srv.dialedUrls.every((u) => u.startsWith("ws://127.0.0.1:48899/v1/tunnel?"))).toBe(true);
+
+    // Once direct comes back up, reconnect succeeds over direct
+    directUp = true;
+    await waitFor(() => transport.currentRoute() === "local", 1500);
+    expect(transport.isConnected).toBe(true);
+    await transport.stop();
+  });
 });

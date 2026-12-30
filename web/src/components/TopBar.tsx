@@ -20,6 +20,7 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { AssistantDetailPopover } from "@/components/detail/AssistantDetailPopover";
 import { PalDetailPopover } from "@/components/detail/PalDetailPopover";
@@ -282,6 +283,7 @@ export function TopBar() {
   const connectionMode = useAppStore((s) => s.connectionMode);
   const connectionState = useAppStore((s) => s.connectionState);
   const connectionRoute = useAppStore((s) => s.connectionRoute);
+  const localServerAvailable = useAppStore((s) => s.localServerAvailable);
   const pairedHost = useAppStore((s) => s.pairedHost);
   const savedHosts = useAppStore((s) => s.savedHosts);
   const pals = useAppStore((s) => s.pals);
@@ -300,6 +302,7 @@ export function TopBar() {
   const setSettingsOpen = useAppStore((s) => s.setSettingsOpen);
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
   const setPairingOpen = useAppStore((s) => s.setPairingOpen);
+  const connectToLocalServer = useAppStore((s) => s.connectToLocalServer);
   const reconnectNow = useAppStore((s) => s.reconnectNow);
   const switchToDemoMode = useAppStore((s) => s.switchToDemoMode);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
@@ -315,13 +318,23 @@ export function TopBar() {
   const hostRouteText =
     connectionMode === "demo"
       ? "演示模式"
-      : connectionState === "online"
-        ? routeLabel(connectionRoute)
-        : connectionState === "reconnecting" || connectionState === "connecting"
-          ? "重连中…"
-          : connectionState === "rejected"
-            ? "被拒绝"
-            : "已断开";
+      : connectionMode === "local"
+        ? connectionState === "online"
+          ? "本机直连（无中转）"
+          : connectionState === "reconnecting" || connectionState === "connecting"
+            ? "重连本机中…"
+            : "本机已断开"
+        : connectionState === "online"
+          ? pairedHost?.skipRelay
+            ? connectionRoute === "local"
+              ? "本机直连（无中转）"
+              : `${routeLabel(connectionRoute)}（无中转）`
+            : routeLabel(connectionRoute)
+          : connectionState === "reconnecting" || connectionState === "connecting"
+            ? "重连中…"
+            : connectionState === "rejected"
+              ? "被拒绝"
+              : "已断开";
   const otherSavedHosts = savedHosts.filter(
     (h) => h.daemonId !== pairedHost?.daemonId,
   );
@@ -419,10 +432,21 @@ export function TopBar() {
                 </Badge>
               </DropdownMenuLabel>
 
-              {connectionMode === "paired" && connectionState !== "online" && (
-                <DropdownMenuItem onClick={() => void reconnectNow()}>
-                  <RefreshCw className="size-3.5" />
-                  立即重连
+              {(connectionMode === "paired" || connectionMode === "local") &&
+                connectionState !== "online" && (
+                  <DropdownMenuItem onClick={() => void reconnectNow()}>
+                    <RefreshCw className="size-3.5" />
+                    立即重连
+                  </DropdownMenuItem>
+                )}
+
+              {localServerAvailable && connectionMode !== "local" && (
+                <DropdownMenuItem
+                  data-slot="menu-connect-local"
+                  onClick={() => void connectToLocalServer()}
+                >
+                  <Zap className="size-3.5 text-[var(--accent)]" />
+                  直连本机服务（跳过 Relay）
                 </DropdownMenuItem>
               )}
 
@@ -431,7 +455,7 @@ export function TopBar() {
                 连接真实主机 / 配对…
               </DropdownMenuItem>
 
-              {connectionMode === "paired" && (
+              {(connectionMode === "paired" || connectionMode === "local") && (
                 <DropdownMenuItem onClick={() => void switchToDemoMode()}>
                   <Sparkles className="size-3.5" />
                   切换到演示模式

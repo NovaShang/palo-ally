@@ -1,6 +1,10 @@
 import { create } from "zustand";
 import { DemoHost } from "@/demo/demoHost";
-import { pairWithHost, parsePairingLink } from "@/protocol/pairing";
+import { pairWithHost, parsePairingLink, probeDirectHost } from "@/protocol/pairing";
+import {
+  checkLocalServerAvailable,
+  LocalBridgeTransport,
+} from "@/protocol/localBridgeTransport";
 import { RelayTransport } from "@/protocol/relayTransport";
 import { RPCClient } from "@/protocol/rpcClient";
 import {
@@ -10,6 +14,7 @@ import {
   loadPairedHosts,
   removePairedHost,
   saveActiveConnectionMode,
+  saveDirectEndpoints,
   savePairedHost,
   type PairedHost,
 } from "@/protocol/storage";
@@ -428,7 +433,8 @@ let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 export interface AppState {
   connected: boolean;
   ready: boolean;
-  connectionMode: "demo" | "paired";
+  connectionMode: "demo" | "paired" | "local";
+  localServerAvailable: boolean;
   connectionState: "connecting" | "online" | "reconnecting" | "offline" | "rejected";
   connectionRoute: TransportRoute | null;
   connectionError: string | null;
@@ -521,8 +527,15 @@ export interface AppState {
 
   // Lifecycle & Phase 4 connection / pairing / auth / update
   initialize: () => Promise<void>;
+  probeLocalServer: () => Promise<boolean>;
+  connectToLocalServer: (opts?: { persistMode?: boolean }) => Promise<void>;
   connectToPairedHost: (host: PairedHost, opts?: { persistMode?: boolean }) => Promise<void>;
   switchToDemoMode: (opts?: { persistMode?: boolean }) => Promise<void>;
+  pairDirectHost: (
+    address: string,
+    code: string,
+    deviceLabel?: string,
+  ) => Promise<PairedHost>;
   pairWithLink: (
     rawText: string,
     manualCode?: string,
@@ -780,7 +793,7 @@ export const useAppStore = create<AppState>((set, get) => {
     client: RPCClient,
     transport: HostTransport,
     gen: number,
-    mode: "demo" | "paired",
+    mode: "demo" | "paired" | "local",
     pairedHost: PairedHost | null,
   ) => {
     const isCurrent = () => connectionGen === gen && activeClient === client;
@@ -1346,7 +1359,7 @@ export const useAppStore = create<AppState>((set, get) => {
   };
 
   const resetSessionData = (
-    mode: "demo" | "paired",
+    mode: "demo" | "paired" | "local",
     host: PairedHost | null,
   ) => {
     set({
@@ -1356,7 +1369,13 @@ export const useAppStore = create<AppState>((set, get) => {
       connectionRoute: null,
       connectionError: null,
       pairedHost: host,
-      hostName: host?.hostLabel || (mode === "demo" ? "我的 MacBook" : "正在连接主机…"),
+      hostName:
+        host?.hostLabel ||
+        (mode === "demo"
+          ? "我的 MacBook"
+          : mode === "local"
+            ? "本机服务"
+            : "正在连接主机…"),
       hostVersion: "",
       lastSeq: 0,
       assistantBacklogFolder: "",
@@ -1364,6 +1383,8 @@ export const useAppStore = create<AppState>((set, get) => {
       messages: [],
       palMessages: {},
       streaming: {},
+      slashCommands: [],
+      suggestions: [],
       pals: [],
       palDetails: {},
       workspaces: [],
@@ -1399,6 +1420,7 @@ export const useAppStore = create<AppState>((set, get) => {
     connected: false,
     ready: false,
     connectionMode: "demo",
+    localServerAvailable: false,
     connectionState: "connecting",
     connectionRoute: null,
     connectionError: null,
@@ -1493,11 +1515,15 @@ export const useAppStore = create<AppState>((set, get) => {
         const savedHosts = loadPairedHosts();
         set({ savedHosts });
 
+        // Non-blocking probe for same-machine daemon via loopback Unix-socket bridge
+        void get().probeLocalServer();
+
         const params =
           typeof window !== "undefined"
             ? new URLSearchParams(window.location.search)
             : new URLSearchParams();
         const forceDemo = params.get("demo") === "1";
+        const forceLocal = params.get("local") === "1";
         const hostParam = params.get("host");
         const pairParam = params.get("pair");
 
@@ -1507,6 +1533,11 @@ export const useAppStore = create<AppState>((set, get) => {
 
         if (forceDemo) {
           await get().switchToDemoMode({ persistMode: false });
+          return;
+        }
+
+        if (forceLocal) {
+          await get().connectToLocalServer({ persistMode: false });
           return;
         }
 
@@ -1524,6 +1555,13 @@ export const useAppStore = create<AppState>((set, get) => {
         }
 
         const storedMode = loadActiveConnectionMode();
+        if (storedMode.mode === "local") {
+          const ok = await get().probeLocalServer();
+          if (ok) {
+            await get().connectToLocalServer({ persistMode: false });
+            return;
+          }
+        }
         if (storedMode.mode === "paired") {
           const target = savedHosts.find((h) => h.daemonId === storedMode.daemonId);
           if (target) {
@@ -1536,6 +1574,34 @@ export const useAppStore = create<AppState>((set, get) => {
       })();
 
       return initPromise;
+    },
+
+    probeLocalServer: async () => {
+      const available = await checkLocalServerAvailable();
+      set({ localServerAvailable: available });
+      return available;
+    },
+
+    connectToLocalServer: async (opts) => {
+      await stopActiveSession();
+      if (opts?.persistMode !== false) {
+        saveActiveConnectionMode({ mode: "local" });
+      }
+      resetSessionData("local", null);
+      set({ pairingOpen: false, pairingInitialLink: "" });
+      const gen = connectionGen;
+      const transport = new LocalBridgeTransport();
+      const client = new RPCClient(transport);
+      activeHost = null;
+      activeTransport = transport;
+      activeClient = client;
+      wireClientEvents(client, transport, gen, "local", null);
+      await client.start();
+      setTimeout(() => {
+        if (connectionGen === gen && !get().ready) {
+          set({ ready: true, connectionState: "reconnecting" });
+        }
+      }, 2500);
     },
 
     connectToPairedHost: async (host, opts) => {
@@ -1577,6 +1643,30 @@ export const useAppStore = create<AppState>((set, get) => {
       await client.start();
     },
 
+    pairDirectHost: async (address, code, deviceLabel) => {
+      const info = await probeDirectHost(address);
+      const identity = loadOrCreateDeviceIdentity();
+      const paired = await pairWithHost(
+        {
+          relay: info.baseUrl,
+          daemonId: info.daemonId,
+          code: code.replace(/\s+/g, ""),
+          hostKey: info.hostKey,
+          direct: true,
+        },
+        identity,
+        deviceLabel || defaultDeviceLabel(),
+      );
+      saveDirectEndpoints(paired.daemonId, {
+        port: info.port,
+        addrs: info.addrs.length > 0 ? info.addrs : [info.addr],
+      });
+      const savedHosts = savePairedHost(paired);
+      set({ savedHosts, pairingOpen: false, pairingInitialLink: "" });
+      await get().connectToPairedHost(paired, { persistMode: true });
+      return paired;
+    },
+
     pairWithLink: async (rawText, manualCode, deviceLabel) => {
       const parsed = parsePairingLink(rawText);
       const code = (manualCode ?? "").replace(/\s+/g, "") || parsed.code;
@@ -1587,6 +1677,17 @@ export const useAppStore = create<AppState>((set, get) => {
         identity,
         deviceLabel || defaultDeviceLabel(),
       );
+      if (parsed.direct) {
+        try {
+          const u = new URL(parsed.relay);
+          const port = Number(u.port || (u.protocol === "https:" ? 443 : 47820));
+          if (u.hostname && port >= 1 && port <= 65535) {
+            saveDirectEndpoints(paired.daemonId, { port, addrs: [u.hostname] });
+          }
+        } catch {
+          // ignore malformed url
+        }
+      }
       const savedHosts = savePairedHost(paired);
       set({ savedHosts, pairingOpen: false, pairingInitialLink: "" });
       await get().connectToPairedHost(paired, { persistMode: true });

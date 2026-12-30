@@ -251,6 +251,9 @@ export class RelayTransport implements HostTransport {
     if (this.persistEndpoints) {
       this.direct = loadDirectEndpoints(host.daemonId);
     }
+    if (host.skipRelay && !this.direct) {
+      this.direct = deriveDirectFromRelayUrl(host.relay);
+    }
   }
 
   get isConnected(): boolean {
@@ -418,8 +421,9 @@ export class RelayTransport implements HostTransport {
   }
 
   private shouldTryDirect(): boolean {
+    if (this.host.skipRelay) return this.effectiveDirect() !== null;
     if (this.skipDirectOnce) return false;
-    const candidates = sortDirectCandidates(this.direct);
+    const candidates = sortDirectCandidates(this.effectiveDirect());
     if (candidates.length === 0) return false;
     if (
       this.directFailedAt !== null &&
@@ -428,6 +432,16 @@ export class RelayTransport implements HostTransport {
       return false;
     }
     return true;
+  }
+
+  private effectiveDirect(): DirectEndpoints | null {
+    if (this.direct && sortDirectCandidates(this.direct).length > 0) {
+      return this.direct;
+    }
+    if (this.host.skipRelay) {
+      return deriveDirectFromRelayUrl(this.host.relay);
+    }
+    return null;
   }
 
   private async openSingleLink(
@@ -452,9 +466,10 @@ export class RelayTransport implements HostTransport {
   }
 
   private async dialDirect(timeoutMs: number): Promise<OpenedLink | null> {
-    const candidates = sortDirectCandidates(this.direct);
-    if (!this.direct || candidates.length === 0) return null;
-    const port = this.direct.port;
+    const endpoints = this.effectiveDirect();
+    const candidates = sortDirectCandidates(endpoints);
+    if (!endpoints || candidates.length === 0) return null;
+    const port = endpoints.port;
 
     return new Promise<OpenedLink | null>((resolve) => {
       const remaining = candidates.map((c) => c.rank);
@@ -525,7 +540,7 @@ export class RelayTransport implements HostTransport {
         return;
       }
 
-      if (wasDirect && !replacingWithDirect) {
+      if (wasDirect && !replacingWithDirect && !this.host.skipRelay) {
         this.skipDirectOnce = true;
         this.skipNextBackoff = true;
       }
@@ -567,6 +582,9 @@ export class RelayTransport implements HostTransport {
     }
 
     if (!opened) {
+      if (this.host.skipRelay) {
+        return { kind: "network", message: "直连主机不可达，正在重试…" };
+      }
       try {
         const relayUrl = buildRelayTunnelUrl(
           this.host.relay,
@@ -691,6 +709,17 @@ export class RelayTransport implements HostTransport {
       }
     }
     this.scheduleProbe(this.probeIntervalMs);
+  }
+}
+
+function deriveDirectFromRelayUrl(relay: string): DirectEndpoints | null {
+  try {
+    const u = new URL(relay);
+    const port = Number(u.port || (u.protocol === "https:" || u.protocol === "wss:" ? 443 : 47820));
+    if (!u.hostname || !Number.isFinite(port) || port < 1 || port > 65535) return null;
+    return { port, addrs: [u.hostname] };
+  } catch {
+    return null;
   }
 }
 

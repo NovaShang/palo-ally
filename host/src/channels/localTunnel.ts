@@ -1,6 +1,13 @@
 import { networkInterfaces } from "node:os";
 import type { ServerWebSocket } from "bun";
+import { b64url, fingerprint } from "../proto/e2e.ts";
 import type { RelayChannel } from "./relay.ts";
+
+const DIRECT_CORS_HEADERS: Record<string, string> = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
 
 // The app's way straight to this computer, without the relay: when it can
 // reach it (the same Mac, the same local network, Tailscale), it opens a
@@ -82,8 +89,41 @@ export class LocalTunnel {
     return Bun.serve<Conn>({
       port,
       hostname,
-      fetch: (req, server) => {
+      fetch: async (req, server) => {
         const url = new URL(req.url);
+        if (req.method === "OPTIONS" && (url.pathname === "/v1/pair" || url.pathname === "/v1/direct/info")) {
+          return new Response(null, { status: 204, headers: DIRECT_CORS_HEADERS });
+        }
+        if (url.pathname === "/v1/direct/info" && req.method === "GET") {
+          return Response.json(
+            {
+              ok: true,
+              daemonId: relay.daemonId,
+              hostName: relay.hostName(),
+              hostKey: b64url(relay.identity.pub),
+              hostFingerprint: fingerprint(relay.identity.pub),
+              port: this.port,
+              addrs: directAddrs(),
+            },
+            { status: 200, headers: DIRECT_CORS_HEADERS },
+          );
+        }
+        if (url.pathname === "/v1/pair" && req.method === "POST") {
+          const daemonId = url.searchParams.get("daemon_id");
+          if (daemonId !== relay.daemonId) {
+            return Response.json(
+              { status: "error", error: "unknown daemon" },
+              { status: 404, headers: DIRECT_CORS_HEADERS },
+            );
+          }
+          const body = (await req.json().catch(() => ({}))) as {
+            code?: unknown;
+            device_pubkey?: unknown;
+            device_label?: unknown;
+          };
+          const res = relay.acceptDirectPair(body);
+          return Response.json(res.body, { status: res.status, headers: DIRECT_CORS_HEADERS });
+        }
         if (url.pathname !== "/v1/tunnel") return new Response("not found", { status: 404 });
         // The checks the relay makes before it opens a tunnel, as far as they
         // are cheap: this computer, and a device it knows. The device proves

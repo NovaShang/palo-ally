@@ -318,9 +318,17 @@ export function DevicesDialog() {
   const routeBadgeText =
     connectionMode === "demo"
       ? "演示模式"
-      : connected
-        ? routeLabel(connectionRoute)
-        : "离线";
+      : connectionMode === "local"
+        ? connected
+          ? "本机直连（无中转）"
+          : "离线"
+        : connected
+          ? pairedHost?.skipRelay
+            ? connectionRoute === "local"
+              ? "本机直连（无中转）"
+              : `${routeLabel(connectionRoute)}（无中转）`
+            : routeLabel(connectionRoute)
+          : "离线";
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -596,7 +604,7 @@ export function DevicesDialog() {
                   <Plus className="size-3" />
                   配对新主机
                 </Button>
-                {connectionMode === "paired" && (
+                {(connectionMode === "paired" || connectionMode === "local") && (
                   <>
                     <Button
                       type="button"
@@ -609,16 +617,18 @@ export function DevicesDialog() {
                     >
                       切回演示
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setConfirmUnpair(true)}
-                      className="gap-1 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
-                    >
-                      <Unlink className="size-3" />
-                      解除配对
-                    </Button>
+                    {connectionMode === "paired" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setConfirmUnpair(true)}
+                        className="gap-1 text-[var(--status-danger)] hover:bg-[var(--status-danger-bg)]"
+                      >
+                        <Unlink className="size-3" />
+                        解除配对
+                      </Button>
+                    )}
                   </>
                 )}
               </div>

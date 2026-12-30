@@ -25,13 +25,14 @@ export interface Daemon {
   hub: Hub;
   local: LocalServer;
   relay: RelayChannel | null;
+  direct?: LocalTunnel | null;
   wechat: WechatILink | null;
   stop(): void;
 }
 
 export async function startDaemon(
   paths: Paths,
-  opts: { driver?: HarnessDriver; config?: Config; relay?: boolean; probe?: boolean } = {},
+  opts: { driver?: HarnessDriver; config?: Config; relay?: boolean; direct?: boolean; probe?: boolean } = {},
 ): Promise<Daemon> {
   scaffoldHome(paths);
   // Older installs wrote these world-readable; they hold tokens and the host key.
@@ -57,6 +58,7 @@ export async function startDaemon(
   // key (config.apns, developer setups) is only a fallback for when the relay
   // can't push.
   const useRelay = opts.relay ?? config.relay.enabled;
+  const useDirect = opts.direct ?? config.direct.enabled;
   // Every push carries `hostId` (the daemon id the app knows this host by from
   // the pairing link) so a multi-host app opens the right assistant on tap.
   const { daemonId: hostId } = loadHostIdentity(paths.identity);
@@ -94,19 +96,25 @@ export async function startDaemon(
 
   let relay: RelayChannel | null = null;
   let localTunnel: LocalTunnel | null = null;
-  if (useRelay) {
+  if (useRelay || useDirect) {
     const { id, daemonId } = loadHostIdentity(paths.identity);
     relay = new RelayChannel(hub, config.relay.url, id, daemonId, paths.devices);
-    relayRef = relay;
     const r = relay;
     hub.onUnpairDevice = (deviceId) => r.removeDevice(deviceId);
     hub.devices = { list: () => r.devices(), remove: (deviceId) => r.removeDevice(deviceId) };
-    hub.openPairing = (ttlSec) => r.openPairing(ttlSec);
-    // Allies pair, dial out and revoke through this connection.
-    hub.allies.setRelay(relay);
-    void relay.start();
+    hub.openPairing = (ttlSec) => {
+      if (useRelay && r.state === "connected") return r.openPairing(ttlSec);
+      if (localTunnel) return Promise.resolve(r.openLocalPairing(ttlSec, `http://127.0.0.1:${localTunnel.port}`));
+      return Promise.reject(new Error(t("daemon.relayOff")));
+    };
+    if (useRelay) {
+      relayRef = relay;
+      // Allies pair, dial out and revoke through this connection.
+      hub.allies.setRelay(relay);
+      void relay.start();
+    }
     // The app's way around the relay when it can reach this computer itself.
-    if (config.direct.enabled) {
+    if (useDirect) {
       try {
         const tunnel = new LocalTunnel(relay);
         tunnel.start(config.direct.port);
@@ -120,17 +128,25 @@ export async function startDaemon(
 
   const admin: AdminHandler = async (method, p) => {
     switch (method) {
-      case "pair.open":
-        if (!relay) throw new Error(t("daemon.relayOff"));
-        return relay.openPairing(Number(p.ttl ?? 120));
+      case "pair.open": {
+        const ttl = Number(p.ttl ?? 120);
+        const wantDirect = p.direct === true || (!useRelay && !!localTunnel);
+        if (wantDirect) {
+          if (!relay || !localTunnel) throw new Error(t("daemon.relayOff"));
+          const host = typeof p.host === "string" && p.host.trim() ? p.host.trim() : "127.0.0.1";
+          return relay.openLocalPairing(ttl, `http://${host}:${localTunnel.port}`);
+        }
+        if (!useRelay || !relay) throw new Error(t("daemon.relayOff"));
+        return relay.openPairing(ttl);
+      }
       case "devices.list":
         return { devices: relay?.devices() ?? [] };
       case "devices.remove":
         return { ok: relay?.removeDevice(String(p.id)) ?? false };
       case "relay.status":
-        return relay
+        return useRelay && relay
           ? { enabled: true, state: relay.state, daemonId: relay.daemonId, lastError: relay.lastError, streams: relay.connectedStreams(), direct: localTunnel?.endpoints() ?? null }
-          : { enabled: false };
+          : { enabled: false, ...(localTunnel ? { direct: localTunnel.endpoints() } : {}) };
       case "push.status":
         return { health: hub.router.pushHealth(), devices: readJson<unknown[]>(paths.pushTokens, []).length };
       case "wechat.status":
@@ -174,11 +190,12 @@ export async function startDaemon(
   return {
     hub,
     local,
-    relay,
+    relay: useRelay ? relay : null,
+    direct: localTunnel,
     wechat,
     stop() {
       wechat?.stop();
-      relay?.stop();
+      if (useRelay) relay?.stop();
       localTunnel?.stop();
       direct?.close();
       local.stop();

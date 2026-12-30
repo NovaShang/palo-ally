@@ -21,6 +21,18 @@ export interface PairingLink {
   daemonId: string;
   code: string;
   hostKey: Uint8Array; // raw 32-byte Ed25519 public key
+  direct?: boolean;
+}
+
+export interface DirectHostInfo {
+  baseUrl: string;
+  addr: string;
+  port: number;
+  addrs: string[];
+  daemonId: string;
+  hostName: string;
+  hostKey: Uint8Array;
+  hostFingerprint: string;
 }
 
 export interface DirectCandidate {
@@ -122,7 +134,94 @@ export function parsePairingLink(
 
   // Strip trailing slash for consistent URL joining
   const cleanRelay = relayUrl.toString().replace(/\/$/, "");
-  return { relay: cleanRelay, daemonId, code, hostKey };
+  const directFlag = (params.get("direct") ?? "").toLowerCase();
+  const direct = directFlag === "1" || directFlag === "true";
+  return { relay: cleanRelay, daemonId, code, hostKey, ...(direct ? { direct: true } : {}) };
+}
+
+export function normalizeDirectBaseUrl(address: string): string {
+  const trimmed = address.trim().replace(/\/$/, "");
+  if (!trimmed) {
+    throw new PairingError("badRelay", "请输入主机地址，例如 127.0.0.1:47820");
+  }
+  const withScheme = /^[a-z]+:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  let u: URL;
+  try {
+    u = new URL(withScheme);
+  } catch {
+    throw new PairingError("badRelay", "主机地址格式不正确");
+  }
+  if (!["http:", "https:", "ws:", "wss:"].includes(u.protocol) || !u.hostname) {
+    throw new PairingError("badRelay", "主机地址格式不正确");
+  }
+  if (u.protocol === "ws:") u.protocol = "http:";
+  if (u.protocol === "wss:") u.protocol = "https:";
+  const port = u.port || (u.protocol === "https:" ? "443" : "47820");
+  return `${u.protocol}//${u.hostname}:${port}`;
+}
+
+export async function probeDirectHost(
+  address: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DirectHostInfo> {
+  const baseUrl = normalizeDirectBaseUrl(address);
+  let res: Response;
+  try {
+    res = await fetchImpl(`${baseUrl}/v1/direct/info`, { method: "GET" });
+  } catch (err) {
+    throw new PairingError(
+      "network",
+      err instanceof Error ? `连不上直连主机：${err.message}` : "连不上直连主机",
+    );
+  }
+  if (!res.ok) {
+    throw new PairingError(
+      "rejected",
+      res.status === 404
+        ? "这台主机版本不支持直连配对，请升级主机或改用本机服务直连"
+        : `探测失败（HTTP ${res.status}）`,
+      res.status,
+    );
+  }
+  const data = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    daemonId?: string;
+    hostName?: string;
+    hostKey?: string;
+    hostFingerprint?: string;
+    port?: number;
+    addrs?: string[];
+  } | null;
+  if (!data?.daemonId || !data?.hostKey) {
+    throw new PairingError("malformedResponse", "主机返回的直连信息不完整");
+  }
+  let hostKey: Uint8Array;
+  try {
+    hostKey = unb64url(data.hostKey);
+  } catch {
+    throw new PairingError("badHostKey", "主机公钥格式无效");
+  }
+  if (hostKey.length !== 32) {
+    throw new PairingError("badHostKey", "主机公钥长度无效");
+  }
+  const u = new URL(baseUrl);
+  const port =
+    typeof data.port === "number" && data.port > 0
+      ? data.port
+      : Number(u.port || 47820);
+  const addrs = Array.isArray(data.addrs)
+    ? data.addrs.filter((a): a is string => typeof a === "string" && a.length > 0)
+    : [];
+  return {
+    baseUrl,
+    addr: u.hostname,
+    port,
+    addrs,
+    daemonId: data.daemonId,
+    hostName: data.hostName || data.daemonId,
+    hostKey,
+    hostFingerprint: data.hostFingerprint || fingerprint(hostKey),
+  };
 }
 
 export function buildPairingLink(
@@ -352,5 +451,6 @@ export async function pairWithHost(
     hostLabel: ack.daemon_label || "",
     hostFingerprint: ack.host_fingerprint || expectedFp,
     pairedAt: Date.now(),
+    ...(link.direct ? { skipRelay: true } : {}),
   };
 }

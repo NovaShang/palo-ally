@@ -51,10 +51,12 @@ export interface PairedHost {
   hostLabel: string;
   hostFingerprint: string;
   pairedAt: number;
+  skipRelay?: boolean;
 }
 
 export type ActiveConnectionMode =
   | { mode: "demo" }
+  | { mode: "local" }
   | { mode: "paired"; daemonId: string };
 
 export function loadOrCreateDeviceIdentity(): Identity {
@@ -151,6 +153,9 @@ export function loadActiveConnectionMode(): ActiveConnectionMode {
   if (!raw) return { mode: "demo" };
   try {
     const parsed = JSON.parse(raw) as ActiveConnectionMode;
+    if (parsed?.mode === "local") {
+      return { mode: "local" };
+    }
     if (parsed?.mode === "paired" && typeof parsed.daemonId === "string" && parsed.daemonId) {
       return parsed;
     }

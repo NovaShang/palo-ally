@@ -15,6 +15,7 @@ import {
   classifyDirectRoute,
   pairWithHost,
   parsePairingLink,
+  probeDirectHost,
   sortDirectCandidates,
 } from "./pairing";
 
@@ -148,5 +149,46 @@ describe("protocol/pairing", () => {
     await expect(
       pairWithHost(link, device, "Web", mapErr(400, "no pairing window") as typeof fetch),
     ).rejects.toThrow("过期了");
+  });
+
+  it("supports direct=1 pairing links, probeDirectHost, and sets skipRelay", async () => {
+    const raw = `paloally://pair?relay=${encodeURIComponent("http://127.0.0.1:47820")}&daemon=pa-direct&code=112233&hostkey=${b64url(host.pub)}&direct=1`;
+    const parsed = parsePairingLink(raw);
+    expect(parsed.direct).toBe(true);
+    expect(parsed.relay).toBe("http://127.0.0.1:47820");
+
+    const infoFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          daemonId: "pa-direct",
+          hostName: "Direct Studio",
+          hostKey: b64url(host.pub),
+          hostFingerprint: fingerprint(host.pub),
+          port: 47820,
+          addrs: ["127.0.0.1", "192.168.1.9"],
+        }),
+        { status: 200 },
+      ),
+    );
+    const info = await probeDirectHost("127.0.0.1:47820", infoFetch as typeof fetch);
+    expect(info.daemonId).toBe("pa-direct");
+    expect(info.hostName).toBe("Direct Studio");
+    expect(info.port).toBe(47820);
+    expect(info.addrs).toEqual(["127.0.0.1", "192.168.1.9"]);
+
+    const pairFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          device_id: "dev-direct-1",
+          host_fingerprint: fingerprint(host.pub),
+          daemon_label: "Direct Studio",
+        }),
+        { status: 200 },
+      ),
+    );
+    const paired = await pairWithHost(parsed, device, "Web", pairFetch as typeof fetch);
+    expect(paired.skipRelay).toBe(true);
   });
 });

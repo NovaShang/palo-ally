@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import type { AllyRelay } from "../allies.ts";
 import type { Hub } from "../hub.ts";
 import { hostAccept, parseHandshake, parseSshWirePubkey, b64, b64url, fingerprint, newIdentity, sign, unb64, type Identity, type Secure } from "../proto/e2e.ts";
@@ -115,6 +116,10 @@ export class RelayChannel implements AllyRelay {
   private pushAnswered = false;
   private pushUnsupportedUntil = 0;
   private pairOpenUntil = 0;
+  private localPairCode: string | null = null;
+  private localPairOpenUntil = 0;
+  private localPairFails = 0;
+  private localPairBlockedUntil = 0;
   state: RelayState = "disconnected";
   lastError = "";
 
@@ -129,6 +134,70 @@ export class RelayChannel implements AllyRelay {
 
   devices(): Device[] {
     return readJson<Device[]>(this.devicesPath, []);
+  }
+
+  hostName(): string {
+    return this.hub.config.hostName;
+  }
+
+  // ---- direct pairing (skip relay) ----
+
+  openLocalPairing(ttlSec = 180, directBaseUrl: string): { code: string; ttl: number; link: string } {
+    const ttl = Math.max(15, Math.min(Math.floor(ttlSec) || 180, 900));
+    const code = String(randomInt(100_000, 1_000_000));
+    this.localPairCode = code;
+    this.localPairOpenUntil = Date.now() + ttl * 1000;
+    this.localPairFails = 0;
+    this.localPairBlockedUntil = 0;
+    const base = directBaseUrl.replace(/\/$/, "");
+    const link = `paloally://pair?relay=${encodeURIComponent(base)}&daemon=${encodeURIComponent(this.daemonId)}&code=${code}&hostkey=${b64url(this.identity.pub)}&direct=1`;
+    return { code, ttl, link };
+  }
+
+  acceptDirectPair(body: { code?: unknown; device_pubkey?: unknown; device_label?: unknown }): {
+    status: number;
+    body: Record<string, unknown>;
+  } {
+    const now = Date.now();
+    if (now < this.localPairBlockedUntil) {
+      return { status: 429, body: { status: "error", error: "too many attempts" } };
+    }
+    if (!this.localPairCode || now > this.localPairOpenUntil) {
+      return { status: 400, body: { status: "error", error: "no pairing window" } };
+    }
+    const code = String(body?.code ?? "").replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(code) || code !== this.localPairCode) {
+      this.localPairFails += 1;
+      if (this.localPairFails >= 5) {
+        this.localPairBlockedUntil = now + 60_000;
+        this.localPairFails = 0;
+      }
+      return { status: 401, body: { status: "error", error: "bad code" } };
+    }
+    const pub = parseSshWirePubkey(String(body?.device_pubkey ?? ""));
+    if (!pub) {
+      return { status: 400, body: { status: "error", error: "bad device pubkey" } };
+    }
+    const device: Device = {
+      deviceId: "dev-" + newId(),
+      pub: b64(pub),
+      label: String(body?.device_label ?? "").slice(0, 60) || "设备",
+      pairedAt: now,
+    };
+    writeJson(this.devicesPath, [...this.devices(), device]);
+    this.localPairCode = null;
+    this.localPairOpenUntil = 0;
+    this.localPairFails = 0;
+    this.hub.audit.log("device.paired", { deviceId: device.deviceId, label: device.label, via: "direct" });
+    return {
+      status: 200,
+      body: {
+        status: "ok",
+        device_id: device.deviceId,
+        host_fingerprint: fingerprint(this.identity.pub),
+        daemon_label: this.hub.config.hostName,
+      },
+    };
   }
 
   removeDevice(deviceId: string): boolean {
