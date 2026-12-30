@@ -14,9 +14,14 @@ import type {
   FileReadResult,
   FileScope,
   FileSearchHit,
+  HarnessInfo,
   HelloResult,
   LayoutNode,
   MediaGetResult,
+  MemoryListResult,
+  MemoryReadResult,
+  MemoryWriteResult,
+  ModelInfo,
   Pal,
   PalDetail,
   PairedDevice,
@@ -30,7 +35,9 @@ import type {
   SyncResult,
   Task,
   TaskActivity,
+  TerminalCommandResult,
   UsageStatus,
+  Watch,
   Workspace,
 } from "@/protocol/types";
 import {
@@ -199,6 +206,10 @@ export interface AppState {
   settings: Settings | null;
   usage: UsageStatus | null;
   devices: PairedDevice[];
+  harnesses: Record<string, HarnessInfo>;
+  modelInfo: ModelInfo | null;
+  watches: Watch[];
+  memoryDialog: { open: boolean; agentId?: string; title: string };
 
   messages: ChatMessage[];
   palMessages: Record<string, ChatMessage[]>;
@@ -330,6 +341,34 @@ export interface AppState {
   }) => Promise<Pal | null>;
   setPalModel: (palId: string, model: string, effort?: string) => Promise<void>;
   setPalMode: (palId: string, mode: string) => Promise<void>;
+  renamePal: (palId: string, name: string) => Promise<void>;
+  getPalTerminalCommand: (palId: string) => Promise<string>;
+  openPalInTerminal: (palId: string) => Promise<{ ok: boolean; command?: string }>;
+  revealPalFolder: (palId: string, kind: "finder" | "terminal") => Promise<void>;
+  openPalFilesInInspector: (palId: string) => Promise<void>;
+  loadModelInfo: () => Promise<void>;
+  setAssistantModel: (model: string | null, effort?: string | null) => Promise<void>;
+  compactAssistant: () => Promise<void>;
+  addWatch: (params: {
+    title: string;
+    kind: "check" | "schedule";
+    instruction: string;
+    cron?: string;
+    at?: string[];
+    intervalMinutes?: number;
+  }) => Promise<Watch | null>;
+  updateWatch: (id: string, patch: Partial<Watch>) => Promise<void>;
+  removeWatch: (id: string) => Promise<void>;
+  openMemoryDialog: (agentId?: string, title?: string) => void;
+  closeMemoryDialog: () => void;
+  listMemory: (agentId?: string) => Promise<MemoryListResult>;
+  readMemory: (path: string, agentId?: string) => Promise<MemoryReadResult>;
+  writeMemory: (
+    path: string,
+    content: string,
+    baseUpdatedAt?: number,
+    agentId?: string,
+  ) => Promise<MemoryWriteResult>;
   compactPal: (palId: string) => Promise<void>;
   stopPalTask: (palId: string, taskId: string) => Promise<void>;
   endPal: (palId: string) => Promise<void>;
@@ -434,6 +473,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
   usage: null,
   devices: [],
+  harnesses: {},
+  modelInfo: null,
+  watches: [],
+  memoryDialog: { open: false, title: "记忆编辑器" },
 
   messages: [],
   palMessages: {},
@@ -624,6 +667,24 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
 
       unsubs.push(
+        client.onEvent("watch.updated", (raw) => {
+          const ev = raw as { watch?: Watch; removed?: string };
+          if (ev.removed) {
+            set((state) => ({
+              watches: state.watches.filter((w) => w.id !== ev.removed),
+            }));
+          } else if (ev.watch) {
+            const w = ev.watch;
+            set((state) => ({
+              watches: state.watches.some((x) => x.id === w.id)
+                ? state.watches.map((x) => (x.id === w.id ? w : x))
+                : [w, ...state.watches],
+            }));
+          }
+        }),
+      );
+
+      unsubs.push(
         client.onEvent("artifact.updated", (raw) => {
           const updated = raw as Artifact;
           set((state) => ({
@@ -705,6 +766,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         connected: true,
         ready: true,
         hostName: hello.hostName,
+        harnesses: hello.harnesses ?? {},
         status: sync.status,
         settings: sync.settings,
         usage: usageRes.usage,
@@ -720,6 +782,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         workspaces: sync.workspaces,
         sessionOrder: sync.sessionOrder,
         tasks: sync.tasks ?? [],
+        watches: sync.watches ?? [],
         pendingItems: sync.pending,
         approvals: sync.approvals,
         questions: sync.questions,
@@ -1322,6 +1385,128 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!activeClient) return;
     await activeClient.call("pals.setMode", { id: palId, mode });
     await get().loadPalDetail(palId);
+  },
+
+  renamePal: async (palId, name) => {
+    const trimmed = name.trim();
+    if (!activeClient || !trimmed) return;
+    await activeClient.call("pals.rename", { id: palId, name: trimmed });
+    await get().loadPalDetail(palId);
+  },
+
+  getPalTerminalCommand: async (palId) => {
+    if (!activeClient) return "";
+    const res = await activeClient.call<TerminalCommandResult>(
+      "pals.terminalCommand",
+      { id: palId },
+    );
+    return res.command;
+  },
+
+  openPalInTerminal: async (palId) => {
+    if (!activeClient) return { ok: false };
+    return await activeClient.call<{ ok: boolean; command?: string }>(
+      "pals.openTerminal",
+      { id: palId },
+    );
+  },
+
+  revealPalFolder: async (palId, kind) => {
+    if (!activeClient) return;
+    await activeClient.call("pals.reveal", { id: palId, kind });
+  },
+
+  openPalFilesInInspector: async (palId) => {
+    set({
+      inspectorOpen: true,
+      inspectorTab: "files",
+      fileScope: { kind: "pal", id: palId },
+    });
+    await get().loadFiles({ kind: "pal", id: palId }, "");
+  },
+
+  loadModelInfo: async () => {
+    if (!activeClient) return;
+    try {
+      const info = await activeClient.call<ModelInfo>("model.get");
+      set({ modelInfo: info });
+    } catch {
+      // ignore if host doesn't support model.get
+    }
+  },
+
+  setAssistantModel: async (model, effort) => {
+    if (!activeClient) return;
+    const patch: { model?: string | null; effort?: string | null } = {};
+    if (model !== undefined) patch.model = model;
+    if (effort !== undefined) patch.effort = effort;
+    const res = await activeClient.call<{ status: Status }>("model.set", patch);
+    set({ status: res.status });
+    await get().loadModelInfo();
+  },
+
+  compactAssistant: async () => {
+    if (!activeClient) return;
+    await activeClient.call("chat.send", {
+      text: "/compact",
+      clientMsgId: `c-${Date.now()}`,
+    });
+  },
+
+  addWatch: async (params) => {
+    if (!activeClient) return null;
+    const res = await activeClient.call<{ watch: Watch }>("watch.add", params);
+    return res.watch;
+  },
+
+  updateWatch: async (id, patch) => {
+    if (!activeClient) return;
+    await activeClient.call("watch.update", { id, patch });
+  },
+
+  removeWatch: async (id) => {
+    if (!activeClient) return;
+    await activeClient.call("watch.remove", { id });
+  },
+
+  openMemoryDialog: (agentId, title) =>
+    set({
+      memoryDialog: {
+        open: true,
+        agentId,
+        title: title ?? (agentId ? "项目记忆与约定" : "Palo 记忆"),
+      },
+    }),
+
+  closeMemoryDialog: () =>
+    set((s) => ({
+      memoryDialog: { ...s.memoryDialog, open: false },
+    })),
+
+  listMemory: async (agentId) => {
+    if (!activeClient) return { files: [] };
+    return await activeClient.call<MemoryListResult>(
+      "memory.list",
+      agentId ? { agent: agentId } : {},
+    );
+  },
+
+  readMemory: async (path, agentId) => {
+    if (!activeClient) return { content: "", updatedAt: 0 };
+    return await activeClient.call<MemoryReadResult>(
+      "memory.read",
+      agentId ? { agent: agentId, path } : { path },
+    );
+  },
+
+  writeMemory: async (path, content, baseUpdatedAt, agentId) => {
+    if (!activeClient) throw new Error("未连接到主机");
+    return await activeClient.call<MemoryWriteResult>("memory.write", {
+      ...(agentId ? { agent: agentId } : {}),
+      path,
+      content,
+      ...(baseUpdatedAt !== undefined ? { baseUpdatedAt } : {}),
+    });
   },
 
   compactPal: async (palId) => {

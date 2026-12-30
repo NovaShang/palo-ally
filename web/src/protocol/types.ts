@@ -520,6 +520,32 @@ export interface MemoryFile {
   missing?: true;
 }
 
+export interface MemoryListResult {
+  files: MemoryFile[];
+  coreSize?: number;
+}
+
+export interface MemoryReadResult {
+  content: string;
+  updatedAt: number;
+}
+
+export interface MemoryWriteResult {
+  ok: boolean;
+  updatedAt: number;
+}
+
+export interface ModelInfo {
+  model: string;
+  setting?: string | null;
+  effort?: string | null;
+  models: ModelOption[];
+}
+
+export interface TerminalCommandResult {
+  command: string;
+}
+
 export type FileScope =
   | { kind: "pal"; id: string }
   | { kind: "palo" }

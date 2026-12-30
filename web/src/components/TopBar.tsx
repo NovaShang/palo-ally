@@ -1,6 +1,5 @@
 import * as React from "react";
 import {
-  Archive,
   Bell,
   ChevronDown,
   Eye,
@@ -11,7 +10,6 @@ import {
   Layers,
   LayoutGrid,
   ListTodo,
-  Minimize2,
   MoreHorizontal,
   PanelLeft,
   Pencil,
@@ -20,10 +18,11 @@ import {
   Settings,
   Smartphone,
   Sparkles,
-  Square,
   Tablet,
   Trash2,
 } from "lucide-react";
+import { AssistantDetailPopover } from "@/components/detail/AssistantDetailPopover";
+import { PalDetailPopover } from "@/components/detail/PalDetailPopover";
 import { PaloMark } from "@/components/PaloMark";
 import {
   AlertDialog,
@@ -34,7 +33,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,19 +54,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import { Progress } from "@/components/ui/progress";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -76,323 +61,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import type { LayoutNode, Pal, Workspace } from "@/protocol/types";
+import type { LayoutNode, Workspace } from "@/protocol/types";
 import { useAppStore, type InspectorTab } from "@/store/appStore";
 import { LayoutTree, PALO_PANE } from "@/workbench/layoutTree";
 
-function shortCwd(cwd: string): string {
-  return cwd.replace(/^\/Users\/[^/]+/, "~");
-}
-
-export function PalDetailPopover({
-  pal,
-  trigger,
-  align = "center",
-}: {
-  pal: Pal;
-  trigger?: React.ReactNode;
-  align?: "start" | "center" | "end";
-}) {
-  const detail = useAppStore((s) => s.palDetails[pal.id]);
-  const loadPalDetail = useAppStore((s) => s.loadPalDetail);
-  const setPalModel = useAppStore((s) => s.setPalModel);
-  const setPalMode = useAppStore((s) => s.setPalMode);
-  const compactPal = useAppStore((s) => s.compactPal);
-  const stopPalTask = useAppStore((s) => s.stopPalTask);
-  const endPal = useAppStore((s) => s.endPal);
-
-  const modeLabels: Record<string, string> = {
-    default: "每次询问",
-    acceptEdits: "自动改文件",
-    auto: "智能放行",
-    dontAsk: "免打扰",
-  };
-
-  const selectedModelId = detail?.modelOption ?? detail?.model ?? "";
-  const activeModel = detail?.models.find((m) => m.id === selectedModelId);
-  const efforts = activeModel?.efforts?.length ? activeModel.efforts : detail?.efforts ?? [];
-
-  const dotColor =
-    pal.attention === "waiting"
-      ? "var(--status-waiting)"
-      : pal.attention === "working"
-        ? "var(--status-working)"
-        : pal.attention === "done"
-          ? "var(--status-done)"
-          : "var(--status-idle)";
-
-  return (
-    <Popover onOpenChange={(open) => open && void loadPalDetail(pal.id)}>
-      <PopoverTrigger asChild>
-        {trigger ?? (
-          <Button
-            variant="ghost"
-            className="h-7 max-w-[440px] gap-1.5 px-2.5 text-left text-[13px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
-          >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: dotColor }}
-            />
-            <span className="truncate">{pal.name}</span>
-            <span className="hidden truncate text-[12px] font-normal text-[var(--ink-tertiary)] lg:inline">
-              · {shortCwd(pal.cwd)}
-            </span>
-            <ChevronDown className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
-          </Button>
-        )}
-      </PopoverTrigger>
-      <PopoverContent align={align} className="w-[336px] space-y-4 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-[var(--ink-primary)]">
-              {pal.name}
-            </p>
-            <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
-              {pal.cwd}
-            </p>
-          </div>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-[var(--ink-tertiary)] hover:text-[var(--status-danger)]"
-              >
-                <Archive className="size-3.5" />
-                归档
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>归档「{pal.name}」？</AlertDialogTitle>
-                <AlertDialogDescription>
-                  归档后它将从侧边栏移入「已归档」，对话历史会保留，随时可以恢复。
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>取消</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  onClick={() => void endPal(pal.id)}
-                >
-                  确认归档
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-
-        {/* Context Bar */}
-        <div className="space-y-2 rounded-[14px] bg-[var(--bg-subtle)] p-3">
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="text-[var(--ink-secondary)]">上下文用量</span>
-            <div className="flex items-center gap-2">
-              <span className="tabular-nums font-medium text-[var(--ink-primary)]">
-                {pal.contextPct ?? 0}%
-              </span>
-              <Button
-                size="xs"
-                variant="secondary"
-                className="bg-[var(--bg-sheet)] shadow-[var(--shadow-tab)] hover:bg-[var(--bg-hover)]"
-                onClick={() => void compactPal(pal.id)}
-              >
-                <Minimize2 className="size-3" />
-                压缩
-              </Button>
-            </div>
-          </div>
-          <Progress value={pal.contextPct ?? 0} />
-        </div>
-
-        {/* Model Select */}
-        {detail && detail.models.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">模型</p>
-            <Select
-              value={selectedModelId}
-              onValueChange={(val) => {
-                const m = detail.models.find((item) => item.id === val);
-                void setPalModel(pal.id, val, m?.efforts.at(-1));
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="选择模型" />
-              </SelectTrigger>
-              <SelectContent>
-                {detail.models.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-
-        {/* Effort ToggleGroup */}
-        {detail && efforts.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
-              思考强度
-            </p>
-            <ToggleGroup
-              type="single"
-              value={detail.effort ?? efforts.at(-1) ?? ""}
-              onValueChange={(val) => {
-                if (val && selectedModelId) {
-                  void setPalModel(pal.id, selectedModelId, val);
-                }
-              }}
-              className="w-full"
-            >
-              {efforts.map((eff) => (
-                <ToggleGroupItem key={eff} value={eff} className="flex-1 capitalize">
-                  {eff}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        )}
-
-        {/* Permission mode ToggleGroup */}
-        {detail && detail.permissionModes.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
-              权限模式
-            </p>
-            <ToggleGroup
-              type="single"
-              variant="soft"
-              value={detail.permissionMode}
-              onValueChange={(val) => {
-                if (val) void setPalMode(pal.id, val);
-              }}
-              className="grid w-full grid-cols-2 gap-1.5"
-            >
-              {detail.permissionModes.map((mode) => (
-                <ToggleGroupItem
-                  key={mode}
-                  value={mode}
-                  className="h-8 justify-start px-3"
-                >
-                  {modeLabels[mode] ?? mode}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        )}
-
-        {/* Running Tasks */}
-        {detail && detail.tasks.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
-              进行中的任务
-            </p>
-            <div className="space-y-1.5">
-              {detail.tasks.map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--bg-subtle)] px-2.5 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
-                      {t.title}
-                    </p>
-                    {t.summary && (
-                      <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
-                        {t.summary}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="停止任务"
-                    onClick={() => void stopPalTask(pal.id, t.id)}
-                    className="text-[var(--ink-tertiary)] hover:text-[var(--status-danger)]"
-                  >
-                    <Square className="size-3 fill-current" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-export function AssistantDetailPopover({
-  name,
-  trigger,
-  align = "center",
-}: {
-  name: string;
-  trigger?: React.ReactNode;
-  align?: "start" | "center" | "end";
-}) {
-  const status = useAppStore((s) => s.status);
-  const hostName = useAppStore((s) => s.hostName);
-  const contextPct = status?.contextPct ?? 34;
-
-  const dotColor = status?.busy
-    ? "var(--status-working)"
-    : status?.online
-      ? "var(--accent)"
-      : "var(--status-idle)";
-
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        {trigger ?? (
-          <Button
-            variant="ghost"
-            className="h-7 gap-1.5 px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
-          >
-            <span
-              className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: dotColor }}
-            />
-            <span className="truncate">{name}</span>
-            <ChevronDown className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
-          </Button>
-        )}
-      </PopoverTrigger>
-      <PopoverContent align={align} className="w-[300px] space-y-3 p-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)]">
-            <PaloMark size={24} />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-[var(--ink-primary)]">
-              {name}
-            </p>
-            <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
-              {status?.online ? `在线 · ${hostName}` : "离线"}
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-2 rounded-[14px] bg-[var(--bg-subtle)] p-3">
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="text-[var(--ink-secondary)]">当前模型</span>
-            <span className="font-mono text-[11px] text-[var(--ink-primary)]">
-              {status?.model ?? "claude-opus-4-6"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="text-[var(--ink-secondary)]">上下文用量</span>
-            <span className="tabular-nums font-medium text-[var(--ink-primary)]">
-              {contextPct}%
-            </span>
-          </div>
-          <Progress value={contextPct} />
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
+export { AssistantDetailPopover, PalDetailPopover };
 
 function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
   const pals = useAppStore((s) => s.pals);

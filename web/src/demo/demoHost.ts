@@ -15,6 +15,8 @@ import type {
   HelloResult,
   HelperProposal,
   LayoutNode,
+  MemoryFile,
+  ModelInfo,
   Pal,
   PalAdoptProposal,
   PalDetail,
@@ -175,6 +177,16 @@ export class DemoHost {
   private commands: SlashCommand[] = [];
   private activeStreams = new Map<string, { cancel: () => void; stop: () => void }>();
   private queuedPayloads = new Map<string, QueuedPayload[]>();
+  private assistantMemory = new Map<
+    string,
+    { scope: "core" | "auto"; content: string; updatedAt: number }
+  >();
+  private agentMemory = new Map<
+    string,
+    Map<string, { scope: "core" | "auto"; content: string; updatedAt: number }>
+  >();
+  private modelSetting: string | null = "claude-opus-4-6";
+  private effortSetting: string | null = "high";
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -308,6 +320,70 @@ export class DemoHost {
         ratio: 0.78,
       },
     ];
+
+    this.assistantMemory.set("SOUL.md", {
+      scope: "core",
+      updatedAt: now - 5 * day,
+      content: `# Palo 性格与沟通原则\n\n- 说话简洁直接，先给结论再补关键细节。\n- 需要主人拍板的事统一放进「等你」，不重复打扰。\n- 尽量用柔和、克制的表述，避免过度感叹号。\n`,
+    });
+    this.assistantMemory.set("USER.md", {
+      scope: "core",
+      updatedAt: now - 3 * day,
+      content: `# 主人偏好\n\n- 时区：Asia/Shanghai（安静时段 23:00 – 08:00）。\n- 视觉审美：柔和极简、圆润连续、不要多余分隔线。\n- 周报结构：本周完成 / 下周计划 / 需要拍板。\n`,
+    });
+    this.assistantMemory.set("memory/site-progress.md", {
+      scope: "auto",
+      updatedAt: now - 40 * min,
+      content: `# 官网改版跟进记录\n\n- 列表页排序已完成，等待主人放行构建与测试。\n- 博客评论区间距已放宽至 16px，等待确认文章目录默认展开状态。\n`,
+    });
+
+    this.agentMemory.set(
+      "pal-site",
+      new Map([
+        [
+          "CLAUDE.md",
+          {
+            scope: "core",
+            updatedAt: now - 2 * day,
+            content: `# 网站帮手约定\n\n- 所有间距使用 8 的倍数。\n- 修改逻辑后必须运行 \`pnpm typecheck\` 和相关单测。\n- 保持表格与列表简洁，不堆砌多余边框。\n`,
+          },
+        ],
+        [
+          "memory/sorting.md",
+          {
+            scope: "auto",
+            updatedAt: now - 15 * min,
+            content: `# 列表排序偏好\n\n默认按 \`updatedAt\` 倒序，并缓存用户上一次选择的排序方向。\n`,
+          },
+        ],
+      ]),
+    );
+    this.agentMemory.set(
+      "pal-blog",
+      new Map([
+        [
+          "CLAUDE.md",
+          {
+            scope: "core",
+            updatedAt: now - day,
+            content: `# 博客改版约定\n\n- 正文宽度优先保证桌面端阅读舒适度。\n- 评论卡片之间保持 16px 呼吸间距。\n`,
+          },
+        ],
+      ]),
+    );
+    this.agentMemory.set(
+      "pal-notes",
+      new Map([
+        [
+          "memory/taxonomy.md",
+          {
+            scope: "auto",
+            updatedAt: now - 2 * hour,
+            content: `# 笔记分类词表\n\n固定使用 8 个主分类，合并「读书 / 阅读」等同义标签。\n`,
+          },
+        ],
+      ]),
+    );
 
     this.tasks = [
       {
@@ -2198,6 +2274,222 @@ export class DemoHost {
         pal.tasksRunning = bucket.running.length;
         this.emitPals();
         return { ok: true };
+      }
+
+      case "pals.rename": {
+        const id = String(p.id ?? "");
+        const name = String(p.name ?? "").trim();
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        if (!name) throw new Error("名称不能为空");
+        pal.name = name;
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return { pal };
+      }
+
+      case "pals.terminalCommand": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        return { command: `cd ${pal.cwd} && claude --resume ${pal.sessionId}` };
+      }
+
+      case "pals.openTerminal": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        pal.openInTerminal = true;
+        pal.updatedAt = nowMs();
+        this.emitPals();
+        return {
+          ok: true,
+          command: `cd ${pal.cwd} && claude --resume ${pal.sessionId}`,
+        };
+      }
+
+      case "pals.reveal": {
+        const id = String(p.id ?? "");
+        const pal = this.pals.find((x) => x.id === id);
+        if (!pal) throw new Error("找不到这个 agent");
+        return { ok: true, path: pal.cwd, kind: String(p.kind ?? "finder") };
+      }
+
+      case "model.get": {
+        const models = CLAUDE_MODELS.map((m) => ({
+          value: m.id,
+          displayName: m.name,
+          description:
+            m.id === "claude-opus-4-6"
+              ? "适合复杂推理与架构规划"
+              : m.id === "claude-sonnet-4-6"
+                ? "均衡速度与质量"
+                : "轻快响应",
+          efforts: m.efforts,
+        }));
+        const info: ModelInfo = {
+          model: this.status.model,
+          setting: this.modelSetting,
+          effort: this.effortSetting ?? this.status.effort ?? null,
+          models,
+        };
+        return info;
+      }
+
+      case "model.set": {
+        if ("model" in p) {
+          this.modelSetting = p.model == null ? null : String(p.model);
+          if (this.modelSetting) {
+            this.status.model = this.modelSetting;
+          }
+        }
+        if ("effort" in p) {
+          this.effortSetting = p.effort == null ? null : String(p.effort);
+          this.status.effort = this.effortSetting ?? undefined;
+        }
+        this.emit("status", this.status);
+        return { status: this.status };
+      }
+
+      case "watch.add": {
+        const title = String(p.title ?? "").trim();
+        if (!title) throw new Error("请输入巡检标题");
+        const kind = p.kind === "check" ? "check" : "schedule";
+        const watch: Watch = {
+          id: this.nextId("w"),
+          title,
+          kind,
+          instruction: String(p.instruction ?? "").trim() || title,
+          cron: typeof p.cron === "string" && p.cron.trim() ? p.cron.trim() : undefined,
+          at: Array.isArray(p.at) ? p.at.map(String) : undefined,
+          intervalMinutes:
+            typeof p.intervalMinutes === "number" ? p.intervalMinutes : undefined,
+          enabled: true,
+          createdBy: "user",
+          createdAt: nowMs(),
+          state: "tracking",
+          progress: "已启用，等待下次执行",
+          progressAt: nowMs(),
+        };
+        this.watches.unshift(watch);
+        this.emit("watch.updated", { watch });
+        return { watch };
+      }
+
+      case "watch.update": {
+        const id = String(p.id ?? "");
+        const watch = this.watches.find((w) => w.id === id);
+        if (!watch) throw new Error("找不到这条巡检");
+        const patch =
+          p.patch && typeof p.patch === "object"
+            ? (p.patch as Partial<Watch>)
+            : {};
+        Object.assign(watch, patch);
+        this.emit("watch.updated", { watch });
+        return { watch };
+      }
+
+      case "watch.remove": {
+        const id = String(p.id ?? "");
+        const idx = this.watches.findIndex((w) => w.id === id);
+        if (idx < 0) return { ok: false };
+        this.watches.splice(idx, 1);
+        this.emit("watch.updated", { removed: id });
+        return { ok: true };
+      }
+
+      case "memory.list": {
+        const agent =
+          typeof p.agent === "string" && p.agent ? p.agent : undefined;
+        if (agent && !this.pals.some((x) => x.id === agent)) {
+          throw new Error("找不到这个 agent");
+        }
+        const map = agent
+          ? this.agentMemory.get(agent) ?? new Map()
+          : this.assistantMemory;
+        const files: MemoryFile[] = Array.from(map.entries())
+          .map(([path, entry]) => ({
+            path,
+            scope: entry.scope,
+            size: new TextEncoder().encode(entry.content).length,
+            updatedAt: entry.updatedAt,
+          }))
+          .sort((a, b) => {
+            const sa = a.scope === "core" ? 0 : 1;
+            const sb = b.scope === "core" ? 0 : 1;
+            if (sa !== sb) return sa - sb;
+            return a.path.localeCompare(b.path);
+          });
+        if (agent && !map.has("CLAUDE.md")) {
+          files.unshift({
+            path: "CLAUDE.md",
+            scope: "core",
+            size: 0,
+            updatedAt: 0,
+            missing: true,
+          });
+        }
+        const coreSize = files
+          .filter((f) => f.scope === "core")
+          .reduce((sum, f) => sum + f.size, 0);
+        return { files, coreSize };
+      }
+
+      case "memory.read": {
+        const path = String(p.path ?? "");
+        const agent =
+          typeof p.agent === "string" && p.agent ? p.agent : undefined;
+        if (agent) {
+          if (!this.pals.some((x) => x.id === agent)) {
+            throw new Error("找不到这个 agent");
+          }
+          const entry = this.agentMemory.get(agent)?.get(path);
+          if (entry) return { content: entry.content, updatedAt: entry.updatedAt };
+          if (path === "CLAUDE.md") return { content: "", updatedAt: 0 };
+          throw new Error("没有这个记忆文件");
+        }
+        const entry = this.assistantMemory.get(path);
+        if (!entry) throw new Error("没有这个记忆文件");
+        return { content: entry.content, updatedAt: entry.updatedAt };
+      }
+
+      case "memory.write": {
+        const path = String(p.path ?? "");
+        const content = String(p.content ?? "");
+        const agent =
+          typeof p.agent === "string" && p.agent ? p.agent : undefined;
+        const baseUpdatedAt =
+          typeof p.baseUpdatedAt === "number" ? p.baseUpdatedAt : undefined;
+        if (agent && !this.pals.some((x) => x.id === agent)) {
+          throw new Error("找不到这个 agent");
+        }
+        const targetMap = agent
+          ? (() => {
+              let m = this.agentMemory.get(agent);
+              if (!m) {
+                m = new Map();
+                this.agentMemory.set(agent, m);
+              }
+              return m;
+            })()
+          : this.assistantMemory;
+        const current = targetMap.get(path);
+        if (
+          baseUpdatedAt !== undefined &&
+          current &&
+          current.updatedAt > baseUpdatedAt
+        ) {
+          throw new Error(
+            agent
+              ? "这个文件刚被修改过，请重新加载再保存"
+              : "这个文件刚被助理改过，请重新加载再保存",
+          );
+        }
+        const scope: "core" | "auto" =
+          current?.scope ?? (path.startsWith("memory/") ? "auto" : "core");
+        const updatedAt = Math.max(nowMs(), (current?.updatedAt ?? 0) + 1);
+        targetMap.set(path, { scope, content, updatedAt });
+        return { ok: true, updatedAt };
       }
 
       case "pals.seen": {

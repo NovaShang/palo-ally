@@ -4,6 +4,7 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { CreateAgentDialog } from "@/components/CreateAgentDialog";
 import { DevicesDialog } from "@/components/DevicesDialog";
 import { MainSheet } from "@/components/MainSheet";
+import { MemoryEditorDialog } from "@/components/MemoryEditorDialog";
 import { PaloMark } from "@/components/PaloMark";
 import { RightInspector } from "@/components/RightInspector";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -169,6 +170,7 @@ export function App() {
       <DevicesDialog />
       <CreateAgentDialog />
       <ArchivedDialog />
+      <MemoryEditorDialog />
     </TooltipProvider>
   );
 }

@@ -440,4 +440,95 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
       pacedHost.dispose();
     }
   });
+
+  it("supports Phase 2C model, watch, memory conflict checks, and pals rename/terminal/reveal", async () => {
+    const mInfo = await client.call<{
+      model: string;
+      models: Array<{ value: string }>;
+    }>("model.get");
+    expect(mInfo.models.length).toBeGreaterThanOrEqual(3);
+    const setRes = await client.call<{ status: { model: string; effort?: string } }>(
+      "model.set",
+      { model: "claude-sonnet-4-6", effort: "medium" },
+    );
+    expect(setRes.status.model).toBe("claude-sonnet-4-6");
+    expect(setRes.status.effort).toBe("medium");
+
+    const wAdded = await client.call<{ watch: { id: string; title: string; enabled: boolean } }>(
+      "watch.add",
+      { title: "日报提醒", kind: "schedule", instruction: "每天 18:00 汇总", at: ["18:00"] },
+    );
+    expect(wAdded.watch.enabled).toBe(true);
+    const wUpd = await client.call<{ watch: { enabled: boolean } }>("watch.update", {
+      id: wAdded.watch.id,
+      patch: { enabled: false },
+    });
+    expect(wUpd.watch.enabled).toBe(false);
+    const wRem = await client.call<{ ok: boolean }>("watch.remove", { id: wAdded.watch.id });
+    expect(wRem.ok).toBe(true);
+
+    // Assistant memory list/read/write + conflict check
+    const memList = await client.call<{ files: Array<{ path: string }>; coreSize: number }>(
+      "memory.list",
+    );
+    expect(memList.files.some((f) => f.path === "SOUL.md")).toBe(true);
+    expect(memList.coreSize).toBeGreaterThan(0);
+
+    const soul = await client.call<{ content: string; updatedAt: number }>("memory.read", {
+      path: "SOUL.md",
+    });
+    const wrote = await client.call<{ ok: boolean; updatedAt: number }>("memory.write", {
+      path: "SOUL.md",
+      content: `${soul.content}\n- 测试追加`,
+      baseUpdatedAt: soul.updatedAt,
+    });
+    expect(wrote.ok).toBe(true);
+    expect(wrote.updatedAt).toBeGreaterThan(soul.updatedAt);
+
+    // Writing with stale baseUpdatedAt must throw conflict error
+    await expect(
+      client.call("memory.write", {
+        path: "SOUL.md",
+        content: "stale overwrite",
+        baseUpdatedAt: soul.updatedAt,
+      }),
+    ).rejects.toThrow(/改过/);
+
+    // Agent missing CLAUDE.md appears with missing: true and can be created
+    const notesMem = await client.call<{
+      files: Array<{ path: string; missing?: boolean }>;
+    }>("memory.list", { agent: "pal-notes" });
+    expect(notesMem.files[0].path).toBe("CLAUDE.md");
+    expect(notesMem.files[0].missing).toBe(true);
+    await client.call("memory.write", {
+      agent: "pal-notes",
+      path: "CLAUDE.md",
+      content: "# 笔记助手规则",
+      baseUpdatedAt: 0,
+    });
+
+    // Pal rename, terminalCommand, openTerminal, reveal
+    const renamed = await client.call<{ pal: { name: string } }>("pals.rename", {
+      id: "pal-site",
+      name: "官网帮手",
+    });
+    expect(renamed.pal.name).toBe("官网帮手");
+
+    const cmd = await client.call<{ command: string }>("pals.terminalCommand", {
+      id: "pal-site",
+    });
+    expect(cmd.command).toContain("claude --resume");
+
+    const openTerm = await client.call<{ ok: boolean }>("pals.openTerminal", {
+      id: "pal-site",
+    });
+    expect(openTerm.ok).toBe(true);
+
+    const rev = await client.call<{ ok: boolean; path: string }>("pals.reveal", {
+      id: "pal-site",
+      kind: "finder",
+    });
+    expect(rev.ok).toBe(true);
+    expect(rev.path).toContain("/site");
+  });
 });
