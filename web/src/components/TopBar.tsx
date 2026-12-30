@@ -54,6 +54,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -286,6 +291,7 @@ export function TopBar() {
   const pendingItems = useAppStore((s) => s.pendingItems);
 
   const selectAssistant = useAppStore((s) => s.selectAssistant);
+  const selectPal = useAppStore((s) => s.selectPal);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const setInspectorTab = useAppStore((s) => s.setInspectorTab);
@@ -293,6 +299,7 @@ export function TopBar() {
   const setDevicesOpen = useAppStore((s) => s.setDevicesOpen);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
+  const [summaryOpen, setSummaryOpen] = React.useState(false);
 
   const deviceOptions = React.useMemo(() => {
     const seen = new Set<string>([hostName]);
@@ -338,6 +345,11 @@ export function TopBar() {
 
   const assistantName = settings?.assistantName || "Palo";
   const openPendingCount = pendingItems.filter((i) => i.status === "open").length;
+  const waitingPals = pals.filter((p) => p.attention === "waiting");
+  const donePals = pals.filter((p) => p.attention === "done");
+  const summaryParts: string[] = [];
+  if (waitingPals.length > 0) summaryParts.push(`${waitingPals.length} 等你`);
+  if (donePals.length > 0) summaryParts.push(`${donePals.length} 做完`);
 
   const palSubtitle = activePal
     ? activePal.activity ||
@@ -465,6 +477,87 @@ export function TopBar() {
             </TooltipTrigger>
             <TooltipContent side="bottom">侧边栏 (⌘B)</TooltipContent>
           </Tooltip>
+
+          {sidebarCollapsed && summaryParts.length > 0 && (
+            <Popover open={summaryOpen} onOpenChange={setSummaryOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  data-slot="collapsed-status-summary"
+                  className="ml-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-sheet)] px-2.5 text-[11px] font-medium whitespace-nowrap text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                >
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        waitingPals.length > 0
+                          ? "var(--status-waiting)"
+                          : "var(--status-done)",
+                    }}
+                  />
+                  <span className="tabular-nums">{summaryParts.join(" · ")}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-[248px] p-1.5">
+                <div className="flex flex-col gap-0.5">
+                  {waitingPals.length > 0 && (
+                    <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                      等你确认 ({waitingPals.length})
+                    </div>
+                  )}
+                  {waitingPals.map((pal) => (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      onClick={() => {
+                        selectPal(pal.id);
+                        setSummaryOpen(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-full px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: "var(--status-waiting)" }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                        {pal.name}
+                      </span>
+                      {pal.pending > 0 && (
+                        <Badge variant="warning" className="px-1.5 py-0 text-[10px] tabular-nums">
+                          {pal.pending}
+                        </Badge>
+                      )}
+                    </button>
+                  ))}
+
+                  {donePals.length > 0 && (
+                    <div className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                      刚做完 ({donePals.length})
+                    </div>
+                  )}
+                  {donePals.map((pal) => (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      onClick={() => {
+                        selectPal(pal.id);
+                        setSummaryOpen(false);
+                      }}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-full px-2.5 py-1.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: "var(--status-done)" }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                        {pal.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
         </div>
       </div>
 

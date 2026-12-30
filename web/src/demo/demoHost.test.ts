@@ -531,4 +531,74 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
     expect(rev.ok).toBe(true);
     expect(rev.path).toContain("/site");
   });
+
+  it("supports Phase 3A workbench.order.set, pals.folders, files.folders.*, and auto-named pals.create", async () => {
+    // Reorder standalone sessions
+    const orderedSessions = await client.call<{
+      sessionOrder: string[];
+      workspaceOrder: string[];
+    }>("workbench.order.set", {
+      kind: "sessions",
+      ids: ["pal-photos", "pal-notes"],
+    });
+    expect(orderedSessions.sessionOrder).toEqual(["pal-photos", "pal-notes"]);
+
+    // Create a second workspace and reorder workspaces
+    const ws2 = await client.call<{ workspace: Workspace }>("workspaces.create", {
+      name: "笔记专题",
+    });
+    const orderedWs = await client.call<{
+      sessionOrder: string[];
+      workspaceOrder: string[];
+    }>("workbench.order.set", {
+      kind: "workspaces",
+      ids: [ws2.workspace.id, "ws-site"],
+    });
+    expect(orderedWs.workspaceOrder[0]).toBe(ws2.workspace.id);
+
+    // Recent folders
+    const recent = await client.call<{
+      folders: Array<{ path: string; name: string; lastUsedAt: number }>;
+    }>("pals.folders", { limit: 10 });
+    expect(recent.folders.length).toBeGreaterThanOrEqual(3);
+    expect(recent.folders.some((f) => f.path === "/Users/demo/code/site")).toBe(true);
+
+    // Favorite folders CRUD & browse
+    const favBefore = await client.call<{
+      folders: Array<{ id: string; path: string; name: string }>;
+    }>("files.folders.list");
+    expect(favBefore.folders.length).toBeGreaterThanOrEqual(2);
+
+    const browsed = await client.call<{
+      path: string;
+      parent: string | null;
+      entries: FileEntry[];
+    }>("files.folders.browse", { path: "/Users/demo/code" });
+    expect(browsed.path).toBe("/Users/demo/code");
+    expect(browsed.entries.some((e) => e.name === "site" && e.kind === "dir")).toBe(true);
+
+    const hiddenBrowsed = await client.call<{ entries: FileEntry[] }>(
+      "files.folders.browse",
+      { path: "/Users/demo", showHidden: true },
+    );
+    expect(hiddenBrowsed.entries.some((e) => e.name.startsWith("."))).toBe(true);
+
+    const added = await client.call<{
+      folder: { id: string; path: string; name: string };
+    }>("files.folders.add", { path: "/Users/demo/code/recipes" });
+    expect(added.folder.name).toBe("recipes");
+
+    const removed = await client.call<{ ok: boolean }>("files.folders.remove", {
+      id: added.folder.id,
+    });
+    expect(removed.ok).toBe(true);
+
+    // Auto-named pal from first sentence when name is blank
+    const autoPal = await client.call<{ pal: Pal }>("pals.create", {
+      name: "",
+      cwd: "/Users/demo/code/site",
+      text: "优化首页首屏加载速度。顺便检查一下图片压缩。",
+    });
+    expect(autoPal.pal.name).toContain("优化首页首屏加载速度");
+  });
 });

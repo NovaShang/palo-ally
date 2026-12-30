@@ -14,6 +14,7 @@ import type {
   FileReadResult,
   FileScope,
   FileSearchHit,
+  FolderBrowseResult,
   HarnessInfo,
   HelloResult,
   LayoutNode,
@@ -22,11 +23,13 @@ import type {
   MemoryReadResult,
   MemoryWriteResult,
   ModelInfo,
+  OwnerFolder,
   Pal,
   PalDetail,
   PairedDevice,
   PendingItem,
   Question,
+  RecentFolder,
   ReplyTo,
   Settings,
   SlashCommand,
@@ -105,6 +108,7 @@ export const MIN_MAIN_WIDTH = 340;
 
 const ASSISTANT_FOLDER = "/Users/demo/.paloally/home";
 const DEFAULT_PAL_FOLDER = "/Users/demo/code/site";
+const DRAFTS_STORAGE_KEY = "palo.drafts.v1";
 
 function readStoredMode(): ColorMode {
   if (typeof window === "undefined") return "light";
@@ -145,6 +149,23 @@ function readStoredNumber(key: string, fallback: number, min: number, max?: numb
   return fallback;
 }
 
+function readStoredDrafts(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(DRAFTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "string" && v.length > 0) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function writeStorage(key: string, value: string): void {
   if (typeof window === "undefined") return;
   try {
@@ -152,6 +173,35 @@ function writeStorage(key: string, value: string): void {
   } catch {
     // ignore
   }
+}
+
+let draftPersistTimer: ReturnType<typeof setTimeout> | null = null;
+function schedulePersistDrafts(drafts: Record<string, string>): void {
+  if (typeof window === "undefined") return;
+  if (draftPersistTimer) clearTimeout(draftPersistTimer);
+  draftPersistTimer = setTimeout(() => {
+    draftPersistTimer = null;
+    const compact: Record<string, string> = {};
+    for (const [k, v] of Object.entries(drafts)) {
+      if (v) compact[k] = v;
+    }
+    writeStorage(DRAFTS_STORAGE_KEY, JSON.stringify(compact));
+  }, 160);
+}
+
+const layoutPersistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+function scheduleLayoutRpc(
+  workspaceId: string,
+  layout: LayoutNode | null,
+  flush: (id: string, next: LayoutNode | null) => void,
+): void {
+  const prev = layoutPersistTimers.get(workspaceId);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    layoutPersistTimers.delete(workspaceId);
+    flush(workspaceId, layout);
+  }, 120);
+  layoutPersistTimers.set(workspaceId, timer);
 }
 
 let activeHost: DemoHost | null = null;
@@ -334,11 +384,18 @@ export interface AppState {
   // Pals & workspaces
   loadPalDetail: (palId: string) => Promise<void>;
   createPal: (params: {
-    name: string;
+    name?: string;
     cwd?: string;
     workspaceId?: string;
     text?: string;
   }) => Promise<Pal | null>;
+  loadRecentFolders: () => Promise<RecentFolder[]>;
+  listFavoriteFolders: () => Promise<OwnerFolder[]>;
+  browseFolders: (path?: string, showHidden?: boolean) => Promise<FolderBrowseResult>;
+  addFavoriteFolder: (path: string) => Promise<OwnerFolder>;
+  removeFavoriteFolder: (id: string) => Promise<void>;
+  reorderSidebar: (kind: "sessions" | "workspaces", ids: string[]) => Promise<void>;
+  reorderWorkspaceMembers: (workspaceId: string, memberIds: string[]) => Promise<void>;
   setPalModel: (palId: string, model: string, effort?: string) => Promise<void>;
   setPalMode: (palId: string, mode: string) => Promise<void>;
   renamePal: (palId: string, name: string) => Promise<void>;
@@ -376,7 +433,11 @@ export interface AppState {
   resumeEarlier: (key: string) => Promise<void>;
   createWorkspace: (name: string, memberIds?: string[]) => Promise<Workspace | null>;
   renameWorkspace: (workspaceId: string, name: string) => Promise<void>;
-  updateWorkspaceLayout: (workspaceId: string, layout: LayoutNode | null) => Promise<void>;
+  updateWorkspaceLayout: (
+    workspaceId: string,
+    layout: LayoutNode | null,
+    options?: { throttle?: boolean },
+  ) => Promise<void>;
   addPaneToWorkspace: (
     workspaceId: string,
     paneId: string,
@@ -440,6 +501,7 @@ export interface AppState {
 
 const initialMode = readStoredMode();
 const initialTheme = readStoredTheme();
+const initialDrafts = readStoredDrafts();
 const initialSidebarWidth = readStoredNumber(
   "palo.sidebarWidth",
   DEFAULT_SIDEBAR_WIDTH,
@@ -486,7 +548,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   suggestions: [],
   mediaCache: {},
   replyDrafts: {},
-  composerDrafts: {},
+  composerDrafts: initialDrafts,
   rewindTargets: {},
   hasMoreHistory: {},
   loadingHistory: {},
@@ -1062,9 +1124,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setComposerDraft: (key, text) =>
-    set((s) => ({
-      composerDrafts: { ...s.composerDrafts, [key]: text },
-    })),
+    set((s) => {
+      const next = { ...s.composerDrafts, [key]: text };
+      schedulePersistDrafts(next);
+      return { composerDrafts: next };
+    }),
 
   setReplyDraft: (key, replyTo) =>
     set((s) => ({
@@ -1235,13 +1299,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => {
       const curDraft = (s.composerDrafts[key] ?? "").trim();
       const restored = curDraft ? `${res.text}\n\n${curDraft}` : res.text;
+      const nextDrafts = { ...s.composerDrafts, [key]: restored };
+      schedulePersistDrafts(nextDrafts);
       if (isPal) {
         const list = s.palMessages[key] ?? [];
         const idx = list.findIndex((m) => m.id === target.id);
         const kept = idx >= 0 ? list.slice(0, idx) : list.filter((m) => m.seq < target.seq);
         return {
           palMessages: { ...s.palMessages, [key]: kept },
-          composerDrafts: { ...s.composerDrafts, [key]: restored },
+          composerDrafts: nextDrafts,
           rewindTargets: { ...s.rewindTargets, [key]: null },
         };
       }
@@ -1250,7 +1316,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         idx >= 0 ? s.messages.slice(0, idx) : s.messages.filter((m) => m.seq < target.seq);
       return {
         messages: kept,
-        composerDrafts: { ...s.composerDrafts, assistant: restored },
+        composerDrafts: nextDrafts,
         replyDrafts: target.replyTo
           ? { ...s.replyDrafts, assistant: target.replyTo }
           : s.replyDrafts,
@@ -1360,7 +1426,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   createPal: async ({ name, cwd, workspaceId, text }) => {
     if (!activeClient) return null;
     const res = await activeClient.call<{ pal: Pal }>("pals.create", {
-      name,
+      name: name?.trim() ?? "",
       cwd: cwd || DEFAULT_PAL_FOLDER,
       workspaceId,
       text,
@@ -1373,6 +1439,74 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().loadPalHistory(res.pal.id);
     await get().loadPalDetail(res.pal.id);
     return res.pal;
+  },
+
+  loadRecentFolders: async () => {
+    if (!activeClient) return [];
+    const res = await activeClient.call<{ folders: RecentFolder[] }>("pals.folders", {
+      limit: 12,
+    });
+    return res.folders ?? [];
+  },
+
+  listFavoriteFolders: async () => {
+    if (!activeClient) return [];
+    const res = await activeClient.call<{ folders: OwnerFolder[] }>("files.folders.list");
+    return res.folders ?? [];
+  },
+
+  browseFolders: async (path, showHidden = false) => {
+    if (!activeClient) {
+      return { path: path || "/Users/demo", parent: null, entries: [], truncated: false };
+    }
+    return await activeClient.call<FolderBrowseResult>("files.folders.browse", {
+      path,
+      showHidden,
+    });
+  },
+
+  addFavoriteFolder: async (path) => {
+    if (!activeClient) throw new Error("未连接到主机");
+    const res = await activeClient.call<{ folder: OwnerFolder }>("files.folders.add", {
+      path,
+    });
+    return res.folder;
+  },
+
+  removeFavoriteFolder: async (id) => {
+    if (!activeClient) return;
+    await activeClient.call("files.folders.remove", { id });
+  },
+
+  reorderSidebar: async (kind, ids) => {
+    if (!activeClient) return;
+    if (kind === "sessions") {
+      set({ sessionOrder: ids });
+    } else {
+      const rank = new Map(ids.map((id, i) => [id, i]));
+      set((s) => ({
+        workspaces: [...s.workspaces].sort(
+          (a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999),
+        ),
+      }));
+    }
+    const res = await activeClient.call<{
+      sessionOrder: string[];
+      workspaceOrder: string[];
+    }>("workbench.order.set", { kind, ids });
+    if (res.sessionOrder) {
+      set({ sessionOrder: res.sessionOrder });
+    }
+  },
+
+  reorderWorkspaceMembers: async (workspaceId, memberIds) => {
+    if (!activeClient) return;
+    set((s) => ({
+      workspaces: s.workspaces.map((w) =>
+        w.id === workspaceId ? { ...w, memberIds } : w,
+      ),
+    }));
+    await activeClient.call("workspaces.update", { id: workspaceId, memberIds });
   },
 
   setPalModel: async (palId, model, effort) => {
@@ -1562,13 +1696,26 @@ export const useAppStore = create<AppState>((set, get) => ({
     await activeClient.call("workspaces.update", { id: workspaceId, name });
   },
 
-  updateWorkspaceLayout: async (workspaceId, layout) => {
+  updateWorkspaceLayout: async (workspaceId, layout, options) => {
     if (!activeClient) return;
     set((state) => ({
       workspaces: state.workspaces.map((w) =>
         w.id === workspaceId ? { ...w, layout } : w,
       ),
     }));
+    const flush = (id: string, next: LayoutNode | null) => {
+      if (!activeClient) return;
+      void activeClient.call("workspaces.update", { id, layout: next });
+    };
+    if (options?.throttle) {
+      scheduleLayoutRpc(workspaceId, layout, flush);
+      return;
+    }
+    const pending = layoutPersistTimers.get(workspaceId);
+    if (pending) {
+      clearTimeout(pending);
+      layoutPersistTimers.delete(workspaceId);
+    }
     await activeClient.call("workspaces.update", { id: workspaceId, layout });
   },
 

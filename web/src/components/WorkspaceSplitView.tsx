@@ -59,6 +59,30 @@ import {
 } from "@/workbench/layoutTree";
 
 const PANE_GAP = 10;
+const MIN_COLUMN_WIDTH = 280;
+
+function extractTopColumns(tree: LayoutNode | null): LayoutNode[] {
+  if (!tree) return [];
+  if (tree.type === "hsplit" && tree.children.length > 1) return tree.children;
+  return [tree];
+}
+
+function buildCollapsedTree(columns: LayoutNode[], indices: number[]): LayoutNode | null {
+  const picked = indices.map((i) => columns[i]).filter(Boolean);
+  if (picked.length === 0) return null;
+  if (picked.length === 1) {
+    return { ...picked[0], x: 0, y: 0, w: 1, h: 1 };
+  }
+  const totalW = picked.reduce((sum, node) => sum + Math.max(node.w, 0.1), 0);
+  let cursor = 0;
+  const children = picked.map((node) => {
+    const share = Math.max(node.w, 0.1) / totalW;
+    const next = { ...node, x: cursor, y: 0, w: share, h: 1 };
+    cursor += share;
+    return next;
+  });
+  return { type: "hsplit", x: 0, y: 0, w: 1, h: 1, children };
+}
 
 function attentionDotColor(pal?: Pal): string {
   if (!pal) return "var(--status-idle)";
@@ -717,6 +741,9 @@ function computeDropTarget(
 }
 
 export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
+  const pals = useAppStore((s) => s.pals);
+  const settings = useAppStore((s) => s.settings);
+  const docCache = useAppStore((s) => s.docCache);
   const updateWorkspaceLayout = useAppStore((s) => s.updateWorkspaceLayout);
   const addPaneToWorkspace = useAppStore((s) => s.addPaneToWorkspace);
   const openDocumentInSplit = useAppStore((s) => s.openDocumentInSplit);
@@ -752,17 +779,54 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
   const effectiveZoomId =
     zoomedPaneId && leaves.includes(zoomedPaneId) ? zoomedPaneId : null;
 
+  const columns = React.useMemo(
+    () => extractTopColumns(displayTree),
+    [displayTree],
+  );
+  const isColumnCollapsed =
+    !effectiveZoomId &&
+    !dividerDrag &&
+    columns.length > 1 &&
+    size.width > 0 &&
+    size.width < columns.length * MIN_COLUMN_WIDTH;
+
+  const visibleColIndices = React.useMemo(() => {
+    if (!isColumnCollapsed) return columns.map((_, i) => i);
+    const maxVisible = Math.max(1, Math.floor(size.width / MIN_COLUMN_WIDTH));
+    const activeCol = Math.max(
+      0,
+      columns.findIndex((col) =>
+        effectiveActiveId ? LayoutTree.leafOrder(col).includes(effectiveActiveId) : false,
+      ),
+    );
+    const start = Math.max(
+      0,
+      Math.min(columns.length - maxVisible, activeCol - Math.floor((maxVisible - 1) / 2)),
+    );
+    return Array.from({ length: Math.min(maxVisible, columns.length) }, (_, k) => start + k);
+  }, [columns, effectiveActiveId, isColumnCollapsed, size.width]);
+
+  const renderTree = React.useMemo(
+    () => (isColumnCollapsed ? buildCollapsedTree(columns, visibleColIndices) : displayTree),
+    [columns, displayTree, isColumnCollapsed, visibleColIndices],
+  );
+
+  const visibleLeaves = React.useMemo(
+    () => (renderTree ? LayoutTree.leafOrder(renderTree) : []),
+    [renderTree],
+  );
+
   const frames = React.useMemo(
     () =>
-      displayTree && size.width > 0 && size.height > 0
-        ? LayoutTree.paneFrames(displayTree, size.width, size.height, PANE_GAP)
+      renderTree && size.width > 0 && size.height > 0
+        ? LayoutTree.paneFrames(renderTree, size.width, size.height, PANE_GAP)
         : {},
-    [displayTree, size.height, size.width],
+    [renderTree, size.height, size.width],
   );
 
   const dividers: LayoutDivider[] = React.useMemo(
-    () => (!displayTree || effectiveZoomId ? [] : LayoutTree.dividers(displayTree)),
-    [displayTree, effectiveZoomId],
+    () => (!renderTree || effectiveZoomId || isColumnCollapsed ? [] : LayoutTree.dividers(renderTree)),
+    [effectiveZoomId, isColumnCollapsed, renderTree],
   );
 
   // Refs for stable event listeners
@@ -1094,12 +1158,86 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
       : null;
   const flashRect = flashPaneId ? frames[flashPaneId] ?? null : null;
 
+  const describeColumn = (col: LayoutNode): { targetId: string; label: string; dotColor?: string; isPalo?: boolean; isDoc?: boolean } => {
+    const colLeaves = LayoutTree.leafOrder(col);
+    const targetId = colLeaves[0] ?? "";
+    if (targetId === PALO_PANE) {
+      return {
+        targetId,
+        label: settings?.assistantName || "Palo",
+        dotColor: "var(--accent)",
+        isPalo: true,
+      };
+    }
+    if (isDocumentLeaf(targetId)) {
+      return {
+        targetId,
+        label: docCache[targetId]?.title ?? targetId.split("/").pop() ?? "文档",
+        isDoc: true,
+      };
+    }
+    const pal = pals.find((p) => p.id === targetId);
+    const baseLabel = pal?.name ?? targetId;
+    return {
+      targetId,
+      label: colLeaves.length > 1 ? `${baseLabel} +${colLeaves.length - 1}` : baseLabel,
+      dotColor: attentionDotColor(pal),
+    };
+  };
+
   return (
-    <main className="min-h-0 min-w-0 flex-1">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+      {isColumnCollapsed && (
+        <div
+          data-slot="split-column-switcher"
+          className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
+        >
+          <span className="shrink-0 px-1 text-[11px] font-medium text-[var(--ink-tertiary)]">
+            窄屏折叠 · {visibleColIndices.length}/{columns.length} 列
+          </span>
+          {columns.map((col, idx) => {
+            const info = describeColumn(col);
+            const isVisible = visibleColIndices.includes(idx);
+            const isFocused = effectiveActiveId
+              ? LayoutTree.leafOrder(col).includes(effectiveActiveId)
+              : false;
+            return (
+              <button
+                key={info.targetId || idx}
+                type="button"
+                data-col-visible={isVisible ? "true" : "false"}
+                data-col-active={isFocused ? "true" : "false"}
+                onClick={() => setActivePane(workspace.id, info.targetId)}
+                className={cn(
+                  "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                  isFocused
+                    ? "bg-[var(--bg-sheet)] text-[var(--ink-primary)] shadow-[var(--shadow-tab)]"
+                    : isVisible
+                      ? "bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:bg-[var(--bg-sheet)]/80"
+                      : "bg-[var(--bg-subtle)]/70 text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",
+                )}
+              >
+                {info.isPalo ? (
+                  <PaloMark size={13} />
+                ) : info.isDoc ? (
+                  <FileCode2 className="size-3 shrink-0 text-[var(--accent)]" />
+                ) : (
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: info.dotColor }}
+                  />
+                )}
+                <span className="max-w-[140px] truncate">{info.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div
         ref={containerRef}
         data-slot="workspace-canvas"
-        className="relative h-full w-full"
+        className="relative min-h-0 flex-1 w-full"
       >
         {!displayTree || leaves.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 rounded-[var(--r-sheet)] bg-[var(--bg-sheet)] shadow-[var(--shadow-sheet)]">
@@ -1116,6 +1254,9 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
             {leaves.map((leafId) => {
               const isZoomed = effectiveZoomId === leafId;
               const isHiddenByZoom = effectiveZoomId !== null && !isZoomed;
+              if (!isZoomed && isColumnCollapsed && !visibleLeaves.includes(leafId)) {
+                return null;
+              }
               const frame = isZoomed
                 ? { x: 0, y: 0, width: size.width, height: size.height }
                 : frames[leafId];
@@ -1154,7 +1295,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
                       existingLeaves={leaves}
                       isZoomed={isZoomed}
                       isActive={effectiveActiveId === leafId}
-                      canDrag={!effectiveZoomId && leaves.length > 1}
+                      canDrag={!effectiveZoomId && !isColumnCollapsed && leaves.length > 1}
                       onStartDrag={(e, info) => startPaneDrag(leafId, e, info)}
                     />
                   ) : (
@@ -1164,7 +1305,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
                       existingLeaves={leaves}
                       isZoomed={isZoomed}
                       isActive={effectiveActiveId === leafId}
-                      canDrag={!effectiveZoomId && leaves.length > 1}
+                      canDrag={!effectiveZoomId && !isColumnCollapsed && leaves.length > 1}
                       onStartDrag={(e, info) => startPaneDrag(leafId, e, info)}
                     />
                   )}

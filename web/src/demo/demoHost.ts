@@ -11,12 +11,14 @@ import type {
   FileEntry,
   FileScope,
   FileSearchHit,
+  FolderBrowseResult,
   HarnessInfo,
   HelloResult,
   HelperProposal,
   LayoutNode,
   MemoryFile,
   ModelInfo,
+  OwnerFolder,
   Pal,
   PalAdoptProposal,
   PalDetail,
@@ -27,6 +29,7 @@ import type {
   PendingItem,
   Question,
   QueuedMessage,
+  RecentFolder,
   ReplyTo,
   Settings,
   SlashCommand,
@@ -187,6 +190,8 @@ export class DemoHost {
   >();
   private modelSetting: string | null = "claude-opus-4-6";
   private effortSetting: string | null = "high";
+  private favoriteFolders: OwnerFolder[] = [];
+  private browseDirs: string[] = [];
 
   constructor(options?: { speed?: number; autoConnect?: boolean }) {
     this.speed = options?.speed ?? 1;
@@ -946,6 +951,7 @@ export class DemoHost {
         name: "首页改成两栏布局",
         cwd: SITE_FOLDER,
         at: now - 20 * hour,
+        harness: "claude-code",
       },
       {
         kind: "recent",
@@ -954,6 +960,7 @@ export class DemoHost {
         name: "整理十一月东京行程",
         cwd: "/Users/demo/Documents/旅行",
         at: now - 5 * hour,
+        harness: "claude-code",
       },
       {
         kind: "ended",
@@ -962,7 +969,37 @@ export class DemoHost {
         name: "收藏页按标签筛选",
         cwd: "/Users/demo/code/recipes",
         at: now - 3 * day,
+        harness: "claude-code",
       },
+    ];
+
+    this.favoriteFolders = [
+      { id: "fld_site", path: SITE_FOLDER, name: "site", addedAt: now - 10 * day },
+      { id: "fld_blog", path: BLOG_FOLDER, name: "blog", addedAt: now - 6 * day },
+      { id: "fld_notes", path: NOTES_FOLDER, name: "notes", addedAt: now - 4 * day },
+    ];
+
+    this.browseDirs = [
+      "/Users/demo",
+      "/Users/demo/.config",
+      "/Users/demo/.paloally",
+      "/Users/demo/code",
+      SITE_FOLDER,
+      `${SITE_FOLDER}/src`,
+      `${SITE_FOLDER}/docs`,
+      `${SITE_FOLDER}/tests`,
+      BLOG_FOLDER,
+      `${BLOG_FOLDER}/posts`,
+      "/Users/demo/code/recipes",
+      "/Users/demo/code/design-system",
+      "/Users/demo/Documents",
+      NOTES_FOLDER,
+      "/Users/demo/Documents/旅行",
+      "/Users/demo/Documents/报销",
+      "/Users/demo/Pictures",
+      PHOTOS_FOLDER,
+      "/Users/demo/Desktop",
+      "/Users/demo/Downloads",
     ];
 
     this.artifacts = [
@@ -2182,10 +2219,15 @@ export class DemoHost {
           typeof p.workspaceId === "string" && p.workspaceId
             ? p.workspaceId
             : undefined;
+        const firstSentence = text
+          .split(/[。！？!?\n]+/)[0]
+          ?.trim()
+          .slice(0, 24);
+        const derivedName = rawName || firstSentence || basename(cwd) || `新任务 ${this.idCounter}`;
         const id = this.nextId("pal");
         const pal: Pal = {
           id,
-          name: rawName || `新任务 ${this.idCounter}`,
+          name: derivedName,
           cwd,
           sessionId: `sess-${id}`,
           status: "idle",
@@ -2224,6 +2266,26 @@ export class DemoHost {
           await this.dispatch("pals.send", { id, text });
         }
         return { pal };
+      }
+
+      case "pals.folders": {
+        const limit = Math.max(1, Math.min(Math.floor(Number(p.limit)) || 20, 50));
+        const best = new Map<string, number>();
+        const note = (path: string, at: number) => {
+          if (!path || path.startsWith(ASSISTANT_FOLDER)) return;
+          if (at > (best.get(path) ?? -1)) best.set(path, at);
+        };
+        for (const pal of this.pals) note(pal.cwd, pal.updatedAt);
+        for (const item of this.earlierItems) note(item.cwd, item.at);
+        const folders: RecentFolder[] = [...best.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, limit)
+          .map(([path, lastUsedAt]) => ({
+            path,
+            name: basename(path) || path,
+            lastUsedAt,
+          }));
+        return { folders };
       }
 
       case "pals.setModel": {
@@ -2689,6 +2751,32 @@ export class DemoHost {
         return { ok: true };
       }
 
+      case "workbench.order.set": {
+        const kind = p.kind;
+        if ((kind !== "sessions" && kind !== "workspaces") || !Array.isArray(p.ids)) {
+          throw new Error("排序参数不正确");
+        }
+        const ids = p.ids.map(String);
+        if (kind === "sessions") {
+          const known = new Set(this.sessionOrder);
+          const next = ids.filter((id) => known.has(id));
+          for (const id of this.sessionOrder) {
+            if (!next.includes(id)) next.push(id);
+          }
+          this.sessionOrder = next;
+        } else {
+          const rank = new Map(ids.map((id, i) => [id, i]));
+          this.workspaces = [...this.workspaces].sort(
+            (a, b) => (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999),
+          );
+        }
+        this.emitWorkspaces();
+        return {
+          sessionOrder: this.sessionOrder,
+          workspaceOrder: this.workspaces.map((w) => w.id),
+        };
+      }
+
       case "workbench.tabs.get": {
         const key = String(p.key ?? "main");
         const state =
@@ -3152,6 +3240,78 @@ export class DemoHost {
           if (hits.length >= limit) break;
         }
         return { root, query, hits };
+      }
+
+      case "files.folders.list":
+        return { folders: this.favoriteFolders };
+
+      case "files.folders.browse": {
+        const home = "/Users/demo";
+        const rawPath =
+          typeof p.path === "string" && p.path.trim() ? p.path.trim() : home;
+        const normalized = rawPath.replace(/\/+$/, "") || "/";
+        const showHidden = p.showHidden === true;
+        if (!this.browseDirs.includes(normalized)) {
+          throw new Error("找不到这个目录");
+        }
+        const prefix = `${normalized}/`;
+        const childNames = new Set<string>();
+        for (const dir of this.browseDirs) {
+          if (!dir.startsWith(prefix)) continue;
+          const rest = dir.slice(prefix.length);
+          const seg = rest.split("/")[0];
+          if (!seg) continue;
+          if (!showHidden && seg.startsWith(".")) continue;
+          childNames.add(seg);
+        }
+        const entries: FileEntry[] = [...childNames]
+          .sort((a, b) => a.localeCompare(b, "zh-CN"))
+          .map((name) => ({
+            name,
+            kind: "dir" as const,
+            size: 0,
+            mtime: nowMs() - 60_000,
+          }));
+        const parentIdx = normalized.lastIndexOf("/");
+        const parent =
+          normalized === "/" || normalized === home
+            ? null
+            : parentIdx > 0
+              ? normalized.slice(0, parentIdx)
+              : "/";
+        const result: FolderBrowseResult = {
+          path: normalized,
+          parent,
+          entries,
+          truncated: false,
+        };
+        return result;
+      }
+
+      case "files.folders.add": {
+        const rawPath = String(p.path ?? "").trim().replace(/\/+$/, "");
+        if (!rawPath || !this.browseDirs.includes(rawPath)) {
+          throw new Error("找不到这个目录");
+        }
+        const existing = this.favoriteFolders.find((f) => f.path === rawPath);
+        if (existing) return { folder: existing };
+        if (rawPath === "/" || rawPath === "/Users/demo" || rawPath.startsWith(ASSISTANT_FOLDER)) {
+          throw new Error("这个目录不能添加为常用目录");
+        }
+        const folder: OwnerFolder = {
+          id: this.nextId("fld"),
+          path: rawPath,
+          name: basename(rawPath) || rawPath,
+          addedAt: nowMs(),
+        };
+        this.favoriteFolders = [...this.favoriteFolders, folder];
+        return { folder };
+      }
+
+      case "files.folders.remove": {
+        const id = String(p.id ?? "");
+        this.favoriteFolders = this.favoriteFolders.filter((f) => f.id !== id);
+        return { ok: true };
       }
 
       case "usage.get":

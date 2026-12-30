@@ -44,10 +44,38 @@ export function App() {
   const resetInspectorWidth = useAppStore((s) => s.resetInspectorWidth);
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
+  const openCreateDialog = useAppStore((s) => s.openCreateDialog);
 
   const [windowWidth, setWindowWidth] = React.useState(() =>
     typeof window !== "undefined" ? window.innerWidth : 1440,
   );
+  const [sidebarHoverOpen, setSidebarHoverOpen] = React.useState(false);
+  const hoverCloseTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelHoverClose = React.useCallback(() => {
+    if (hoverCloseTimer.current) {
+      clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  }, []);
+
+  const scheduleHoverClose = React.useCallback(() => {
+    cancelHoverClose();
+    hoverCloseTimer.current = setTimeout(() => {
+      setSidebarHoverOpen(false);
+    }, 160);
+  }, [cancelHoverClose]);
+
+  React.useEffect(() => {
+    if (!sidebarCollapsed) {
+      cancelHoverClose();
+      setSidebarHoverOpen(false);
+    }
+  }, [cancelHoverClose, sidebarCollapsed]);
+
+  React.useEffect(() => {
+    return () => cancelHoverClose();
+  }, [cancelHoverClose]);
 
   React.useEffect(() => {
     void initialize();
@@ -61,28 +89,58 @@ export function App() {
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && chatSearchOpen) {
-        setChatSearchOpen(false);
-        return;
+      if (e.key === "Escape") {
+        if (chatSearchOpen) {
+          setChatSearchOpen(false);
+          return;
+        }
+        if (sidebarHoverOpen) {
+          setSidebarHoverOpen(false);
+          return;
+        }
       }
       if (!(e.metaKey || e.ctrlKey)) return;
-      if (e.key.toLowerCase() === "b") {
+      const key = e.key.toLowerCase();
+      if (key === "b") {
         e.preventDefault();
         toggleSidebar();
-      } else if (e.key.toLowerCase() === "i") {
+      } else if (key === "i") {
         e.preventDefault();
         toggleInspector();
-      } else if (
-        e.key.toLowerCase() === "f" &&
-        activeView.kind !== "workspace"
-      ) {
+      } else if (key === "f" && activeView.kind !== "workspace") {
         e.preventDefault();
         setChatSearchOpen(true);
+      } else if (key === "n" && !e.shiftKey) {
+        e.preventDefault();
+        openCreateDialog(
+          "pal",
+          activeView.kind === "workspace" ? activeView.workspaceId : undefined,
+        );
+      } else if (
+        e.key === "Enter" &&
+        activeView.kind === "workspace" &&
+        !(
+          e.target instanceof HTMLElement &&
+          (e.target.tagName === "TEXTAREA" ||
+            e.target.tagName === "INPUT" ||
+            e.target.isContentEditable)
+        )
+      ) {
+        e.preventDefault();
+        openCreateDialog("pal", activeView.workspaceId);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeView.kind, chatSearchOpen, setChatSearchOpen, toggleSidebar, toggleInspector]);
+  }, [
+    activeView,
+    chatSearchOpen,
+    openCreateDialog,
+    setChatSearchOpen,
+    sidebarHoverOpen,
+    toggleInspector,
+    toggleSidebar,
+  ]);
 
   const gapCount = (sidebarCollapsed ? 0 : 1) + (inspectorOpen ? 1 : 0);
   const availableWidth = Math.max(
@@ -123,7 +181,7 @@ export function App() {
     <TooltipProvider delayDuration={250}>
       <div className="flex h-full w-full flex-col gap-2 overflow-hidden bg-[var(--bg-chrome)] p-[var(--shell-pad)]">
         <TopBar />
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           {!sidebarCollapsed && (
             <>
               <Sidebar width={effectiveSidebarWidth} />
@@ -137,6 +195,35 @@ export function App() {
                 onChange={setSidebarWidth}
                 onReset={resetSidebarWidth}
               />
+            </>
+          )}
+
+          {sidebarCollapsed && (
+            <>
+              <div
+                data-slot="sidebar-hover-edge"
+                aria-hidden="true"
+                onMouseEnter={() => {
+                  cancelHoverClose();
+                  setSidebarHoverOpen(true);
+                }}
+                onMouseLeave={scheduleHoverClose}
+                className="fixed top-[48px] bottom-0 left-0 z-40 w-2.5"
+              />
+              {sidebarHoverOpen && (
+                <div
+                  data-slot="sidebar-hover-overlay"
+                  onMouseEnter={cancelHoverClose}
+                  onMouseLeave={scheduleHoverClose}
+                  className="fixed top-[50px] bottom-[10px] left-[10px] z-50 animate-in fade-in-0 slide-in-from-left-2 duration-150"
+                >
+                  <Sidebar
+                    width={effectiveSidebarWidth}
+                    floating
+                    onNavigate={() => setSidebarHoverOpen(false)}
+                  />
+                </div>
+              )}
             </>
           )}
 

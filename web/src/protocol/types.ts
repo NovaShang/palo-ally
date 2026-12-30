@@ -579,6 +579,26 @@ export interface FileSearchHit {
   mtime: number;
 }
 
+export interface OwnerFolder {
+  id: string;
+  path: string;
+  name: string;
+  addedAt: number;
+}
+
+export interface RecentFolder {
+  path: string;
+  name: string;
+  lastUsedAt: number;
+}
+
+export interface FolderBrowseResult {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+}
+
 export type LayoutNode =
   | { type: "leaf"; session: string; w: number; h: number; x: number; y: number }
   | {
