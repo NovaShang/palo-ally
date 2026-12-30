@@ -13,6 +13,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  ApprovalCard,
+  GenericPendingCard,
+  HelperProposalCard,
+  PalAdoptCard,
+  PendingFoldedLine,
+  QuestionCard,
+} from "@/components/chat/PendingCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -25,67 +33,70 @@ import {
 } from "@/components/ui/tooltip";
 import { WORKSPACE_DROP_EVENT } from "@/components/WorkspaceDragCapsule";
 import { cn } from "@/lib/utils";
-import type { FileScope, PendingItem } from "@/protocol/types";
+import type {
+  FileScope,
+  HelperProposal,
+  PalAdoptProposal,
+  PendingItem,
+} from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
 function PendingTab() {
   const pendingItems = useAppStore((s) => s.pendingItems);
-  const answerPending = useAppStore((s) => s.answerPending);
+  const approvals = useAppStore((s) => s.approvals);
+  const questions = useAppStore((s) => s.questions);
+  const messages = useAppStore((s) => s.messages);
+  const palMessages = useAppStore((s) => s.palMessages);
   const updatePending = useAppStore((s) => s.updatePending);
 
   const openItems = pendingItems.filter((i) => i.status === "open");
   const doneItems = pendingItems.filter((i) => i.status !== "open");
 
-  const renderCard = (item: PendingItem) => (
-    <Card key={item.id} className="gap-2 p-3">
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="font-medium text-[var(--ink-secondary)]">
-          {item.source.name}
-        </span>
-        {item.blocking && (
-          <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
-            阻塞中
-          </Badge>
-        )}
-      </div>
-
-      <p className="text-[13px] font-medium leading-[19px] text-[var(--ink-primary)]">
-        {item.title}
-      </p>
-
-      {item.context && (
-        <p className="line-clamp-2 text-[12px] leading-[17px] text-[var(--ink-tertiary)]">
-          {item.context}
-        </p>
-      )}
-
-      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        {(item.options ?? ["知道了"]).map((opt, idx) => (
-          <Button
-            key={opt}
-            size="xs"
-            variant={idx === 0 ? "default" : "secondary"}
-            className={
-              idx === 0
-                ? undefined
-                : "bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
-            }
-            onClick={() => void answerPending(item.id, opt)}
-          >
-            {opt}
-          </Button>
-        ))}
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => void updatePending(item.id, "ignore")}
-          className="ml-auto text-[var(--ink-tertiary)]"
-        >
-          忽略
-        </Button>
-      </div>
-    </Card>
+  const allMessages = React.useMemo(
+    () => [...messages, ...Object.values(palMessages).flat()],
+    [messages, palMessages],
   );
+
+  const renderCard = (item: PendingItem) => {
+    if (item.approvalId) {
+      const apr = approvals.find((a) => a.id === item.approvalId);
+      if (apr) {
+        return <ApprovalCard key={item.id} approval={apr} compact />;
+      }
+    }
+
+    if (item.questionId) {
+      const q = questions.find((x) => x.id === item.questionId);
+      if (q) {
+        return <QuestionCard key={item.id} question={q} compact />;
+      }
+    }
+
+    if (item.link?.kind === "proposal") {
+      const msg = allMessages.find((m) => m.proposal?.id === item.link?.id);
+      if (msg?.proposal) {
+        if (msg.kind === "pal_adopt") {
+          return (
+            <PalAdoptCard
+              key={item.id}
+              proposal={msg.proposal as PalAdoptProposal}
+              compact
+            />
+          );
+        }
+        return (
+          <HelperProposalCard
+            key={item.id}
+            proposal={msg.proposal as HelperProposal}
+            text={msg.text}
+            compact
+          />
+        );
+      }
+    }
+
+    return <GenericPendingCard key={item.id} item={item} compact />;
+  };
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -98,35 +109,36 @@ function PendingTab() {
       )}
 
       {doneItems.length > 0 && (
-        <div className="mt-1 space-y-2">
+        <div className="mt-1 space-y-1.5">
           <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
             最近处理过
           </p>
-          {doneItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-start justify-between gap-2 rounded-[14px] bg-[var(--bg-subtle)]/60 px-3 py-2"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-[12px] text-[var(--ink-secondary)]">
-                  {item.title}
-                </p>
-                {item.conclusion && (
-                  <p className="text-[11px] text-[var(--ink-tertiary)]">
-                    {item.conclusion}
-                  </p>
-                )}
-              </div>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => void updatePending(item.id, "reopen")}
-                className="h-5 shrink-0 px-1.5 text-[11px] text-[var(--ink-tertiary)] hover:text-[var(--accent)]"
-              >
-                放回
-              </Button>
-            </div>
-          ))}
+          <div className="flex flex-col gap-1 rounded-[16px] bg-[var(--bg-subtle)]/55 px-3 py-2">
+            {doneItems.map((item) => {
+              const label = item.conclusion
+                ? `${item.title} · ${item.conclusion}`
+                : item.status === "ignored"
+                  ? `已忽略：${item.title}`
+                  : item.title;
+              const canReopen =
+                !item.approvalId && !item.questionId && !item.link;
+              return (
+                <PendingFoldedLine
+                  key={item.id}
+                  text={label}
+                  done={item.status === "done"}
+                  action={
+                    canReopen
+                      ? {
+                          label: "放回",
+                          onClick: () => void updatePending(item.id, "reopen"),
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

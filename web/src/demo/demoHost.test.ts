@@ -237,4 +237,64 @@ describe("demo/demoHost end-to-end RPC & streaming", () => {
     expect(updated.settings.color).toBe("teal");
     expect(updated.settings.useCredit).toBe(true);
   });
+
+  it("supports Phase 2A task.get/stop, approval remember+note, question skipped, pending later, and pal_adopt", async () => {
+    const tRes = await client.call<{
+      task: { id: string; status: string };
+      activity: Array<{ tool?: string; diff?: string }>;
+    }>("task.get", { id: "task_1" });
+    expect(tRes.task.id).toBe("task_1");
+    expect(tRes.activity.some((s) => Boolean(s.diff))).toBe(true);
+
+    const stopRes = await client.call<{ ok: boolean }>("task.stop", { id: "task_1" });
+    expect(stopRes.ok).toBe(true);
+    const tAfter = await client.call<{ task: { status: string } }>("task.get", {
+      id: "task_1",
+    });
+    expect(tAfter.task.status).toBe("stopped");
+
+    await client.call("approval.answer", {
+      id: "pa1",
+      allow: true,
+      remember: true,
+      note: "以后自动跑构建",
+    });
+    const pendingAfterApr = await client.call<{ items: PendingItem[] }>("pending.list");
+    expect(
+      pendingAfterApr.items.find((i) => i.id === "p_pa1")?.conclusion,
+    ).toContain("同类放行");
+    expect(
+      pendingAfterApr.items.find((i) => i.id === "p_pa1")?.conclusion,
+    ).toContain("以后自动跑构建");
+
+    const qRes = await client.call<{
+      question: { status: string; skipped?: string[]; answers?: Record<string, string> };
+    }>("question.answer", {
+      id: "q_layout",
+      answers: { "文章页需要附带哪些辅助能力？": "预计阅读时间, 代码块一键复制" },
+      skipped: ["官网文章页的目录默认收起还是展开？"],
+    });
+    expect(qRes.question.status).toBe("answered");
+    expect(qRes.question.skipped).toEqual(["官网文章页的目录默认收起还是展开？"]);
+
+    await client.call("pending.update", { id: "p_flight", action: "later" });
+    const homeBacklog = await client.call<{ backlog: Backlog }>("backlog.list", {
+      folder: "/Users/demo/.paloally/home",
+    });
+    expect(
+      homeBacklog.backlog.items.some((b) => b.text.includes("回国机票")),
+    ).toBe(true);
+
+    const adoptRes = await client.call<{
+      proposal: { status: string; palId?: string };
+    }>("helper.decide", { proposalId: "ad1", action: "adopt" });
+    expect(adoptRes.proposal.status).toBe("adopted");
+    expect(adoptRes.proposal.palId).toBeTruthy();
+
+    const fileRes = await client.call<FileReadResult>("files.read", {
+      scope: { kind: "pal", id: "pal-site" },
+      path: "tests/list-page.spec.ts",
+    });
+    expect(fileRes.content).toContain("ListPage date sort");
+  });
 });

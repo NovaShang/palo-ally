@@ -86,6 +86,8 @@ export interface ChatMessage {
   rewound?: boolean;
   rewoundSeq?: number;
   updatedSeq?: number;
+  toolSteps?: TaskActivity[];
+  forwardedTo?: string;
 }
 
 export type TaskStatus = "running" | "done" | "failed" | "needs_input" | "stopped";
@@ -110,6 +112,9 @@ export interface TaskActivity {
   tool?: string;
   label?: string;
   text: string;
+  command?: string;
+  diff?: string;
+  status?: "running" | "done" | "error";
 }
 
 export type ApprovalStatus = "pending" | "allowed" | "denied" | "expired";
@@ -132,6 +137,7 @@ export interface Approval {
   decidedAt?: number;
   decidedBy?: string;
   suggestedScope?: string;
+  remembered?: boolean;
   reason?: string;
   source?: CardSource;
   note?: string;

@@ -15,6 +15,7 @@ import type {
   HelperProposal,
   LayoutNode,
   Pal,
+  PalAdoptProposal,
   PalDetail,
   PalTask,
   PaneTab,
@@ -26,6 +27,7 @@ import type {
   Status,
   TabsState,
   Task,
+  TaskActivity,
   UsageStatus,
   Watch,
   Workspace,
@@ -88,6 +90,7 @@ export class DemoHost {
   private idCounter = 1;
   private messages: ChatMessage[] = [];
   private tasks: Task[] = [];
+  private taskActivities = new Map<string, TaskActivity[]>();
   private approvals: Approval[] = [];
   private questions: Question[] = [];
   private pendingItems: PendingItem[] = [];
@@ -251,10 +254,39 @@ export class DemoHost {
         source: "report",
         createdAt: now - 25 * min,
         updatedAt: now - 4 * min,
-        activityCount: 7,
+        activityCount: 3,
         peer: "网站帮手",
       },
     ];
+
+    this.taskActivities.set("task_1", [
+      {
+        ts: now - 22 * min,
+        kind: "tool_use",
+        tool: "Read",
+        label: "读取文件",
+        text: "src/pages/ListPage.tsx",
+        status: "done",
+      },
+      {
+        ts: now - 16 * min,
+        kind: "tool_use",
+        tool: "Edit",
+        label: "修改文件",
+        text: "src/hooks/useItems.ts（默认按 updatedAt 倒序）",
+        status: "done",
+        diff: `@@ -1,6 +1,8 @@\n export function useItems() {\n-  const sortBy = "asc";\n+  const sortBy = "desc" as const;\n+  // 按 updatedAt 默认倒序并缓存偏好\n   return {\n     items: [...items].sort((a, b) => b.updatedAt - a.updatedAt),\n     sortBy,\n   };\n }`,
+      },
+      {
+        ts: now - 5 * min,
+        kind: "tool_use",
+        tool: "Bash",
+        label: "运行检查",
+        command: "pnpm typecheck && pnpm test -- --run",
+        text: "类型检查通过，等待运行列表页回归用例。",
+        status: "running",
+      },
+    ]);
 
     this.approvals = [
       {
@@ -263,6 +295,7 @@ export class DemoHost {
         title: "运行构建与列表页测试",
         detail: "npm run build && npm test -- tests/list-page.spec.ts",
         careful: false,
+        suggestedScope: "npm run build && npm test",
         status: "pending",
         createdAt: now - 2 * min,
         reason: "改动了排序逻辑，需要验证测试和生产构建。",
@@ -282,6 +315,16 @@ export class DemoHost {
               { label: "默认收起", description: "正文更宽，点击右上角再展开" },
             ],
             multiSelect: false,
+          },
+          {
+            question: "文章页需要附带哪些辅助能力？",
+            header: "阅读辅助",
+            options: [
+              { label: "预计阅读时间", description: "标题下方显示大约阅读分钟数" },
+              { label: "代码块一键复制", description: "悬停代码块右上角显示复制按钮" },
+              { label: "标题锚点链接", description: "方便直接分享某个小节" },
+            ],
+            multiSelect: true,
           },
         ],
         status: "pending",
@@ -319,9 +362,19 @@ export class DemoHost {
     const m3 = addAssistantMsg({
       role: "assistant",
       kind: "text",
-      text: "好的，我看了日历和两个 agent 的进展：\n\n- **网站帮手**：列表页已完成日期排序，刚提交了构建和测试命令等你放行。\n- **博客改版**：评论区样式已调宽，正在等你定文章页目录是否默认展开。\n- **周四会议**：王老师提议改到周五下午 3 点，你周五下午目前是空的，可以直接改过去。",
+      text: "好的，我看了日历和两个 agent 的进展：\n\n- **网站帮手**：列表页已完成日期排序，刚提交了构建和测试命令等你放行。\n- **博客改版**：评论区样式已调宽，正在等你定文章页目录是否默认展开。\n- **周四会议**：王老师提议改到周五下午 3 点，你周五下午目前是空的，可以直接改过去。\n\n另外，单会话输入框遵循同心圆角公式：\n\n$$R_{\\text{outer}} = R_{\\text{inner}} + P = 15 + 5 = 20\\text{px}$$",
       channel: "app",
       ts: now - 2 * hour - 10 * min,
+      forwardedTo: "网站帮手",
+    });
+
+    addAssistantMsg({
+      role: "assistant",
+      kind: "task",
+      taskId: "task_1",
+      text: "我已同步开启官网改版验收清单整理任务：",
+      channel: "app",
+      ts: now - 25 * min,
     });
 
     addAssistantMsg({
@@ -346,6 +399,23 @@ export class DemoHost {
         status: "pending",
       } satisfies HelperProposal,
     });
+
+    const adoptMsg = addAssistantMsg({
+      role: "assistant",
+      kind: "pal_adopt",
+      text: "检测到终端里有一个刚结束的会话，要不要接过来继续聊？",
+      channel: "app",
+      ts: now - 10 * min,
+      proposal: {
+        id: "ad1",
+        sessionId: "9f2e1c4a-5b3d-4a12-8e77-12345678abcd",
+        cwd: SITE_FOLDER,
+        title: "修复构建脚本",
+        status: "pending",
+      } satisfies PalAdoptProposal,
+    });
+
+    void adoptMsg;
 
     this.pendingItems = [
       {
@@ -520,6 +590,8 @@ export class DemoHost {
         text: string;
         ago: number;
         from?: string;
+        forwardedTo?: string;
+        toolSteps?: TaskActivity[];
         channel?: ChatMessage["channel"];
       }>,
     ): ChatMessage[] =>
@@ -533,6 +605,8 @@ export class DemoHost {
         ts: now - line.ago,
         pal: palId,
         from: line.from,
+        forwardedTo: line.forwardedTo,
+        toolSteps: line.toolSteps,
       }));
 
     this.palLogs.set(
@@ -557,8 +631,36 @@ export class DemoHost {
         },
         {
           role: "assistant",
-          text: "已调整完成：\n\n- `src/pages/ListPage.tsx`：表头加了日期排序切换按钮\n- `src/hooks/useItems.ts`：默认倒序并缓存排序状态\n- `tests/list-page.spec.ts`：补充 2 条回归用例\n\n接下来需要运行构建和测试确认没有报错，已在「等你」里发起确认。",
+          text: "已调整完成：\n\n| 文件 | 改动 | 状态 |\n| --- | --- | --- |\n| `src/pages/ListPage.tsx` | 表头加了日期排序切换按钮 | 已完成 |\n| `src/hooks/useItems.ts` | 默认倒序并缓存排序状态 | 已完成 |\n| `tests/list-page.spec.ts` | 补充 2 条回归用例 | 待运行 |\n\n```tsx\nexport function SortToggle({ order, onToggle }: Props) {\n  return (\n    <button type=\"button\" onClick={onToggle}>\n      按日期{order === \"desc\" ? \"倒序\" : \"正序\"}\n    </button>\n  );\n}\n```\n\n- [x] 默认按 `updatedAt` 倒序排列\n- [ ] 运行构建与回归测试确认无报错\n\n接下来需要运行构建和测试确认没有报错，已在「等你」里发起确认。",
           ago: 2 * min,
+          toolSteps: [
+            {
+              ts: now - 14 * min,
+              kind: "tool_use",
+              tool: "Read",
+              label: "读取文件",
+              text: "src/pages/ListPage.tsx",
+              status: "done",
+            },
+            {
+              ts: now - 10 * min,
+              kind: "tool_use",
+              tool: "Edit",
+              label: "修改文件",
+              text: "src/hooks/useItems.ts（默认按 updatedAt 倒序）",
+              status: "done",
+              diff: `@@ -1,6 +1,8 @@\n export function useItems() {\n-  const sortBy = "asc";\n+  const sortBy = "desc" as const;\n+  // 按 updatedAt 默认倒序并缓存偏好\n   return {\n     items: [...items].sort((a, b) => b.updatedAt - a.updatedAt),\n     sortBy,\n   };\n }`,
+            },
+            {
+              ts: now - 4 * min,
+              kind: "tool_use",
+              tool: "Bash",
+              label: "运行检查",
+              command: "pnpm typecheck",
+              text: "TypeScript 类型检查通过（0 errors）。",
+              status: "done",
+            },
+          ],
         },
       ]),
     );
@@ -908,6 +1010,14 @@ export class DemoHost {
           mediaType: "text/markdown",
           mtime: now - 3 * hour,
           content: `# 列表页规范\n\n1. 所有间距采用 8 的倍数。\n2. 表头默认隐藏多余边框，用背景明暗分层。\n3. 空列表显示简短引导语。\n`,
+        },
+      ],
+      [
+        "tests/list-page.spec.ts",
+        {
+          mediaType: "text/typescript",
+          mtime: now - 10 * min,
+          content: `import { describe, expect, it } from "vitest";\n\ndescribe("ListPage date sort", () => {\n  it("defaults to descending updatedAt", () => {\n    expect(["2026-12-30", "2026-12-28"][0]).toBe("2026-12-30");\n  });\n\n  it("toggles sort order when clicking header", () => {\n    const toggle = (v: "asc" | "desc") => (v === "desc" ? "asc" : "desc");\n    expect(toggle("desc")).toBe("asc");\n  });\n});\n`,
         },
       ],
     ]);
@@ -1756,6 +1866,23 @@ export class DemoHost {
         return { item };
       }
 
+      case "task.get": {
+        const id = String(p.id ?? "");
+        const task = this.tasks.find((t) => t.id === id);
+        if (!task) throw new Error("找不到这个任务");
+        return { task, activity: this.taskActivities.get(id) ?? [] };
+      }
+
+      case "task.stop": {
+        const id = String(p.id ?? "");
+        const task = this.tasks.find((t) => t.id === id);
+        if (!task) throw new Error("找不到这个任务");
+        task.status = "stopped";
+        task.updatedAt = nowMs();
+        this.emit("task.updated", task);
+        return { ok: true };
+      }
+
       case "pending.update": {
         const id = String(p.id ?? "");
         const action = String(p.action ?? "");
@@ -1766,6 +1893,20 @@ export class DemoHost {
           item.resolvedAt = nowMs();
         } else if (action === "snooze") {
           item.status = "snoozed";
+          item.resolvedAt = nowMs();
+        } else if (action === "later") {
+          const targetPalId = item.pal ?? item.source.id;
+          const pal = targetPalId
+            ? this.pals.find((x) => x.id === targetPalId)
+            : undefined;
+          const folder = pal?.cwd ?? ASSISTANT_FOLDER;
+          await this.dispatch("backlog.add", {
+            folder,
+            text: item.title,
+            note: item.context,
+          });
+          item.status = "done";
+          item.conclusion = "已转入待办";
           item.resolvedAt = nowMs();
         } else if (action === "reopen") {
           item.status = "open";
@@ -1779,16 +1920,26 @@ export class DemoHost {
       case "approval.answer": {
         const id = String(p.id ?? "");
         const allow = Boolean(p.allow);
+        const remember = Boolean(p.remember);
+        const note =
+          typeof p.note === "string" && p.note.trim() ? p.note.trim() : undefined;
         const approval = this.approvals.find((a) => a.id === id);
         if (!approval) throw new Error("找不到这个授权请求");
         approval.status = allow ? "allowed" : "denied";
+        approval.remembered = allow ? remember : false;
+        if (note) approval.note = note;
         approval.decidedAt = nowMs();
         approval.decidedBy = "app";
         this.emit("approval.updated", approval);
         const pendingItem = this.pendingItems.find((i) => i.approvalId === id);
         if (pendingItem) {
           pendingItem.status = "done";
-          pendingItem.conclusion = allow ? "已允许" : "已拒绝";
+          const base = allow
+            ? remember
+              ? "已允许（同类放行）"
+              : "已允许"
+            : "已拒绝";
+          pendingItem.conclusion = note ? `${base}：${note}` : base;
           pendingItem.resolvedAt = nowMs();
           this.emitPending();
         }
@@ -1806,8 +1957,10 @@ export class DemoHost {
             this.streamReply({
               pal: pal.id,
               replyText: allow
-                ? "已运行构建和 `list-page.spec.ts`，全部通过，没有报错。"
-                : "好的，先不执行这条命令，等你告诉我下一步。",
+                ? "已运行构建和 `tests/list-page.spec.ts`，全部通过，没有报错。"
+                : note
+                  ? `好的，暂不执行这条命令（附言：${note}）。`
+                  : "好的，先不执行这条命令，等你告诉我下一步。",
             });
           }
         }
@@ -1823,14 +1976,19 @@ export class DemoHost {
         const answers = Object.fromEntries(
           Object.entries(rawAnswers).map(([k, v]) => [k, String(v ?? "")]),
         );
+        const skipped = Array.isArray(p.skipped)
+          ? p.skipped.map(String).filter(Boolean)
+          : undefined;
         const q = this.questions.find((x) => x.id === id);
         if (!q) throw new Error("找不到这个问题");
         q.status = "answered";
         q.answers = answers;
+        q.skipped = skipped && skipped.length > 0 ? skipped : undefined;
         q.answeredAt = nowMs();
         q.answeredBy = "app";
         this.emit("question.updated", q);
-        const summary = Object.values(answers).join("、") || "已回答";
+        const nonEmpty = Object.values(answers).filter((v) => v.trim().length > 0);
+        const summary = nonEmpty.length > 0 ? nonEmpty.join("；") : "已跳过";
         const pendingItem = this.pendingItems.find((i) => i.questionId === id);
         if (pendingItem) {
           pendingItem.status = "done";
@@ -1848,7 +2006,10 @@ export class DemoHost {
             this.emitPals();
             this.streamReply({
               pal: pal.id,
-              replyText: `收到，按「${summary}」来配置文章页目录。`,
+              replyText:
+                nonEmpty.length > 0
+                  ? `收到，按「${summary}」来配置文章页。`
+                  : "好的，这几个问题先跳过，我按默认方案继续。",
             });
           }
         }
@@ -1860,6 +2021,32 @@ export class DemoHost {
         const action = String(p.action ?? "");
         const msg = this.messages.find((m) => m.proposal?.id === proposalId);
         if (!msg || !msg.proposal) throw new Error("找不到这个提议");
+        const isAdopt = msg.kind === "pal_adopt";
+        if (isAdopt) {
+          const prop = msg.proposal as PalAdoptProposal;
+          if (action === "adopt" || action === "create") {
+            prop.status = "adopted";
+            const created = (await this.dispatch("pals.create", {
+              name: prop.title,
+              cwd: prop.cwd,
+            })) as { pal: Pal };
+            prop.palId = created.pal.id;
+          } else {
+            prop.status = "discarded";
+          }
+          this.emit("chat.message", msg);
+          const pendingItem = this.pendingItems.find(
+            (i) => i.link?.kind === "proposal" && i.link.id === proposalId,
+          );
+          if (pendingItem) {
+            pendingItem.status = "done";
+            pendingItem.conclusion =
+              action === "adopt" || action === "create" ? "已接手" : "没接";
+            pendingItem.resolvedAt = nowMs();
+            this.emitPending();
+          }
+          return { proposal: prop };
+        }
         const prop = msg.proposal as HelperProposal;
         if (action === "create") {
           prop.status = "created";

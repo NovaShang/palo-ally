@@ -1,14 +1,21 @@
 import * as React from "react";
-import { Check, Clock, Sparkles, Terminal, X } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
+import { MarkdownContent } from "@/components/chat/MarkdownContent";
+import {
+  ApprovalCard,
+  GenericPendingCard,
+  HelperProposalCard,
+  PalAdoptCard,
+  QuestionCard,
+} from "@/components/chat/PendingCard";
+import { ToolStepsBlock } from "@/components/chat/ToolStepsBlock";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type {
-  Approval,
   ChatMessage,
   HelperProposal,
-  Question,
+  PalAdoptProposal,
 } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
@@ -18,204 +25,6 @@ interface MessageListProps {
   compact?: boolean;
   palId?: string;
   emptyHint?: string;
-}
-
-function renderInlineMarkdown(text: string): React.ReactNode[] {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return (
-        <code
-          key={idx}
-          className="rounded-[5px] bg-[var(--bg-code)] px-1.5 py-0.5 font-mono text-[0.9em] text-[var(--ink-primary)]"
-        >
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-      return (
-        <strong key={idx} className="font-semibold text-[var(--ink-primary)]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
-
-function RichText({ text, compact }: { text: string; compact?: boolean }) {
-  const blocks = text.split(/\n{2,}/);
-  return (
-    <div className={cn("space-y-2", compact ? "text-[13px] leading-[19px]" : "text-[14px] leading-[22px]")}>
-      {blocks.map((block, bIdx) => {
-        const lines = block.split("\n");
-        const isList = lines.every((l) => /^[-*]\s+/.test(l.trim()));
-        if (isList) {
-          return (
-            <ul key={bIdx} className="space-y-1 pl-4">
-              {lines.map((line, lIdx) => (
-                <li key={lIdx} className="list-disc text-[var(--ink-primary)] marker:text-[var(--ink-tertiary)]">
-                  {renderInlineMarkdown(line.trim().replace(/^[-*]\s+/, ""))}
-                </li>
-              ))}
-            </ul>
-          );
-        }
-        return (
-          <p key={bIdx} className="whitespace-pre-wrap break-words">
-            {renderInlineMarkdown(block)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-function WaitingApprovalCard({ approval }: { approval: Approval }) {
-  const answerApproval = useAppStore((s) => s.answerApproval);
-  return (
-    <Card className="gap-2.5 rounded-[18px] p-3.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] bg-[var(--status-warning-bg)] text-[var(--status-waiting)]">
-            <Terminal className="h-3.5 w-3.5" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
-              {approval.title}
-            </p>
-            {approval.source && (
-              <p className="text-[11px] text-[var(--ink-tertiary)]">
-                来自 {approval.source.name} · 等你放行
-              </p>
-            )}
-          </div>
-        </div>
-        <Badge variant="warning">等待确认</Badge>
-      </div>
-
-      <pre className="whitespace-pre-wrap break-words rounded-[12px] bg-[var(--bg-code)] px-3 py-2 font-mono text-[12px] leading-[18px] text-[var(--ink-primary)]">
-        {approval.detail}
-      </pre>
-
-      {approval.reason && (
-        <p className="text-[12px] text-[var(--ink-secondary)]">{approval.reason}</p>
-      )}
-
-      <div className="flex items-center gap-2">
-        <Button size="sm" onClick={() => void answerApproval(approval.id, true)}>
-          <Check className="size-3.5" />
-          允许执行
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
-          onClick={() => void answerApproval(approval.id, false)}
-        >
-          <X className="size-3.5" />
-          拒绝
-        </Button>
-      </div>
-    </Card>
-  );
-}
-
-function WaitingQuestionCard({ question }: { question: Question }) {
-  const answerQuestion = useAppStore((s) => s.answerQuestion);
-  const item = question.items[0];
-  if (!item) return null;
-
-  return (
-    <Card className="gap-2 rounded-[18px] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <Badge variant="warning">{item.header || "等你选择"}</Badge>
-        {question.source && (
-          <span className="text-[11px] text-[var(--ink-tertiary)]">
-            {question.source.name}
-          </span>
-        )}
-      </div>
-      <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
-        {item.question}
-      </p>
-      <div className="flex flex-wrap gap-2">
-        {item.options.map((opt) => (
-          <Button
-            key={opt.label}
-            size="sm"
-            variant="secondary"
-            className="h-auto flex-col items-start gap-0.5 rounded-[14px] bg-[var(--bg-hover)] px-3.5 py-2 text-left hover:bg-[var(--bg-active)]"
-            onClick={() =>
-              void answerQuestion(question.id, { [item.question]: opt.label })
-            }
-          >
-            <span className="text-[12px] font-medium text-[var(--ink-primary)]">
-              {opt.label}
-            </span>
-            {opt.description && (
-              <span className="text-[11px] font-normal whitespace-normal text-[var(--ink-tertiary)]">
-                {opt.description}
-              </span>
-            )}
-          </Button>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-function HelperProposalCard({ message }: { message: ChatMessage }) {
-  const decideHelper = useAppStore((s) => s.decideHelper);
-  const proposal = message.proposal as HelperProposal | undefined;
-  if (!proposal) return null;
-
-  const isPending = proposal.status === "pending";
-
-  return (
-    <Card className="rounded-[18px] p-3.5">
-      <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-soft)] text-[var(--accent)]">
-          <Sparkles className="h-3.5 w-3.5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
-            {message.text}
-          </p>
-          <p className="mt-1 text-[12px] text-[var(--ink-secondary)]">
-            <span className="font-medium text-[var(--ink-primary)]">{proposal.name}</span>
-            {" · "}
-            {proposal.duty}
-          </p>
-          <p className="mt-1 truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
-            {proposal.cwd}
-          </p>
-
-          {isPending ? (
-            <div className="mt-3 flex items-center gap-2">
-              <Button size="sm" onClick={() => void decideHelper(proposal.id, "create")}>
-                开吧
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
-                onClick={() => void decideHelper(proposal.id, "discard")}
-              >
-                不用
-              </Button>
-            </div>
-          ) : (
-            <Badge variant="secondary" className="mt-2">
-              <Clock className="size-3" />
-              {proposal.status === "created" ? "已创建 agent" : "已忽略"}
-            </Badge>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
 }
 
 function formatTime(ts: number): string {
@@ -235,37 +44,66 @@ export function MessageList({
 }: MessageListProps) {
   const approvals = useAppStore((s) => s.approvals);
   const questions = useAppStore((s) => s.questions);
+  const pendingItems = useAppStore((s) => s.pendingItems);
   const bottomRef = React.useRef<HTMLDivElement>(null);
 
-  const waitingApprovals = React.useMemo(
+  const inlineApprovalIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of messages) {
+      if (m.kind === "approval" && m.approvalId) ids.add(m.approvalId);
+    }
+    return ids;
+  }, [messages]);
+
+  const inlineQuestionIds = React.useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of messages) {
+      if (m.kind === "question" && m.questionId) ids.add(m.questionId);
+    }
+    return ids;
+  }, [messages]);
+
+  const palApprovals = React.useMemo(
     () =>
-      approvals.filter(
-        (a) =>
-          a.status === "pending" &&
-          (palId ? a.source?.id === palId : false),
-      ),
-    [approvals, palId],
+      approvals.filter((a) => {
+        if (inlineApprovalIds.has(a.id)) return false;
+        return palId
+          ? a.source?.id === palId
+          : !a.source || a.source.kind === "session";
+      }),
+    [approvals, inlineApprovalIds, palId],
   );
 
-  const waitingQuestions = React.useMemo(
+  const palQuestions = React.useMemo(
     () =>
-      questions.filter(
-        (q) =>
-          q.status === "pending" &&
-          (palId ? q.source?.id === palId : false),
-      ),
-    [questions, palId],
+      questions.filter((q) => {
+        if (inlineQuestionIds.has(q.id)) return false;
+        return palId
+          ? q.source?.id === palId
+          : !q.source || q.source.kind === "session";
+      }),
+    [questions, inlineQuestionIds, palId],
+  );
+
+  const pendingApprovalCount = React.useMemo(
+    () => palApprovals.filter((a) => a.status === "pending").length,
+    [palApprovals],
+  );
+
+  const pendingQuestionCount = React.useMemo(
+    () => palQuestions.filter((q) => q.status === "pending").length,
+    [palQuestions],
   );
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, streamingText, waitingApprovals.length, waitingQuestions.length]);
+  }, [messages.length, streamingText, pendingApprovalCount, pendingQuestionCount]);
 
   if (
     messages.length === 0 &&
     !streamingText &&
-    waitingApprovals.length === 0 &&
-    waitingQuestions.length === 0
+    palApprovals.length === 0 &&
+    palQuestions.length === 0
   ) {
     return (
       <div className="flex h-full items-center justify-center text-[13px] text-[var(--ink-tertiary)]">
@@ -285,15 +123,73 @@ export function MessageList({
         if (msg.kind === "notice") {
           return (
             <div key={msg.id} className="flex justify-center">
-              <Badge variant="secondary" className="px-3 py-1 font-normal text-[var(--ink-tertiary)]">
+              <Badge
+                variant="secondary"
+                className="px-3 py-1 font-normal text-[var(--ink-tertiary)]"
+              >
                 {msg.text}
               </Badge>
             </div>
           );
         }
 
-        if (msg.kind === "helper") {
-          return <HelperProposalCard key={msg.id} message={msg} />;
+        if (msg.kind === "helper" && msg.proposal) {
+          return (
+            <HelperProposalCard
+              key={msg.id}
+              proposal={msg.proposal as HelperProposal}
+              text={msg.text}
+              compact={compact}
+            />
+          );
+        }
+
+        if (msg.kind === "pal_adopt" && msg.proposal) {
+          return (
+            <PalAdoptCard
+              key={msg.id}
+              proposal={msg.proposal as PalAdoptProposal}
+              compact={compact}
+            />
+          );
+        }
+
+        if (msg.kind === "pending" && msg.pendingId) {
+          const item = pendingItems.find((i) => i.id === msg.pendingId);
+          if (!item) return null;
+          return <GenericPendingCard key={msg.id} item={item} compact={compact} />;
+        }
+
+        if (msg.kind === "approval" && msg.approvalId) {
+          const apr = approvals.find((a) => a.id === msg.approvalId);
+          if (!apr) return null;
+          return <ApprovalCard key={msg.id} approval={apr} compact={compact} />;
+        }
+
+        if (msg.kind === "question" && msg.questionId) {
+          const q = questions.find((x) => x.id === msg.questionId);
+          if (!q) return null;
+          return <QuestionCard key={msg.id} question={q} compact={compact} />;
+        }
+
+        if (msg.kind === "task" && msg.taskId) {
+          return (
+            <div key={msg.id} className="flex flex-col items-start gap-1.5">
+              <div className="w-full max-w-[92%] space-y-1.5 text-[var(--ink-primary)]">
+                {msg.text && (
+                  <MarkdownContent
+                    text={msg.text}
+                    compact={compact}
+                    palId={palId}
+                  />
+                )}
+                <ToolStepsBlock taskId={msg.taskId} />
+              </div>
+              <span className="px-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+                {formatTime(msg.ts)}
+              </span>
+            </div>
+          );
         }
 
         if (msg.card) {
@@ -308,7 +204,7 @@ export function MessageList({
                   {formatTime(msg.ts)}
                 </span>
               </div>
-              <RichText text={msg.text} compact={compact} />
+              <MarkdownContent text={msg.text} compact={compact} palId={palId} />
             </Card>
           );
         }
@@ -325,7 +221,7 @@ export function MessageList({
                   compact ? "px-3 py-2" : "px-4 py-2.5",
                 )}
               >
-                <RichText text={msg.text} compact={compact} />
+                <MarkdownContent text={msg.text} compact={compact} palId={palId} />
               </div>
               <span className="px-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
                 {formatTime(msg.ts)}
@@ -336,10 +232,28 @@ export function MessageList({
 
         return (
           <div key={msg.id} className="flex flex-col items-start gap-1">
-            {isPeer && (
-              <span className="px-1 text-[11px] font-medium text-[var(--accent)]">
-                来自 {msg.from}
-              </span>
+            {(msg.from || msg.forwardedTo) && (
+              <div className="flex flex-wrap items-center gap-1.5 px-1">
+                {msg.from && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                    <Sparkles className="size-3 shrink-0" />
+                    {msg.from.toLowerCase() === "palo"
+                      ? "Palo 转来的"
+                      : `来自 ${msg.from}`}
+                  </span>
+                )}
+                {msg.forwardedTo && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                    <ArrowRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
+                    发给了 {msg.forwardedTo}
+                  </span>
+                )}
+              </div>
+            )}
+            {msg.toolSteps && msg.toolSteps.length > 0 && (
+              <div className="w-full max-w-[92%]">
+                <ToolStepsBlock steps={msg.toolSteps} />
+              </div>
             )}
             <div
               className={cn(
@@ -348,7 +262,7 @@ export function MessageList({
                   "rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5",
               )}
             >
-              <RichText text={msg.text} compact={compact} />
+              <MarkdownContent text={msg.text} compact={compact} palId={palId} />
             </div>
             <span className="px-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
               {formatTime(msg.ts)}
@@ -357,18 +271,18 @@ export function MessageList({
         );
       })}
 
-      {waitingApprovals.map((a) => (
-        <WaitingApprovalCard key={a.id} approval={a} />
+      {palApprovals.map((a) => (
+        <ApprovalCard key={a.id} approval={a} compact={compact} />
       ))}
 
-      {waitingQuestions.map((q) => (
-        <WaitingQuestionCard key={q.id} question={q} />
+      {palQuestions.map((q) => (
+        <QuestionCard key={q.id} question={q} compact={compact} />
       ))}
 
       {streamingText && (
         <div className="flex flex-col items-start gap-1">
           <div className="w-full max-w-[92%] text-[var(--ink-primary)]">
-            <RichText text={streamingText} compact={compact} />
+            <MarkdownContent text={streamingText} compact={compact} palId={palId} />
             <span className="ml-0.5 inline-block h-3.5 w-[2px] animate-pulse rounded-full bg-[var(--accent)] align-middle" />
           </div>
         </div>

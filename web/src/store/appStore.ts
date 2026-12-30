@@ -23,6 +23,8 @@ import type {
   Settings,
   Status,
   SyncResult,
+  Task,
+  TaskActivity,
   UsageStatus,
   Workspace,
 } from "@/protocol/types";
@@ -177,6 +179,8 @@ export interface AppState {
   earlierItems: EarlierItem[];
   archivedCount: number;
 
+  tasks: Task[];
+  taskActivities: Record<string, TaskActivity[]>;
   pendingItems: PendingItem[];
   approvals: Approval[];
   questions: Question[];
@@ -277,12 +281,30 @@ export interface AppState {
   movePalToWorkspace: (palId: string, workspaceId?: string) => Promise<void>;
   deleteWorkspace: (workspaceId: string) => Promise<void>;
 
+  // Tasks
+  loadTaskActivity: (taskId: string) => Promise<TaskActivity[]>;
+  stopTask: (taskId: string) => Promise<void>;
+
   // Pending / approvals / questions / proposals
   answerPending: (id: string, answer: string) => Promise<void>;
-  updatePending: (id: string, action: "ignore" | "snooze" | "reopen") => Promise<void>;
-  answerApproval: (id: string, allow: boolean) => Promise<void>;
-  answerQuestion: (id: string, answers: Record<string, string>) => Promise<void>;
-  decideHelper: (proposalId: string, action: "create" | "discard") => Promise<void>;
+  updatePending: (
+    id: string,
+    action: "ignore" | "snooze" | "reopen" | "later",
+  ) => Promise<void>;
+  answerApproval: (
+    id: string,
+    allow: boolean,
+    options?: { remember?: boolean; note?: string },
+  ) => Promise<void>;
+  answerQuestion: (
+    id: string,
+    answers: Record<string, string>,
+    skipped?: string[],
+  ) => Promise<void>;
+  decideHelper: (
+    proposalId: string,
+    action: "create" | "adopt" | "discard",
+  ) => Promise<void>;
 
   // Backlog
   loadBacklog: (folder?: string) => Promise<void>;
@@ -298,6 +320,7 @@ export interface AppState {
   loadFiles: (scope: FileScope, path?: string) => Promise<void>;
   searchFiles: (query: string) => Promise<void>;
   openFilePreview: (scope: FileScope, path: string) => Promise<void>;
+  openFileLink: (path: string, palId?: string) => Promise<void>;
 }
 
 const initialMode = readStoredMode();
@@ -347,6 +370,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   earlierItems: [],
   archivedCount: 0,
 
+  tasks: [],
+  taskActivities: {},
   pendingItems: [],
   approvals: [],
   questions: [],
@@ -499,6 +524,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
 
       unsubs.push(
+        client.onEvent("task.updated", (raw) => {
+          const updated = raw as Task;
+          set((state) => ({
+            tasks: state.tasks.some((t) => t.id === updated.id)
+              ? state.tasks.map((t) => (t.id === updated.id ? updated : t))
+              : [...state.tasks, updated],
+          }));
+        }),
+      );
+
+      unsubs.push(
         client.onEvent("artifact.updated", (raw) => {
           const updated = raw as Artifact;
           set((state) => ({
@@ -585,6 +621,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         earlierItems: earlierRes.items,
         workspaces: sync.workspaces,
         sessionOrder: sync.sessionOrder,
+        tasks: sync.tasks ?? [],
         pendingItems: sync.pending,
         approvals: sync.approvals,
         questions: sync.questions,
@@ -1046,6 +1083,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  loadTaskActivity: async (taskId) => {
+    const cached = get().taskActivities[taskId];
+    if (cached) return cached;
+    if (!activeClient) return [];
+    const res = await activeClient.call<{ task: Task; activity: TaskActivity[] }>(
+      "task.get",
+      { id: taskId },
+    );
+    set((state) => ({
+      tasks: state.tasks.some((t) => t.id === res.task.id)
+        ? state.tasks.map((t) => (t.id === res.task.id ? res.task : t))
+        : [...state.tasks, res.task],
+      taskActivities: { ...state.taskActivities, [taskId]: res.activity },
+    }));
+    return res.activity;
+  },
+
+  stopTask: async (taskId) => {
+    if (!activeClient) return;
+    await activeClient.call("task.stop", { id: taskId });
+  },
+
   answerPending: async (id, answer) => {
     if (!activeClient) return;
     await activeClient.call("pending.answer", { id, answer });
@@ -1056,14 +1115,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     await activeClient.call("pending.update", { id, action });
   },
 
-  answerApproval: async (id, allow) => {
+  answerApproval: async (id, allow, options) => {
     if (!activeClient) return;
-    await activeClient.call("approval.answer", { id, allow });
+    await activeClient.call("approval.answer", {
+      id,
+      allow,
+      remember: options?.remember,
+      note: options?.note,
+    });
   },
 
-  answerQuestion: async (id, answers) => {
+  answerQuestion: async (id, answers, skipped) => {
     if (!activeClient) return;
-    await activeClient.call("question.answer", { id, answers });
+    await activeClient.call("question.answer", { id, answers, skipped });
   },
 
   decideHelper: async (proposalId, action) => {
@@ -1195,6 +1259,42 @@ export const useAppStore = create<AppState>((set, get) => ({
         mediaType: res.mediaType,
       },
     });
+  },
+
+  openFileLink: async (path, palId) => {
+    if (!activeClient) return;
+    const scopes: FileScope[] = palId
+      ? [{ kind: "pal", id: palId }, { kind: "palo" }]
+      : [get().fileScope, { kind: "palo" }];
+    for (const scope of scopes) {
+      try {
+        await get().openFilePreview(scope, path);
+        return;
+      } catch {
+        // try fallback scope
+      }
+    }
+    for (const scope of scopes) {
+      try {
+        const res = await activeClient.call<{ hits: FileSearchHit[] }>(
+          "files.search",
+          { scope, query: path },
+        );
+        if (res.hits.length > 0) {
+          const hit =
+            res.hits.find(
+              (h) =>
+                h.path === path ||
+                h.path.endsWith(`/${path}`) ||
+                h.name === path,
+            ) ?? res.hits[0];
+          await get().openFilePreview(scope, hit.path);
+          return;
+        }
+      } catch {
+        // ignore search errors on fallback
+      }
+    }
   },
 }));
 
