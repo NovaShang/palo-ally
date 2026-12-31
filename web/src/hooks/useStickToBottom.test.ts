@@ -213,4 +213,30 @@ describe("hooks/useStickToBottom", () => {
 
     ctx.cleanup();
   });
+
+  it("stays pinned to bottom when narrow-split reflow fires scroll before ResizeObserver", () => {
+    const ctx = mount(
+      {
+        convKey: "ws-pane",
+        itemCount: 10,
+        firstItemId: "m1",
+        lastItemId: "m10",
+      },
+      { scrollHeight: 1600, clientHeight: 600, scrollTop: 0 },
+    );
+    expect(ctx.scroller.scrollTop).toBe(1000);
+    expect(ctx.api.isAtBottom).toBe(true);
+
+    // Simulate viewport shrink / split column collapse where browser clamps scrollTop downward
+    // and emits a scroll event BEFORE ResizeObserver fires
+    setMetrics(ctx.scroller, { scrollHeight: 1400, clientHeight: 500, scrollTop: 800 });
+    React.act(() => {
+      ctx.scroller.dispatchEvent(new Event("scroll"));
+    });
+    expect(ctx.scroller.scrollTop).toBe(900);
+    expect(ctx.api.isAtBottom).toBe(true);
+    expect(ctx.api.showScrollBottom).toBe(false);
+
+    ctx.cleanup();
+  });
 });

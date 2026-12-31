@@ -23,6 +23,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 import { useI18n } from "@/i18n";
+import { formatShortcut } from "@/lib/shortcuts";
 import { workspaceTitle } from "@/lib/utils";
 import { useAppStore } from "@/store/appStore";
 
@@ -134,7 +135,7 @@ export function CommandPalette() {
           >
             <Plus />
             <span>{t("cmd.newAgent")}</span>
-            <CommandShortcut>⌘N</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["alt", "N"])}</CommandShortcut>
           </CommandItem>
           <CommandItem
             value="新建工作区 new workspace"
@@ -142,7 +143,7 @@ export function CommandPalette() {
           >
             <FolderKanban />
             <span>{t("cmd.newWorkspace")}</span>
-            <CommandShortcut>⌘⇧N</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["alt", "shift", "N"])}</CommandShortcut>
           </CommandItem>
           <CommandItem
             value={colorMode === "dark" ? "切换到浅色外观 light" : "切换到深色外观 dark"}
@@ -159,7 +160,7 @@ export function CommandPalette() {
           >
             <PanelLeft />
             <span>{t("cmd.toggleSidebar")}</span>
-            <CommandShortcut>⌘B</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["mod", "B"])}</CommandShortcut>
           </CommandItem>
           <CommandItem
             value="切换右侧面板 toggle inspector"
@@ -167,7 +168,7 @@ export function CommandPalette() {
           >
             <PanelRight />
             <span>{t("cmd.toggleInspector")}</span>
-            <CommandShortcut>⌘I</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["mod", "I"])}</CommandShortcut>
           </CommandItem>
           <CommandItem
             value="设备 额度 devices usage"
@@ -189,7 +190,7 @@ export function CommandPalette() {
           >
             <Keyboard />
             <span>{t("cmd.shortcuts")}</span>
-            <CommandShortcut>⌘/</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["mod", "/"])}</CommandShortcut>
           </CommandItem>
           <CommandItem
             value="设置 主题 settings theme"
@@ -197,7 +198,7 @@ export function CommandPalette() {
           >
             <Settings />
             <span>{t("cmd.settings")}</span>
-            <CommandShortcut>⌘,</CommandShortcut>
+            <CommandShortcut>{formatShortcut(["mod", ","])}</CommandShortcut>
           </CommandItem>
         </CommandGroup>
       </CommandList>

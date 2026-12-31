@@ -7,11 +7,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useI18n, type MessageKey } from "@/i18n";
+import { shortcutKeys, type ShortcutPart } from "@/lib/shortcuts";
 import { useAppStore } from "@/store/appStore";
 
 interface ShortcutItem {
   labelKey: MessageKey;
-  keys: string[];
+  parts: readonly ShortcutPart[];
 }
 
 interface ShortcutGroup {
@@ -23,29 +24,29 @@ const GROUPS: ShortcutGroup[] = [
   {
     titleKey: "shortcuts.group.nav",
     items: [
-      { labelKey: "shortcuts.item.palette", keys: ["⌘", "K"] },
-      { labelKey: "shortcuts.item.sidebar", keys: ["⌘", "B"] },
-      { labelKey: "shortcuts.item.inspector", keys: ["⌘", "I"] },
-      { labelKey: "shortcuts.item.settings", keys: ["⌘", ","] },
-      { labelKey: "shortcuts.item.shortcuts", keys: ["⌘", "/"] },
-      { labelKey: "shortcuts.item.escape", keys: ["Esc"] },
+      { labelKey: "shortcuts.item.palette", parts: ["mod", "K"] },
+      { labelKey: "shortcuts.item.sidebar", parts: ["mod", "B"] },
+      { labelKey: "shortcuts.item.inspector", parts: ["mod", "I"] },
+      { labelKey: "shortcuts.item.settings", parts: ["mod", ","] },
+      { labelKey: "shortcuts.item.shortcuts", parts: ["mod", "/"] },
+      { labelKey: "shortcuts.item.escape", parts: ["Esc"] },
     ],
   },
   {
     titleKey: "shortcuts.group.chat",
     items: [
-      { labelKey: "shortcuts.item.newAgent", keys: ["⌘", "N"] },
-      { labelKey: "shortcuts.item.newWorkspace", keys: ["⌘", "⇧", "N"] },
-      { labelKey: "shortcuts.item.search", keys: ["⌘", "F"] },
+      { labelKey: "shortcuts.item.newAgent", parts: ["alt", "N"] },
+      { labelKey: "shortcuts.item.newWorkspace", parts: ["alt", "shift", "N"] },
+      { labelKey: "shortcuts.item.search", parts: ["mod", "F"] },
     ],
   },
   {
     titleKey: "shortcuts.group.inspector",
     items: [
-      { labelKey: "shortcuts.item.tabPending", keys: ["⌘", "1"] },
-      { labelKey: "shortcuts.item.tabLibrary", keys: ["⌘", "2"] },
-      { labelKey: "shortcuts.item.tabBacklog", keys: ["⌘", "3"] },
-      { labelKey: "shortcuts.item.tabFiles", keys: ["⌘", "4"] },
+      { labelKey: "shortcuts.item.tabPending", parts: ["alt", "1"] },
+      { labelKey: "shortcuts.item.tabLibrary", parts: ["alt", "2"] },
+      { labelKey: "shortcuts.item.tabBacklog", parts: ["alt", "3"] },
+      { labelKey: "shortcuts.item.tabFiles", parts: ["alt", "4"] },
     ],
   },
 ];
@@ -89,7 +90,7 @@ export function ShortcutsDialog() {
                       {t(item.labelKey)}
                     </span>
                     <div className="flex shrink-0 items-center gap-1">
-                      {item.keys.map((k) => (
+                      {shortcutKeys(item.parts).map((k) => (
                         <kbd
                           key={k}
                           className="inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[11px]/[16px] font-medium text-[var(--ink-secondary)] shadow-[var(--shadow-tab)]"

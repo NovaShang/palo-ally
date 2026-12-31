@@ -142,10 +142,38 @@ export function App() {
           return;
         }
       }
-      if (!e.metaKey && !e.ctrlKey && e.key === "?" && !inEditable) {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key === "?" && !inEditable) {
         e.preventDefault();
         setShortcutsOpen(!shortcutsOpen);
         return;
+      }
+      // Web-safe Alt shortcuts (avoids browser-captured Mod+1..4 / Mod+N / Mod+Shift+N)
+      if (e.altKey && !e.metaKey && !e.ctrlKey) {
+        if (e.code === "Digit1") {
+          e.preventDefault();
+          setInspectorTab("pending");
+          return;
+        }
+        if (e.code === "Digit2") {
+          e.preventDefault();
+          setInspectorTab("library");
+          return;
+        }
+        if (e.code === "Digit3") {
+          e.preventDefault();
+          setInspectorTab("backlog");
+          return;
+        }
+        if (e.code === "Digit4") {
+          e.preventDefault();
+          setInspectorTab("files");
+          return;
+        }
+        if (e.code === "KeyN") {
+          e.preventDefault();
+          openCreateDialog(e.shiftKey ? "workspace" : "pal");
+          return;
+        }
       }
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
@@ -161,27 +189,9 @@ export function App() {
       } else if (key === "/") {
         e.preventDefault();
         setShortcutsOpen(!shortcutsOpen);
-      } else if (key === "1") {
-        e.preventDefault();
-        setInspectorTab("pending");
-      } else if (key === "2") {
-        e.preventDefault();
-        setInspectorTab("library");
-      } else if (key === "3") {
-        e.preventDefault();
-        setInspectorTab("backlog");
-      } else if (key === "4") {
-        e.preventDefault();
-        setInspectorTab("files");
-      } else if (key === "f" && activeView.kind !== "workspace") {
+      } else if (key === "f") {
         e.preventDefault();
         setChatSearchOpen(true);
-      } else if (key === "n" && !e.shiftKey) {
-        e.preventDefault();
-        openCreateDialog("pal");
-      } else if (key === "n" && e.shiftKey) {
-        e.preventDefault();
-        openCreateDialog("workspace");
       }
     };
     window.addEventListener("keydown", onKeyDown);

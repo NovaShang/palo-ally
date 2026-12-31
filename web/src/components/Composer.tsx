@@ -19,6 +19,7 @@ import type { Attachment, QueuedMessage, ReplyTo, SlashCommand } from "@/protoco
 import { useAppStore } from "@/store/appStore";
 
 const MAX_STAGED = 6;
+const EMPTY_ATTACHMENTS: Attachment[] = [];
 
 const VOICE_ERROR_KEYS: Record<VoiceErrorCode, MessageKey> = {
   permission: "voice.error.permission",
@@ -101,11 +102,14 @@ export function Composer({
   const setComposerDraft = useAppStore((s) => s.setComposerDraft);
   const replyDraft = useAppStore((s) => s.replyDrafts[convKey] ?? null);
   const setReplyDraft = useAppStore((s) => s.setReplyDraft);
+  const staged = useAppStore((s) => s.stagedAttachments[convKey] ?? EMPTY_ATTACHMENTS);
+  const addStagedAttachments = useAppStore((s) => s.addStagedAttachments);
+  const removeStagedAttachment = useAppStore((s) => s.removeStagedAttachment);
+  const clearStagedAttachments = useAppStore((s) => s.clearStagedAttachments);
   const slashCommands = useAppStore((s) => s.slashCommands);
   const uploadAttachment = useAppStore((s) => s.uploadAttachment);
   const mediaCache = useAppStore((s) => s.mediaCache);
 
-  const [staged, setStaged] = React.useState<Attachment[]>([]);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [slashDismissedFor, setSlashDismissedFor] = React.useState<string | null>(null);
@@ -137,12 +141,15 @@ export function Composer({
     disabled,
   });
 
-  // Stop active voice session when switching conversations
+  // Stop active voice session & clear transient error/slash state when switching conversations
   const prevConvKeyRef = React.useRef(convKey);
   React.useEffect(() => {
     if (prevConvKeyRef.current !== convKey) {
       prevConvKeyRef.current = convKey;
       voice.stop();
+      setUploadError(null);
+      setSlashDismissedFor(null);
+      setSlashIndex(0);
     }
   }, [convKey, voice.stop]);
 
@@ -176,14 +183,14 @@ export function Composer({
           const att = await uploadAttachment(f);
           uploaded.push(att);
         }
-        setStaged((prev) => [...prev, ...uploaded].slice(0, MAX_STAGED));
+        addStagedAttachments(convKey, uploaded, MAX_STAGED);
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : "附件上传失败");
       } finally {
         setUploading(false);
       }
     },
-    [staged.length, uploadAttachment],
+    [addStagedAttachments, convKey, staged.length, uploadAttachment],
   );
 
   React.useEffect(() => {
@@ -225,11 +232,11 @@ export function Composer({
     const attachments = staged.length > 0 ? [...staged] : undefined;
     const replyTo = replyDraft ?? undefined;
     setDraft("");
-    setStaged([]);
+    clearStagedAttachments(convKey);
     setUploadError(null);
     setSlashDismissedFor(null);
     await onSend(text, { attachments, replyTo });
-  }, [canSend, draft, onSend, replyDraft, setDraft, staged, voice.listening, voice.stop]);
+  }, [canSend, clearStagedAttachments, convKey, draft, onSend, replyDraft, setDraft, staged, voice.listening, voice.stop]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
@@ -503,9 +510,7 @@ export function Composer({
                   <button
                     type="button"
                     aria-label="移除附件"
-                    onClick={() =>
-                      setStaged((prev) => prev.filter((item) => item.id !== att.id))
-                    }
+                    onClick={() => removeStagedAttachment(convKey, att.id)}
                     className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                   >
                     <X className="size-3" />

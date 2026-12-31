@@ -244,7 +244,18 @@ export const MIN_INSPECTOR_WIDTH = 300;
 export const MIN_MAIN_WIDTH = 340;
 
 const DEFAULT_PAL_FOLDER = "/Users/demo/code/site";
-const DRAFTS_STORAGE_KEY = "palo.drafts.v1";
+const DRAFTS_STORAGE_PREFIX = "palo.drafts.v2.";
+
+function draftsStorageKey(
+  mode: "demo" | "paired" | "local",
+  hostId: string | null,
+): string {
+  if (mode === "demo") return `${DRAFTS_STORAGE_PREFIX}demo`;
+  if (mode === "local") return `${DRAFTS_STORAGE_PREFIX}local`;
+  return `${DRAFTS_STORAGE_PREFIX}host.${hostId || "default"}`;
+}
+
+let activeDraftScopeKey = draftsStorageKey("demo", null);
 
 export type FontScale = "compact" | "default" | "large";
 
@@ -312,10 +323,10 @@ function readStoredNumber(key: string, fallback: number, min: number, max?: numb
   return fallback;
 }
 
-function readStoredDrafts(): Record<string, string> {
+function readStoredDrafts(storageKey = activeDraftScopeKey): Record<string, string> {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(DRAFTS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -339,7 +350,10 @@ function writeStorage(key: string, value: string): void {
 }
 
 let draftPersistTimer: ReturnType<typeof setTimeout> | null = null;
-function schedulePersistDrafts(drafts: Record<string, string>): void {
+function schedulePersistDrafts(
+  drafts: Record<string, string>,
+  storageKey = activeDraftScopeKey,
+): void {
   if (typeof window === "undefined") return;
   if (draftPersistTimer) clearTimeout(draftPersistTimer);
   draftPersistTimer = setTimeout(() => {
@@ -348,7 +362,7 @@ function schedulePersistDrafts(drafts: Record<string, string>): void {
     for (const [k, v] of Object.entries(drafts)) {
       if (v) compact[k] = v;
     }
-    writeStorage(DRAFTS_STORAGE_KEY, JSON.stringify(compact));
+    writeStorage(storageKey, JSON.stringify(compact));
   }, 160);
 }
 
@@ -517,6 +531,7 @@ export interface AppState {
   mediaCache: Record<string, CachedMedia>;
   replyDrafts: Record<string, ReplyTo | null>;
   composerDrafts: Record<string, string>;
+  stagedAttachments: Record<string, Attachment[]>;
   rewindTargets: Record<string, ChatMessage | null>;
   hasMoreHistory: Record<string, boolean>;
   loadingHistory: Record<string, boolean>;
@@ -650,6 +665,9 @@ export interface AppState {
   withdrawQueued: (queuedId: string, palId?: string) => Promise<void>;
   setComposerDraft: (key: string, text: string) => void;
   setReplyDraft: (key: string, replyTo: ReplyTo | null) => void;
+  addStagedAttachments: (key: string, items: Attachment[], max?: number) => void;
+  removeStagedAttachment: (key: string, id: string) => void;
+  clearStagedAttachments: (key: string) => void;
   uploadAttachment: (file: File) => Promise<Attachment>;
   fetchMedia: (id: string) => Promise<string | null>;
   dismissSuggestion: (id: string) => Promise<void>;
@@ -812,7 +830,6 @@ const initialMode = readStoredMode();
 const initialTheme = readStoredTheme();
 const initialFontScale = readStoredFontScale();
 const initialNotifications = readStoredNotifications();
-const initialDrafts = readStoredDrafts();
 const initialSidebarWidth = readStoredNumber(
   "palo.sidebarWidth",
   DEFAULT_SIDEBAR_WIDTH,
@@ -1448,6 +1465,12 @@ export const useAppStore = create<AppState>((set, get) => {
     mode: "demo" | "paired" | "local",
     host: PairedHost | null,
   ) => {
+    if (draftPersistTimer) {
+      clearTimeout(draftPersistTimer);
+      draftPersistTimer = null;
+    }
+    activeDraftScopeKey = draftsStorageKey(mode, host?.daemonId ?? null);
+    const scopedDrafts = readStoredDrafts(activeDraftScopeKey);
     set({
       connected: false,
       connectionMode: mode,
@@ -1471,6 +1494,10 @@ export const useAppStore = create<AppState>((set, get) => {
       streaming: {},
       slashCommands: [],
       suggestions: [],
+      replyDrafts: {},
+      composerDrafts: scopedDrafts,
+      stagedAttachments: {},
+      rewindTargets: {},
       pals: [],
       palDetails: {},
       workspaces: [],
@@ -1554,7 +1581,8 @@ export const useAppStore = create<AppState>((set, get) => {
     suggestions: [],
     mediaCache: {},
     replyDrafts: {},
-    composerDrafts: initialDrafts,
+    composerDrafts: {},
+    stagedAttachments: {},
     rewindTargets: {},
     hasMoreHistory: {},
     loadingHistory: {},
@@ -2352,6 +2380,36 @@ export const useAppStore = create<AppState>((set, get) => {
     set((s) => ({
       replyDrafts: { ...s.replyDrafts, [key]: replyTo },
     })),
+
+  addStagedAttachments: (key, items, max = 6) =>
+    set((s) => {
+      const prev = s.stagedAttachments[key] ?? [];
+      return {
+        stagedAttachments: {
+          ...s.stagedAttachments,
+          [key]: [...prev, ...items].slice(0, max),
+        },
+      };
+    }),
+
+  removeStagedAttachment: (key, id) =>
+    set((s) => {
+      const prev = s.stagedAttachments[key] ?? [];
+      return {
+        stagedAttachments: {
+          ...s.stagedAttachments,
+          [key]: prev.filter((item) => item.id !== id),
+        },
+      };
+    }),
+
+  clearStagedAttachments: (key) =>
+    set((s) => {
+      if (!s.stagedAttachments[key]?.length) return s;
+      const next = { ...s.stagedAttachments };
+      delete next[key];
+      return { stagedAttachments: next };
+    }),
 
   uploadAttachment: async (file) => {
     if (!activeClient) throw new Error("未连接到主机");

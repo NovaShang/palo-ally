@@ -68,6 +68,11 @@ export function useStickToBottom({
     count: 0,
     scrollHeight: 0,
   });
+  const lastGeometryRef = React.useRef({
+    clientWidth: 0,
+    clientHeight: 0,
+    scrollHeight: 0,
+  });
 
   const [isAtBottom, setIsAtBottom] = React.useState(true);
   const [showScrollBottom, setShowScrollBottom] = React.useState(false);
@@ -105,6 +110,11 @@ export function useStickToBottom({
       const target = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       scroller.scrollTop = target;
       lastScrollTopRef.current = scroller.scrollTop;
+      lastGeometryRef.current = {
+        clientWidth: scroller.clientWidth,
+        clientHeight: scroller.clientHeight,
+        scrollHeight: scroller.scrollHeight,
+      };
       setShowButton(false);
     },
     [setShowButton],
@@ -234,13 +244,24 @@ export function useStickToBottom({
     const scroller = scrollRef.current;
     if (!scroller) return;
 
+    lastGeometryRef.current = {
+      clientWidth: scroller.clientWidth,
+      clientHeight: scroller.clientHeight,
+      scrollHeight: scroller.scrollHeight,
+    };
+
     const handleResize = () => {
       if (isStickingRef.current && !latestRef.current.scrollLockKey) {
-        snapToBottom(scroller, 100);
+        snapToBottom(scroller, 120);
       } else {
         updateButtonFromScroller(scroller);
       }
       prevMetaRef.current.scrollHeight = scroller.scrollHeight;
+      lastGeometryRef.current = {
+        clientWidth: scroller.clientWidth,
+        clientHeight: scroller.clientHeight,
+        scrollHeight: scroller.scrollHeight,
+      };
     };
 
     let ro: ResizeObserver | null = null;
@@ -276,6 +297,23 @@ export function useStickToBottom({
     };
 
     const onScroll = () => {
+      const geo = lastGeometryRef.current;
+      const geoChanged =
+        scroller.clientWidth !== geo.clientWidth ||
+        scroller.clientHeight !== geo.clientHeight ||
+        scroller.scrollHeight !== geo.scrollHeight;
+      if (geoChanged) {
+        lastGeometryRef.current = {
+          clientWidth: scroller.clientWidth,
+          clientHeight: scroller.clientHeight,
+          scrollHeight: scroller.scrollHeight,
+        };
+        if (isStickingRef.current && !latestRef.current.scrollLockKey) {
+          snapToBottom(scroller, 120);
+          return;
+        }
+      }
+
       const dist = Math.max(
         0,
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/i18n";
+import { formatShortcut } from "@/lib/shortcuts";
 import { getNotificationPermission } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { useAppStore, type FontScale } from "@/store/appStore";
@@ -417,7 +418,7 @@ export function SettingsDialog() {
               {t("settings.shortcuts")}
             </span>
             <kbd className="inline-flex h-5 items-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)] shadow-[var(--shadow-tab)]">
-              ⌘/
+              {formatShortcut(["mod", "/"])}
             </kbd>
           </button>
         </div>

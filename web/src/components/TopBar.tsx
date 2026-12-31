@@ -65,6 +65,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useI18n } from "@/i18n";
+import { formatShortcut } from "@/lib/shortcuts";
 import { cn, workspaceTitle } from "@/lib/utils";
 import { routeLabel } from "@/protocol/pairing";
 import type { LayoutNode, Workspace } from "@/protocol/types";
@@ -533,7 +534,9 @@ export function TopBar() {
                 <PanelLeft className="size-4" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">{t("topbar.sidebar")}</TooltipContent>
+            <TooltipContent side="bottom">
+              {t("topbar.toggleSidebar")} ({formatShortcut(["mod", "B"])})
+            </TooltipContent>
           </Tooltip>
 
           {sidebarCollapsed && summaryParts.length > 0 && (
@@ -622,7 +625,28 @@ export function TopBar() {
       {/* Center: current workspace or agent / Palo info */}
       <div className="flex min-w-0 items-center justify-center gap-1.5">
         {activeWorkspace ? (
-          <WorkspaceCenterInfo workspace={activeWorkspace} />
+          <>
+            <WorkspaceCenterInfo workspace={activeWorkspace} />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={chatSearchOpen ? "soft" : "ghost"}
+                  size="icon-xs"
+                  aria-label={t("topbar.searchChat")}
+                  onClick={() => setChatSearchOpen(!chatSearchOpen)}
+                  className={cn(
+                    "ml-0.5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]",
+                    chatSearchOpen && "text-[var(--accent)]",
+                  )}
+                >
+                  <Search className="size-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {t("topbar.searchChat")} ({formatShortcut(["mod", "F"])})
+              </TooltipContent>
+            </Tooltip>
+          </>
         ) : activePal ? (
           <>
             <PalDetailPopover pal={activePal} />
@@ -636,7 +660,7 @@ export function TopBar() {
                 <Button
                   variant={chatSearchOpen ? "soft" : "ghost"}
                   size="icon-xs"
-                  aria-label="搜索对话"
+                  aria-label={t("topbar.searchChat")}
                   onClick={() => setChatSearchOpen(!chatSearchOpen)}
                   className={cn(
                     "ml-0.5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]",
@@ -646,7 +670,9 @@ export function TopBar() {
                   <Search className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">搜索对话 (⌘F)</TooltipContent>
+              <TooltipContent side="bottom">
+                {t("topbar.searchChat")} ({formatShortcut(["mod", "F"])})
+              </TooltipContent>
             </Tooltip>
           </>
         ) : (
@@ -662,7 +688,7 @@ export function TopBar() {
                 <Button
                   variant={chatSearchOpen ? "soft" : "ghost"}
                   size="icon-xs"
-                  aria-label="搜索对话"
+                  aria-label={t("topbar.searchChat")}
                   onClick={() => setChatSearchOpen(!chatSearchOpen)}
                   className={cn(
                     "ml-0.5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]",
@@ -672,7 +698,9 @@ export function TopBar() {
                   <Search className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">搜索对话 (⌘F)</TooltipContent>
+              <TooltipContent side="bottom">
+                {t("topbar.searchChat")} ({formatShortcut(["mod", "F"])})
+              </TooltipContent>
             </Tooltip>
           </>
         )}

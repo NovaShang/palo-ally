@@ -54,6 +54,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useI18n } from "@/i18n";
+import { formatShortcut } from "@/lib/shortcuts";
 import { cn, workspaceTitle } from "@/lib/utils";
 import type { Pal, Workspace } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
@@ -887,7 +888,9 @@ export function Sidebar({
                   <Plus className="size-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">{t("sidebar.newAgent")} (⌘N)</TooltipContent>
+              <TooltipContent side="right">
+                {t("sidebar.newAgent")} ({formatShortcut(["alt", "N"])})
+              </TooltipContent>
             </Tooltip>
           </div>
 
@@ -916,17 +919,19 @@ export function Sidebar({
             ))}
           </div>
 
-          <Button
-            variant="ghost"
-            onClick={() => {
-              setArchivedOpen(true);
-              onNavigate?.();
-            }}
-            className="mt-1 h-8 w-full justify-start gap-2 px-3 text-[12px]/[18px] font-normal text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
-          >
-            <Archive className="size-3.5 shrink-0" />
-            <span>{t("sidebar.archived", { n: archivedCount })}</span>
-          </Button>
+          {archivedCount > 0 && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setArchivedOpen(true);
+                onNavigate?.();
+              }}
+              className="mt-1 h-8 w-full justify-start gap-2 px-3 text-[12px]/[18px] font-normal text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+            >
+              <Archive className="size-3.5 shrink-0" />
+              <span>{t("sidebar.archived", { n: archivedCount })}</span>
+            </Button>
+          )}
         </section>
       </div>
 
