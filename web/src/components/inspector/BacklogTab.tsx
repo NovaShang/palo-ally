@@ -50,6 +50,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { BacklogItem, Pal } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
@@ -321,6 +322,7 @@ export function BacklogTab() {
   const removeBacklog = useAppStore((s) => s.removeBacklog);
   const restoreBacklog = useAppStore((s) => s.restoreBacklog);
 
+  const { t } = useI18n();
   const [draft, setDraft] = React.useState("");
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [doneOpen, setDoneOpen] = React.useState(false);
@@ -468,7 +470,7 @@ export function BacklogTab() {
         {doingItems.length > 0 && (
           <section className="space-y-1.5">
             <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
-              正在做 ({doingItems.length})
+              {t("backlog.doing", { n: doingItems.length })}
             </p>
             <div className="flex flex-col gap-1.5">
               {doingItems.map((item) => {
@@ -552,11 +554,11 @@ export function BacklogTab() {
         {/* Queued section (DnD sortable) */}
         <section className="space-y-1.5">
           <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
-            排队 ({queuedItems.length})
+            {t("backlog.queued", { n: queuedItems.length })}
           </p>
           {queuedItems.length === 0 ? (
             <div className="rounded-[16px] bg-[var(--bg-subtle)]/55 px-4 py-5 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
-              暂无排队的待办
+              {t("backlog.empty")}
             </div>
           ) : (
             <DndContext
@@ -613,7 +615,7 @@ export function BacklogTab() {
                     !doneOpen && "-rotate-90",
                   )}
                 />
-                <span>做完 {doneItems.length}</span>
+                <span>{t("backlog.done", { n: doneItems.length })}</span>
               </button>
             </CollapsibleTrigger>
             <CollapsibleContent className="mt-1.5 flex flex-col gap-1">
@@ -665,7 +667,7 @@ export function BacklogTab() {
             onClick={() => void handleUndo()}
             className="shrink-0 cursor-pointer rounded-full bg-[var(--bg-sheet)]/18 px-2.5 py-0.5 font-medium text-[var(--bg-sheet)] transition-colors hover:bg-[var(--bg-sheet)]/28"
           >
-            撤回
+            {t("backlog.undo")}
           </button>
         </div>
       )}
@@ -679,10 +681,10 @@ export function BacklogTab() {
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="新增一条待办…"
+          placeholder={t("backlog.addPlaceholder")}
           className="h-8 min-w-0 flex-1 text-[12px]/[18px]"
         />
-        <Button type="submit" size="icon" aria-label="新增待办">
+        <Button type="submit" size="icon" aria-label={t("backlog.addLabel")}>
           <Plus className="size-4" />
         </Button>
       </form>

@@ -171,7 +171,7 @@ export function Composer({
       if (files.length === 0) return;
       const room = Math.max(0, MAX_STAGED - staged.length);
       if (room === 0) {
-        setUploadError(`最多添加 ${MAX_STAGED} 个附件`);
+        setUploadError(t("chat.maxAttach", { n: MAX_STAGED }));
         return;
       }
       const batch = files.slice(0, room);
@@ -185,12 +185,12 @@ export function Composer({
         }
         addStagedAttachments(convKey, uploaded, MAX_STAGED);
       } catch (err) {
-        setUploadError(err instanceof Error ? err.message : "附件上传失败");
+        setUploadError(err instanceof Error ? err.message : t("chat.uploadFailed"));
       } finally {
         setUploading(false);
       }
     },
-    [addStagedAttachments, convKey, staged.length, uploadAttachment],
+    [addStagedAttachments, convKey, staged.length, t, uploadAttachment],
   );
 
   React.useEffect(() => {
@@ -310,7 +310,7 @@ export function Composer({
         <div
           data-slot="slash-command-menu"
           role="listbox"
-          aria-label="斜杠命令"
+          aria-label={t("chat.slashMenu")}
           className="flex flex-col gap-0.5 rounded-[18px] bg-[var(--bg-composer)] p-1.5 shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150"
         >
           {slashResults.map((cmd, idx) => {
@@ -358,7 +358,7 @@ export function Composer({
         >
           <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--status-working)]" />
           <span className="shrink-0 font-medium text-[var(--ink-secondary)]">
-            已排队 {queuedList.length} 条
+            {t("chat.queuedCount", { n: queuedList.length })}
           </span>
           <span className="min-w-0 flex-1 truncate text-[var(--ink-primary)]">
             {queuedList[0].text}
@@ -371,7 +371,7 @@ export function Composer({
               onClick={() => void onHandleNow()}
               className="h-6 shrink-0 px-2.5 text-[12px]/[16px]"
             >
-              插队处理
+              {t("chat.handleNow")}
             </Button>
           )}
           {onWithdrawQueued && (
@@ -383,7 +383,7 @@ export function Composer({
               onClick={() => void onWithdrawQueued(queuedList[0].id)}
               className="h-6 shrink-0 bg-[var(--bg-hover)] px-2 text-[12px]/[16px] hover:bg-[var(--bg-active)]"
             >
-              撤回
+              {t("chat.withdraw")}
             </Button>
           )}
         </div>
@@ -400,13 +400,13 @@ export function Composer({
         >
           <CornerUpLeft className="size-3.5 shrink-0 text-[var(--accent)]" />
           <span className="min-w-0 flex-1 truncate text-[var(--ink-secondary)]">
-            回复：{replyDraft.excerpt}
+            {t("chat.replyingPrefix")}{replyDraft.excerpt}
           </span>
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label="取消引用"
+            aria-label={t("chat.cancelReply")}
             onClick={() => setReplyDraft(convKey, null)}
             className="h-5 w-5 shrink-0 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
           >
@@ -509,7 +509,7 @@ export function Composer({
                   )}
                   <button
                     type="button"
-                    aria-label="移除附件"
+                    aria-label={t("chat.removeAttach")}
                     onClick={() => removeStagedAttachment(convKey, att.id)}
                     className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                   >
@@ -521,7 +521,7 @@ export function Composer({
             {uploading && (
               <span className="inline-flex items-center gap-1 px-1 text-[12px]/[16px] text-[var(--ink-tertiary)]">
                 <Loader2 className="size-3 animate-spin" />
-                上传中…
+                {t("chat.uploading")}
               </span>
             )}
             {uploadError && (
@@ -550,8 +550,8 @@ export function Composer({
             type="button"
             variant="ghost"
             size="icon"
-            title="添加图片或文件（也可粘贴或拖入）"
-            aria-label="添加附件"
+            title={t("chat.attachTip")}
+            aria-label={t("chat.attach")}
             disabled={disabled || uploading}
             onClick={() => fileInputRef.current?.click()}
             className={cn(
@@ -570,7 +570,7 @@ export function Composer({
             value={draft}
             disabled={disabled}
             placeholder={
-              working ? "继续输入以排队发送，或点右侧停止…" : placeholder
+              working ? t("chat.placeholderBusy") : placeholder
             }
             onChange={(e) => {
               setDraft(e.target.value);
@@ -626,9 +626,9 @@ export function Composer({
               type="button"
               variant={hasPayload ? "secondary" : "default"}
               size="icon"
-              aria-label="停止生成"
+              aria-label={t("chat.stop")}
               data-slot="composer-stop"
-              title="停止当前生成"
+              title={t("chat.stopTip")}
               onClick={() => void onStop()}
               className={cn(
                 "shrink-0 transition-[color,background-color,transform] duration-150 ease-[var(--ease-soft)]",
@@ -647,8 +647,8 @@ export function Composer({
               type="button"
               variant={canSend ? "default" : "secondary"}
               size="icon"
-              aria-label={working ? "排队发送" : "发送"}
-              title={working ? "加入队列，当前轮结束后发送" : "发送 (Enter)"}
+              aria-label={working ? t("chat.queueSend") : t("chat.send")}
+              title={working ? t("chat.queueSendTip") : t("chat.sendTip")}
               disabled={!canSend}
               onClick={() => void submit()}
               className={cn(

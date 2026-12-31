@@ -9,6 +9,7 @@ import {
 } from "@/components/chat/PendingCard";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useI18n } from "@/i18n";
 import type {
   HelperProposal,
   PalAdoptProposal,
@@ -119,8 +120,11 @@ export function PendingTab() {
     return <GenericPendingCard key={item.id} item={item} compact />;
   };
 
+  const { t } = useI18n();
   const scopeLabel =
-    activeView.kind === "workspace" ? "当前工作区" : "当前 agent";
+    activeView.kind === "workspace"
+      ? t("pendingTab.scopeWorkspace")
+      : t("pendingTab.scopePal");
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -140,7 +144,7 @@ export function PendingTab() {
             {scopeLabel} ({scopedOpenCount})
           </ToggleGroupItem>
           <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[12px]/[16px]">
-            全部 ({totalOpenCount})
+            {t("pendingTab.all", { n: totalOpenCount })}
           </ToggleGroupItem>
         </ToggleGroup>
       )}
@@ -149,8 +153,8 @@ export function PendingTab() {
         <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
           <p>
             {isScopedContext && scopeOnly
-              ? `${scopeLabel}没有需要你拍板的事`
-              : "目前没有需要你拍板的事"}
+              ? t("pendingTab.scopeEmpty", { scope: scopeLabel })
+              : t("pendingTab.empty")}
           </p>
           {isScopedContext && scopeOnly && totalOpenCount > 0 && (
             <Button
@@ -160,7 +164,7 @@ export function PendingTab() {
               onClick={() => setScopeOnly(false)}
               className="mt-1"
             >
-              查看全部 ({totalOpenCount})
+              {t("pendingTab.viewAll", { n: totalOpenCount })}
             </Button>
           )}
         </div>
@@ -171,14 +175,14 @@ export function PendingTab() {
       {doneItems.length > 0 && (
         <div className="mt-1 space-y-1.5">
           <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
-            最近处理过
+            {t("pendingTab.recent")}
           </p>
           <div className="flex flex-col gap-1 rounded-[16px] bg-[var(--bg-subtle)]/55 px-3 py-2">
             {doneItems.map((item) => {
               const label = item.conclusion
                 ? `${item.title} · ${item.conclusion}`
                 : item.status === "ignored"
-                  ? `已忽略：${item.title}`
+                  ? t("pendingTab.dismissedPrefix", { title: item.title })
                   : item.title;
               const canReopen =
                 !item.approvalId && !item.questionId && !item.link;
@@ -190,7 +194,7 @@ export function PendingTab() {
                   action={
                     canReopen
                       ? {
-                          label: "放回",
+                          label: t("pending.putBack"),
                           onClick: () => void updatePending(item.id, "reopen"),
                         }
                       : undefined

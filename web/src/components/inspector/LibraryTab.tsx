@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Artifact } from "@/protocol/types";
 import { contextKeyOf, useAppStore } from "@/store/appStore";
@@ -75,10 +76,11 @@ export function LibraryTab() {
     });
   }, [artifacts, isScopedContext, scopeOnly, activeScopeSources]);
 
+  const { t } = useI18n();
   const grouped = React.useMemo(() => {
     const groups = new Map<string, Artifact[]>();
     for (const art of filtered) {
-      const key = art.folder || "未分组";
+      const key = art.folder || t("library.ungrouped");
       const list = groups.get(key);
       if (list) list.push(art);
       else groups.set(key, [art]);
@@ -97,10 +99,12 @@ export function LibraryTab() {
       return b.latest - a.latest;
     });
     return entries;
-  }, [filtered]);
+  }, [filtered, t]);
 
   const scopeLabel =
-    activeView.kind === "workspace" ? "这个工作区" : "这个 agent";
+    activeView.kind === "workspace"
+      ? t("pendingTab.scopeWorkspace")
+      : t("pendingTab.scopePal");
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -120,7 +124,7 @@ export function LibraryTab() {
             {scopeLabel}
           </ToggleGroupItem>
           <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[12px]/[16px]">
-            全部 ({artifacts.length})
+            {t("library.all", { n: artifacts.length })}
           </ToggleGroupItem>
         </ToggleGroup>
       )}
@@ -129,8 +133,8 @@ export function LibraryTab() {
         <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
           <p>
             {isScopedContext && scopeOnly
-              ? `${scopeLabel}还没有留存的成果`
-              : "还没有留存的成果"}
+              ? t("library.scopeEmpty", { scope: scopeLabel })
+              : t("library.empty")}
           </p>
           {isScopedContext && scopeOnly && artifacts.length > 0 && (
             <Button
@@ -141,7 +145,7 @@ export function LibraryTab() {
               onClick={() => setScopeOnly(false)}
               className="mt-1"
             >
-              查看全部成果
+              {t("library.viewAll")}
             </Button>
           )}
         </div>
@@ -177,7 +181,7 @@ export function LibraryTab() {
                     <Button
                       variant={art.pinned ? "soft" : "ghost"}
                       size="icon-sm"
-                      aria-label={art.pinned ? "取消置顶" : "置顶"}
+                      aria-label={art.pinned ? t("library.unpin") : t("library.pin")}
                       onClick={() => void togglePinArtifact(art.id, !art.pinned)}
                       className={cn(
                         "transition-opacity",
@@ -190,7 +194,7 @@ export function LibraryTab() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="移除成果"
+                      aria-label={t("library.remove")}
                       onClick={() => setPendingRemove(art)}
                       className="text-[var(--ink-tertiary)] opacity-0 transition-opacity hover:text-[var(--status-danger)] group-hover:opacity-100 focus-visible:opacity-100"
                     >

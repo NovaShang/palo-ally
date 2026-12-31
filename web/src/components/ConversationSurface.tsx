@@ -6,6 +6,7 @@ import { Composer } from "@/components/Composer";
 import { MessageList } from "@/components/MessageList";
 import { Button } from "@/components/ui/button";
 import { useStickToBottom } from "@/hooks/useStickToBottom";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Attachment, ChatMessage, QueuedMessage, ReplyTo } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
@@ -63,6 +64,7 @@ export function ConversationSurface({
   onWithdrawQueued,
 }: ConversationSurfaceProps) {
   const isMain = variant === "main";
+  const { t } = useI18n();
   const rewindTarget = useAppStore((s) => s.rewindTargets[convKey] ?? null);
   const highlightedMessageId = useAppStore((s) => s.highlightedMessageId);
   const suggestions = useAppStore((s) => s.suggestions);
@@ -190,7 +192,7 @@ export function ConversationSurface({
               className="pointer-events-auto gap-1 bg-[var(--bg-composer)] px-3 text-[12px]/[16px] text-[var(--ink-primary)] shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] hover:bg-[var(--bg-hover)]"
             >
               <ArrowDown className="size-3" />
-              回到底部
+              {t("chat.scrollBottom")}
             </Button>
           </div>
         )}
@@ -229,7 +231,7 @@ export function ConversationSurface({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
-                        aria-label="忽略建议"
+                        aria-label={t("chat.dismissSuggestion")}
                         onClick={() => void dismissSuggestion(sug.id)}
                         className="ml-0.5 h-5 w-5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
                       >
@@ -252,9 +254,9 @@ export function ConversationSurface({
                   placeholder ??
                   (palId
                     ? isMain
-                      ? `告诉 ${title} 要做什么…`
-                      : `发给 ${title}…`
-                    : `和 ${title} 说点什么…`)
+                      ? t("chat.placeholderPalEmpty", { name: title })
+                      : t("chat.placeholderPal", { name: title })
+                    : t("chat.placeholderAssistant", { name: title }))
                 }
                 onSend={handleSend}
                 onStop={onStop}
@@ -277,7 +279,7 @@ export function ConversationSurface({
           <div className="flex flex-col items-center gap-1.5 text-[var(--accent)]">
             <Upload className={isMain ? "size-7" : "size-5"} />
             <p className={isMain ? "text-[14px]/[20px] font-semibold" : "text-[13px]/[20px] font-semibold"}>
-              松开即可添加到附件
+              {t("chat.dropAttach")}
             </p>
           </div>
         </div>

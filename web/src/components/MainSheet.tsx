@@ -1,5 +1,6 @@
 import { ChatSearchBar } from "@/components/chat/ChatSearchBar";
 import { ConversationSurface } from "@/components/ConversationSurface";
+import { useI18n } from "@/i18n";
 import { useAppStore } from "@/store/appStore";
 
 export function MainSheet() {
@@ -13,6 +14,7 @@ export function MainSheet() {
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const hasMoreHistory = useAppStore((s) => s.hasMoreHistory);
   const loadingHistory = useAppStore((s) => s.loadingHistory);
+  const { t } = useI18n();
 
   const sendAssistantMessage = useAppStore((s) => s.sendAssistantMessage);
   const sendPalMessage = useAppStore((s) => s.sendPalMessage);
@@ -70,7 +72,11 @@ export function MainSheet() {
         hasMoreHistory={Boolean(hasMoreHistory[convKey])}
         loadingHistory={Boolean(loadingHistory[convKey])}
         onLoadOlder={() => void loadOlderHistory(pal?.id)}
-        emptyHint={isPal ? `给「${title}」发句话开始任务` : "向 Palo 说点什么"}
+        emptyHint={
+          isPal
+            ? t("chat.emptyPal", { name: title })
+            : t("chat.emptyAssistant", { name: title })
+        }
         onSend={(text, opts) =>
           isPal && pal
             ? sendPalMessage(pal.id, text, opts)

@@ -69,15 +69,17 @@ function sameDay(a: number, b: number): boolean {
   );
 }
 
-function formatDividerLabel(ts: number): string {
+function formatDividerLabel(ts: number, lang: "zh" | "en"): string {
   const now = Date.now();
   const time = formatTime(ts);
-  if (sameDay(ts, now)) return `今天 ${time}`;
+  if (sameDay(ts, now)) return lang === "en" ? `Today ${time}` : `今天 ${time}`;
   const yesterday = new Date(now);
   yesterday.setDate(yesterday.getDate() - 1);
-  if (sameDay(ts, yesterday.getTime())) return `昨天 ${time}`;
+  if (sameDay(ts, yesterday.getTime())) return lang === "en" ? `Yesterday ${time}` : `昨天 ${time}`;
   const d = new Date(ts);
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${time}`;
+  return lang === "en"
+    ? `${d.getMonth() + 1}/${d.getDate()} ${time}`
+    : `${d.getMonth() + 1}月${d.getDate()}日 ${time}`;
 }
 
 function canRewindMessage(msg: ChatMessage, palId?: string): boolean {
@@ -123,6 +125,7 @@ const MessageHoverActions = React.memo(function MessageHoverActions({
 }) {
   const setReplyDraft = useAppStore((s) => s.setReplyDraft);
   const setRewindTarget = useAppStore((s) => s.setRewindTarget);
+  const { t } = useI18n();
   const [copied, setCopied] = React.useState(false);
 
   const rewindable = canRewindMessage(msg, palId);
@@ -152,8 +155,8 @@ const MessageHoverActions = React.memo(function MessageHoverActions({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="复制消息"
-        title="复制"
+        aria-label={t("chat.copyMsg")}
+        title={t("chat.copyMsg")}
         onClick={handleCopy}
         className="h-5 w-5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
       >
@@ -167,8 +170,8 @@ const MessageHoverActions = React.memo(function MessageHoverActions({
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="引用回复"
-        title="引用回复"
+        aria-label={t("chat.replyMsg")}
+        title={t("chat.replyMsg")}
         onClick={handleReply}
         className="h-5 w-5 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
       >
@@ -179,8 +182,8 @@ const MessageHoverActions = React.memo(function MessageHoverActions({
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label="回到这里重来"
-          title="回到这里重来"
+          aria-label={t("chat.rewindMsg")}
+          title={t("chat.rewindMsg")}
           onClick={() => setRewindTarget(convKey, msg)}
           className="h-5 w-5 text-[var(--ink-tertiary)] hover:text-[var(--accent)]"
         >
@@ -220,10 +223,11 @@ const MessageRow = React.memo(function MessageRow({
   question,
   onReplyJump,
 }: MessageRowProps) {
+  const { lang, t } = useI18n();
   const divider = showDivider ? (
     <div className="flex justify-center py-1">
       <span className="rounded-full bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
-        {formatDividerLabel(msg.ts)}
+        {formatDividerLabel(msg.ts, lang)}
       </span>
     </div>
   ) : null;
@@ -400,14 +404,14 @@ const MessageRow = React.memo(function MessageRow({
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px]/[16px] font-medium text-[var(--accent)]">
               <Sparkles className="size-3 shrink-0" />
               {msg.from.toLowerCase() === "palo"
-                ? "Palo 转来的"
-                : `来自 ${msg.from}`}
+                ? t("chat.fromPalo")
+                : t("chat.fromPeer", { name: msg.from })}
             </span>
           )}
           {msg.forwardedTo && (
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px]/[16px] font-medium text-[var(--ink-secondary)]">
               <ArrowRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
-              发给了 {msg.forwardedTo}
+              {t("chat.forwardedTo", { name: msg.forwardedTo })}
             </span>
           )}
         </div>

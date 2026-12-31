@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n";
 import type { ChatMessage } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
@@ -15,6 +16,7 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
   const searchConversation = useAppStore((s) => s.searchConversation);
   const jumpToMessage = useAppStore((s) => s.jumpToMessage);
   const setChatSearchOpen = useAppStore((s) => s.setChatSearchOpen);
+  const { t } = useI18n();
 
   const [query, setQuery] = React.useState("");
   const [matches, setMatches] = React.useState<ChatMessage[]>([]);
@@ -84,7 +86,7 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="搜索当前对话…"
+        placeholder={t("chat.searchPlaceholder")}
         className="h-7 min-w-0 flex-1 border-0 bg-transparent text-[13px]/[20px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none"
       />
       {query.trim() && (
@@ -93,14 +95,14 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
             ? "…"
             : matches.length > 0
               ? `${activeIdx + 1} / ${matches.length}`
-              : "无结果"}
+              : t("chat.searchNoResult")}
         </span>
       )}
       <Button
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="上一条匹配"
+        aria-label={t("chat.searchPrev")}
         disabled={matches.length === 0}
         onClick={() => move(-1)}
         className="h-6 w-6 text-[var(--ink-secondary)]"
@@ -111,7 +113,7 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="下一条匹配"
+        aria-label={t("chat.searchNext")}
         disabled={matches.length === 0}
         onClick={() => move(1)}
         className="h-6 w-6 text-[var(--ink-secondary)]"
@@ -122,7 +124,7 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="关闭搜索"
+        aria-label={t("chat.searchClose")}
         onClick={() => setChatSearchOpen(false)}
         className="h-6 w-6 text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
       >

@@ -18,7 +18,7 @@ import { TopBar } from "@/components/TopBar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceDragCapsule } from "@/components/WorkspaceDragCapsule";
 import { WorkspaceSplitView } from "@/components/WorkspaceSplitView";
-import { resolveLang } from "@/i18n";
+import { resolveLang, translate } from "@/i18n";
 import { formatDocumentTitle } from "@/lib/notifications";
 import {
   DEFAULT_INSPECTOR_WIDTH,
@@ -235,12 +235,16 @@ export function App() {
       ? workspaces.find((w) => w.id === activeView.workspaceId)
       : undefined;
 
+  const lang = resolveLang(settings?.language);
+
   if (!ready) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[var(--bg-chrome)]">
         <div className="flex flex-col items-center gap-3">
           <PaloMark size={40} />
-          <p className="text-[13px]/[20px] text-[var(--ink-tertiary)]">正在连接 Palo 工作台…</p>
+          <p className="text-[13px]/[20px] text-[var(--ink-tertiary)]">
+            {translate(lang, "app.connecting")}
+          </p>
         </div>
       </div>
     );
@@ -261,7 +265,7 @@ export function App() {
                 min={MIN_SIDEBAR_WIDTH}
                 max={maxSidebar}
                 defaultValue={DEFAULT_SIDEBAR_WIDTH}
-                label="调整左侧边栏宽度"
+                label={translate(lang, "app.resizeLeft")}
                 onChange={setSidebarWidth}
                 onReset={resetSidebarWidth}
               />
@@ -311,7 +315,7 @@ export function App() {
                 min={MIN_INSPECTOR_WIDTH}
                 max={maxInspector}
                 defaultValue={DEFAULT_INSPECTOR_WIDTH}
-                label="调整右侧边栏宽度"
+                label={translate(lang, "app.resizeRight")}
                 onChange={setInspectorWidth}
                 onReset={resetInspectorWidth}
               />

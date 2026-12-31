@@ -281,8 +281,16 @@ export const MarkdownContent = React.memo(function MarkdownContent({
           tbody: ({ children }) => (
             <tbody className="divide-y divide-[var(--divider-soft)]">{children}</tbody>
           ),
-          th: ({ children }) => <th className="px-3 py-1.5">{children}</th>,
-          td: ({ children }) => <td className="px-3 py-1.5">{children}</td>,
+          th: ({ children }) => <th className="px-3 py-1.5 whitespace-nowrap">{children}</th>,
+          td: ({ children }) => {
+            const isShort =
+              typeof children === "string" && children.trim().length <= 6;
+            return (
+              <td className={cn("px-3 py-1.5", isShort && "whitespace-nowrap")}>
+                {children}
+              </td>
+            );
+          },
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children }) => {
             const raw = String(children ?? "");

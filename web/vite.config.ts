@@ -73,6 +73,15 @@ function manualChunks(id: string): string | undefined {
     return "icons-vendor";
   }
 
+  if (
+    id.includes("/node_modules/zustand/") ||
+    id.includes("/node_modules/clsx/") ||
+    id.includes("/node_modules/tailwind-merge/") ||
+    id.includes("/node_modules/class-variance-authority/")
+  ) {
+    return "state-vendor";
+  }
+
   return undefined;
 }
 

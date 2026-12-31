@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useI18n, type MessageKey } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type {
   Approval,
@@ -26,15 +27,18 @@ import type {
 } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
-function relativeAge(ts: number): string {
+function relativeAge(
+  ts: number,
+  t: (k: MessageKey, p?: Record<string, string | number>) => string,
+): string {
   if (!ts) return "";
   const diff = Math.max(0, Date.now() - ts);
   const min = Math.floor(diff / 60_000);
-  if (min < 1) return "刚刚";
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 1) return t("pending.justNow");
+  if (min < 60) return t("pending.minsAgo", { n: min });
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr} 小时前`;
-  return `${Math.floor(hr / 24)} 天前`;
+  if (hr < 24) return t("pending.hoursAgo", { n: hr });
+  return t("pending.daysAgo", { n: Math.floor(hr / 24) });
 }
 
 function shortCwd(cwd: string): string {
@@ -68,10 +72,11 @@ export function PendingCardShell({
   children,
   actions,
 }: PendingCardShellProps) {
+  const { t } = useI18n();
   const [bgExpanded, setBgExpanded] = React.useState(false);
-  const age = createdAt ? relativeAge(createdAt) : "";
+  const age = createdAt ? relativeAge(createdAt, t) : "";
   const headerParts = [who || "Palo"];
-  if (blocking) headerParts.push("卡着它");
+  if (blocking) headerParts.push(t("pending.blocking"));
   if (age) headerParts.push(age);
 
   const isLongBg = Boolean(background && background.length > 90);
@@ -113,11 +118,11 @@ export function PendingCardShell({
             >
               {bgExpanded ? (
                 <>
-                  收起 <ChevronUp className="size-3" />
+                  {t("pending.collapse")} <ChevronUp className="size-3" />
                 </>
               ) : (
                 <>
-                  展开 <ChevronDown className="size-3" />
+                  {t("pending.expand")} <ChevronDown className="size-3" />
                 </>
               )}
             </button>
@@ -215,6 +220,7 @@ export function ApprovalCard({
   const [noteOpen, setNoteOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [cmdExpanded, setCmdExpanded] = React.useState(false);
+  const { t } = useI18n();
   const [working, setWorking] = React.useState(false);
 
   const isLongCmd = approval.detail.split("\n").length > 6 || approval.detail.length > 260;
@@ -223,11 +229,11 @@ export function ApprovalCard({
     const label =
       approval.status === "allowed"
         ? approval.remembered
-          ? "已允许（同类放行）"
-          : "已允许"
+          ? t("pending.approvedAlways")
+          : t("pending.approved")
         : approval.status === "denied"
-          ? "已拒绝"
-          : "已过期";
+          ? t("pending.denied")
+          : t("pending.expired");
     const summary = approval.note
       ? `${label}：${approval.title} · ${approval.note}`
       : `${label}：${approval.title}`;
@@ -263,7 +269,7 @@ export function ApprovalCard({
       who={approval.source?.name ?? "Palo"}
       blocking
       createdAt={approval.createdAt}
-      title={approval.title || "需要你点个头"}
+      title={approval.title || t("pending.approvalDefaultTitle")}
       background={approval.reason}
       compact={compact}
       actions={
@@ -273,7 +279,7 @@ export function ApprovalCard({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="附言（可选，会随决定发给 agent）"
+              placeholder={t("pending.notePlaceholder")}
               className="h-8 text-[12px]/[18px]"
             />
           )}
@@ -284,7 +290,7 @@ export function ApprovalCard({
               onClick={() => void decide(true, false)}
             >
               <Check className="size-3.5" />
-              允许
+              {t("pending.allow")}
             </Button>
             <Button
               size={compact ? "xs" : "sm"}
@@ -294,7 +300,7 @@ export function ApprovalCard({
               onClick={() => void decide(false, false)}
             >
               <X className="size-3.5" />
-              拒绝
+              {t("pending.deny")}
             </Button>
             {approval.suggestedScope && (
               <Button
@@ -304,14 +310,14 @@ export function ApprovalCard({
                 onClick={() => void decide(true, true)}
                 className="text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                以后都允许
+                {t("pending.allowAlways")}
               </Button>
             )}
             <Button
               size="icon-xs"
               variant={noteOpen ? "soft" : "ghost"}
-              aria-label="添加附言"
-              title="添加附言"
+              aria-label={t("pending.addNote")}
+              title={t("pending.addNote")}
               onClick={() => setNoteOpen((v) => !v)}
               className="ml-auto text-[var(--ink-tertiary)]"
             >
@@ -320,7 +326,7 @@ export function ApprovalCard({
           </div>
           {approval.suggestedScope && (
             <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
-              同类范围：{approval.suggestedScope}
+              {t("pending.scopePrefix")}{approval.suggestedScope}
             </p>
           )}
         </div>
@@ -342,7 +348,7 @@ export function ApprovalCard({
               onClick={() => setCmdExpanded((v) => !v)}
               className="mt-1 cursor-pointer text-[11px]/[16px] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
             >
-              {cmdExpanded ? "收起" : "展开全部"}
+              {cmdExpanded ? t("pending.collapse") : t("pending.expandAll")}
             </button>
           )}
         </div>
@@ -350,7 +356,7 @@ export function ApprovalCard({
       {approval.careful && (
         <div className="inline-flex items-center gap-1.5 text-[12px]/[16px] text-[var(--status-waiting)]">
           <ShieldAlert className="size-3.5 shrink-0" />
-          <span>这一步需要你仔细看一下。</span>
+          <span>{t("pending.dangerHint")}</span>
         </div>
       )}
     </PendingCardShell>
@@ -365,6 +371,7 @@ export function QuestionCard({
   compact?: boolean;
 }) {
   const answerQuestion = useAppStore((s) => s.answerQuestion);
+  const { t } = useI18n();
   const [picked, setPicked] = React.useState<Record<number, string[]>>({});
   const [otherOn, setOtherOn] = React.useState<Record<number, boolean>>({});
   const [otherText, setOtherText] = React.useState<Record<number, string>>({});
@@ -373,7 +380,7 @@ export function QuestionCard({
   const single = question.items.length === 1;
   const title = single
     ? question.items[0]?.question ?? ""
-    : `想问你 ${question.items.length} 个问题`;
+    : t("pending.questionTitle", { n: question.items.length });
 
   if (question.status !== "pending") {
     const answers = question.items
@@ -477,8 +484,8 @@ export function QuestionCard({
   const singleBg = singleItem
     ? singleItem.multiSelect
       ? singleItem.header
-        ? `${singleItem.header} · 可多选`
-        : "可多选"
+        ? `${singleItem.header} · ${t("pending.multiSelect")}`
+        : t("pending.multiSelect")
       : singleItem.header
     : undefined;
 
@@ -497,7 +504,7 @@ export function QuestionCard({
             disabled={working || answeredCount === 0}
             onClick={() => void submit(false)}
           >
-            发送{!single && answeredCount > 0 ? `（${answeredCount}/${question.items.length}）` : ""}
+            {t("pending.send")}{!single && answeredCount > 0 ? ` (${answeredCount}/${question.items.length})` : ""}
           </Button>
           <Button
             size={compact ? "xs" : "sm"}
@@ -506,7 +513,7 @@ export function QuestionCard({
             className="bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
             onClick={() => void submit(true)}
           >
-            {single ? "跳过" : "全部跳过"}
+            {single ? t("pending.skip") : t("pending.skipAll")}
           </Button>
         </div>
       }
@@ -521,7 +528,7 @@ export function QuestionCard({
                 <div>
                   {(item.header || item.multiSelect) && (
                     <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
-                      {[item.header, item.multiSelect ? "可多选" : null]
+                      {[item.header, item.multiSelect ? t("pending.multiSelect") : null]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
@@ -596,7 +603,7 @@ export function QuestionCard({
                     ) : (
                       <Circle className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
                     )}
-                    <span>其他…</span>
+                    <span>{t("pending.other")}</span>
                   </button>
                   {isOther && (
                     <Input
@@ -606,7 +613,7 @@ export function QuestionCard({
                       onChange={(e) =>
                         setOtherText((prev) => ({ ...prev, [idx]: e.target.value }))
                       }
-                      placeholder="说说你的想法…"
+                      placeholder={t("pending.otherPlaceholder")}
                       className="h-8 ml-6 w-[calc(100%-1.5rem)] text-[12px]/[18px]"
                     />
                   )}
@@ -631,6 +638,7 @@ export function HelperProposalCard({
 }) {
   const decideHelper = useAppStore((s) => s.decideHelper);
   const selectPal = useAppStore((s) => s.selectPal);
+  const { t } = useI18n();
   const [working, setWorking] = React.useState(false);
 
   if (proposal.status !== "pending") {
@@ -675,7 +683,7 @@ export function HelperProposalCard({
             disabled={working}
             onClick={() => void run("create")}
           >
-            开吧
+            {t("pending.helperOpen")}
           </Button>
           <Button
             size={compact ? "xs" : "sm"}
@@ -684,19 +692,19 @@ export function HelperProposalCard({
             className="bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
             onClick={() => void run("discard")}
           >
-            不用
+            {t("pending.decline")}
           </Button>
         </div>
       }
     >
       <div className="space-y-0.5 text-[12px]/[18px]">
         <p className="text-[var(--ink-secondary)]">
-          <span className="text-[var(--ink-tertiary)]">名字：</span>
+          <span className="text-[var(--ink-tertiary)]">{t("pending.nameLabel")}</span>
           <span className="font-medium text-[var(--ink-primary)]">{proposal.name}</span>
         </p>
         {proposal.cwd && (
           <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
-            目录：{shortCwd(proposal.cwd)}
+            {t("pending.dirLabel")}{shortCwd(proposal.cwd)}
           </p>
         )}
       </div>
@@ -713,6 +721,7 @@ export function PalAdoptCard({
 }) {
   const decideHelper = useAppStore((s) => s.decideHelper);
   const selectPal = useAppStore((s) => s.selectPal);
+  const { t } = useI18n();
   const [working, setWorking] = React.useState(false);
 
   if (proposal.status !== "pending" && proposal.status !== "failed") {
@@ -747,8 +756,8 @@ export function PalAdoptCard({
   return (
     <PendingCardShell
       who="Palo"
-      title={`接手「${proposal.title}」`}
-      background="接过来以后，它在这里接着聊。"
+      title={`「${proposal.title}」`}
+      background={t("pending.adoptDesc")}
       compact={compact}
       error={proposal.status === "failed" ? proposal.note : null}
       actions={
@@ -758,7 +767,7 @@ export function PalAdoptCard({
             disabled={working}
             onClick={() => void run("adopt")}
           >
-            接手
+            {t("pending.adopt")}
           </Button>
           <Button
             size={compact ? "xs" : "sm"}
@@ -767,14 +776,14 @@ export function PalAdoptCard({
             className="bg-[var(--bg-hover)] hover:bg-[var(--bg-active)]"
             onClick={() => void run("discard")}
           >
-            不用
+            {t("pending.decline")}
           </Button>
         </div>
       }
     >
       {proposal.cwd && (
         <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
-          目录：{shortCwd(proposal.cwd)}
+          {t("pending.dirLabel")}{shortCwd(proposal.cwd)}
         </p>
       )}
     </PendingCardShell>
@@ -790,6 +799,7 @@ export function GenericPendingCard({
 }) {
   const answerPending = useAppStore((s) => s.answerPending);
   const updatePending = useAppStore((s) => s.updatePending);
+  const { t } = useI18n();
   const [typing, setTyping] = React.useState(false);
   const [draft, setDraft] = React.useState("");
   const [working, setWorking] = React.useState(false);
@@ -839,7 +849,7 @@ export function GenericPendingCard({
       actions={
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            {(item.options ?? ["知道了"]).map((opt, idx) => (
+            {(item.options ?? [t("pending.gotIt")]).map((opt, idx) => (
               <Button
                 key={opt}
                 size="xs"
@@ -862,7 +872,7 @@ export function GenericPendingCard({
               onClick={() => setTyping((v) => !v)}
               className="text-[var(--ink-secondary)]"
             >
-              其他…
+              {t("pending.other")}
             </Button>
             <div className="ml-auto flex items-center gap-1">
               {canLater && (
@@ -873,7 +883,7 @@ export function GenericPendingCard({
                   onClick={() => void updatePending(item.id, "later")}
                   className="text-[var(--ink-tertiary)] hover:text-[var(--accent)]"
                 >
-                  以后再说
+                  {t("pending.later")}
                 </Button>
               )}
               <Button
@@ -883,7 +893,7 @@ export function GenericPendingCard({
                 onClick={() => void updatePending(item.id, "ignore")}
                 className="text-[var(--ink-tertiary)]"
               >
-                忽略
+                {t("pending.dismiss")}
               </Button>
             </div>
           </div>
@@ -901,13 +911,13 @@ export function GenericPendingCard({
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="写你的回答…"
+                placeholder={t("pending.answerPlaceholder")}
                 className="h-8 flex-1 text-[12px]/[18px]"
               />
               <Button
                 type="submit"
                 size="icon-sm"
-                aria-label="发送回答"
+                aria-label={t("pending.sendAnswer")}
                 disabled={!draft.trim() || working}
               >
                 <ArrowUp className="size-3.5" />

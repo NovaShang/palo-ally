@@ -759,7 +759,7 @@ export function Sidebar({
                           <Button
                             variant="ghost"
                             size="icon-xs"
-                            aria-label={isExpanded ? "收起工作区" : "展开工作区"}
+                            aria-label={isExpanded ? t("sidebar.collapseWs") : t("sidebar.expandWs")}
                             onClick={(e) => e.stopPropagation()}
                             className="size-5 text-[var(--ink-tertiary)] hover:bg-[var(--bg-active)]"
                           >

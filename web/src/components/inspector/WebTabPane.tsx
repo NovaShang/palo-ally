@@ -13,6 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 
 function normalizeUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -42,6 +43,7 @@ export function WebTabPane({
   tabIndex: number;
   onNavigate: (index: number, patch: { url: string; title: string }) => void;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = React.useState(url);
   const [reloadTick, setReloadTick] = React.useState(0);
   const [copied, setCopied] = React.useState(false);
@@ -53,7 +55,10 @@ export function WebTabPane({
   const commitUrl = (raw: string) => {
     const normalized = normalizeUrl(raw);
     setDraft(normalized);
-    onNavigate(tabIndex, { url: normalized, title: hostLabel(normalized) });
+    onNavigate(tabIndex, {
+      url: normalized,
+      title: normalized ? hostLabel(normalized) : t("web.newTitle"),
+    });
   };
 
   const handleCopy = async () => {
@@ -79,14 +84,14 @@ export function WebTabPane({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="刷新网页"
+              aria-label={t("web.refresh")}
               disabled={!url}
               onClick={() => setReloadTick((t) => t + 1)}
             >
               <RefreshCw className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>刷新</TooltipContent>
+          <TooltipContent>{t("web.refresh")}</TooltipContent>
         </Tooltip>
 
         <div className="relative min-w-0 flex-1">
@@ -96,7 +101,7 @@ export function WebTabPane({
             data-slot="web-tab-address"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="输入网址，例如 http://localhost:5173"
+            placeholder={t("web.placeholder")}
             className="h-8 pl-8 text-[12px]/[18px]"
           />
         </div>
@@ -107,7 +112,7 @@ export function WebTabPane({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="拷贝网址"
+              aria-label={t("web.copyUrl")}
               disabled={!url}
               onClick={() => void handleCopy()}
             >
@@ -118,7 +123,7 @@ export function WebTabPane({
               )}
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{copied ? "已拷贝" : "拷贝网址"}</TooltipContent>
+          <TooltipContent>{copied ? t("web.copied") : t("web.copyUrl")}</TooltipContent>
         </Tooltip>
 
         <Tooltip>
@@ -127,14 +132,14 @@ export function WebTabPane({
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="在新标签页打开"
+              aria-label={t("web.openExternal")}
               disabled={!url}
               onClick={() => url && window.open(url, "_blank", "noopener,noreferrer")}
             >
               <ExternalLink className="size-3.5" />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>新标签页打开</TooltipContent>
+          <TooltipContent>{t("web.openExternal")}</TooltipContent>
         </Tooltip>
       </form>
 
@@ -155,10 +160,10 @@ export function WebTabPane({
           </div>
           <div className="space-y-1">
             <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
-              在右侧栏打开网页
+              {t("web.emptyTitle")}
             </p>
             <p className="text-[12px]/[16px] text-[var(--ink-tertiary)]">
-              切换其他标签时不会重载；部分外部站点可能限制内嵌浏览。
+              {t("web.emptyDesc")}
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-1.5 pt-1">

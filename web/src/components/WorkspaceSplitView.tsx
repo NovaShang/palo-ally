@@ -13,6 +13,7 @@ import {
   Rows2,
   X,
 } from "lucide-react";
+import { ChatSearchBar } from "@/components/chat/ChatSearchBar";
 import { ConversationSurface } from "@/components/ConversationSurface";
 import { PaloMark } from "@/components/PaloMark";
 import {
@@ -427,6 +428,7 @@ function ChatPaneLeaf({
     isPalo ? s.streaming.assistant?.text : s.streaming[sessionId]?.text,
   );
   const convKey = isPalo ? "assistant" : sessionId;
+  const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
   const status = useAppStore((s) => s.status);
   const settings = useAppStore((s) => s.settings);
   const hasMoreHistory = useAppStore((s) => s.hasMoreHistory[convKey] ?? false);
@@ -643,6 +645,12 @@ function ChatPaneLeaf({
           </div>
         </header>
 
+        {chatSearchOpen && isActive && (
+          <div className="pointer-events-none absolute top-[44px] right-3 left-3 z-30 flex justify-center">
+            <ChatSearchBar palId={isPalo ? undefined : pal?.id} />
+          </div>
+        )}
+
         <ConversationSurface
           convKey={convKey}
           palId={isPalo ? undefined : sessionId}
@@ -789,6 +797,17 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
     activePaneId && leaves.includes(activePaneId) ? activePaneId : leaves[0];
   const effectiveZoomId =
     zoomedPaneId && leaves.includes(zoomedPaneId) ? zoomedPaneId : null;
+  const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
+
+  // If search is opened while a document leaf is focused, focus the first chat leaf
+  React.useEffect(() => {
+    if (!chatSearchOpen) return;
+    if (effectiveActiveId && !isDocumentLeaf(effectiveActiveId)) return;
+    const firstChat = leaves.find((id) => !isDocumentLeaf(id));
+    if (firstChat) {
+      setActivePane(workspace.id, firstChat);
+    }
+  }, [chatSearchOpen, effectiveActiveId, leaves, setActivePane, workspace.id]);
 
   const columns = React.useMemo(
     () => extractTopColumns(displayTree),

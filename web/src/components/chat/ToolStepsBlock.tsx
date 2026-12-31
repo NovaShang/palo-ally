@@ -20,6 +20,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/i18n";
 import type { TaskActivity } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
 
@@ -110,8 +111,9 @@ export function ToolStepsBlock({
     task?.status === "failed" || steps.some((s) => s.status === "error");
   const isStopped = task?.status === "stopped";
 
+  const { t } = useI18n();
   const displayTitle =
-    title ?? task?.title ?? (steps.length > 0 ? summarizeSteps(steps) : "执行过程");
+    title ?? task?.title ?? (steps.length > 0 ? summarizeSteps(steps) : t("steps.defaultTitle"));
 
   return (
     <Collapsible
@@ -141,7 +143,7 @@ export function ToolStepsBlock({
                 variant="secondary"
                 className="bg-[var(--bg-sheet)]/80 px-1.5 py-0 text-[11px]/[16px] font-normal tabular-nums text-[var(--ink-tertiary)]"
               >
-                {stepCount} 步
+                {t("steps.count", { n: stepCount })}
               </Badge>
             )}
             <ChevronRight
@@ -162,7 +164,7 @@ export function ToolStepsBlock({
             className="h-6 gap-1 px-2 text-[11px]/[16px] text-[var(--ink-tertiary)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
           >
             <Square className="size-2.5 fill-current" />
-            停止
+            {t("steps.stop")}
           </Button>
         )}
       </div>
@@ -181,11 +183,11 @@ export function ToolStepsBlock({
           {loading ? (
             <div className="flex items-center gap-2 px-1 py-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
               <Loader2 className="size-3.5 animate-spin" />
-              正在读取执行记录…
+              {t("steps.loading")}
             </div>
           ) : steps.length === 0 ? (
             <p className="px-1 py-1 text-[12px]/[18px] text-[var(--ink-tertiary)]">
-              暂无详细步骤
+              {t("steps.empty")}
             </p>
           ) : (
             steps.map((step, idx) => {
@@ -199,7 +201,7 @@ export function ToolStepsBlock({
                   <div className="flex items-center gap-2 text-[12px]/[18px]">
                     <Icon className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
                     <span className="font-medium text-[var(--ink-primary)]">
-                      {step.label || step.tool || "步骤"}
+                      {step.label || step.tool || t("steps.stepFallback")}
                     </span>
                     {step.status === "running" && (
                       <Loader2 className="size-3 animate-spin text-[var(--status-working)]" />
