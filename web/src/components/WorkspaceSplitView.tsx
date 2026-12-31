@@ -240,11 +240,11 @@ function DocumentPaneCard({
             )}
           >
             <FileCode2 className="size-3.5 shrink-0 text-[var(--accent)]" />
-            <span className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">
+            <span className="truncate text-[12px]/[18px] font-semibold text-[var(--ink-primary)]">
               {title}
             </span>
             {cached?.path && (
-              <span className="hidden truncate font-mono text-[10px] text-[var(--ink-tertiary)] xl:inline">
+              <span className="hidden truncate font-mono text-[10px]/[14px] text-[var(--ink-tertiary)] xl:inline">
                 {cached.path}
               </span>
             )}
@@ -256,7 +256,7 @@ function DocumentPaneCard({
                 variant="secondary"
                 size="xs"
                 onClick={() => toggleZoomPane(workspace.id, leafId)}
-                className="h-6 gap-1 px-2 text-[11px]"
+                className="h-6 gap-1 px-2 text-[11px]/[16px]"
               >
                 <Minimize2 className="size-3" />
                 还原分屏
@@ -337,21 +337,21 @@ function DocumentPaneCard({
 
         <div className="soft-scroll min-h-0 flex-1 overflow-auto px-3.5 pb-3.5 pt-1">
           {loading ? (
-            <div className="flex h-full items-center justify-center text-[12px] text-[var(--ink-tertiary)]">
+            <div className="flex h-full items-center justify-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
               正在读取文档…
             </div>
           ) : cached ? (
             cached.binary && !cached.mediaType.startsWith("image/") ? (
-              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px] text-[var(--ink-secondary)]">
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px]/[18px] text-[var(--ink-secondary)]">
                 <p className="font-semibold text-[var(--ink-primary)]">无法直接预览二进制文件</p>
-                <p className="font-mono text-[11px] text-[var(--ink-tertiary)]">
+                <p className="font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   {cached.mediaType}
                 </p>
               </div>
             ) : cached.truncated && !cached.content ? (
-              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px] text-[var(--ink-secondary)]">
+              <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-[16px] bg-[var(--bg-subtle)]/65 p-6 text-center text-[12px]/[18px] text-[var(--ink-secondary)]">
                 <p className="font-semibold text-[var(--ink-primary)]">文件过大，暂不支持预览</p>
-                <p className="text-[11px] text-[var(--ink-tertiary)]">请使用本地编辑器打开</p>
+                <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">请使用本地编辑器打开</p>
               </div>
             ) : cached.mediaType.startsWith("image/") && cached.content ? (
               <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/65 p-4">
@@ -364,17 +364,17 @@ function DocumentPaneCard({
             ) : (
               <div className="flex min-h-full flex-col gap-2">
                 {cached.truncated && (
-                  <span className="inline-flex w-fit items-center rounded-full bg-[var(--status-waiting)]/15 px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--ink-primary)]">
+                  <span className="inline-flex w-fit items-center rounded-full bg-[var(--status-waiting)]/15 px-2.5 py-0.5 text-[11px]/[16px] font-medium text-[var(--ink-primary)]">
                     已截断 · 只读
                   </span>
                 )}
-                <pre className="rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[12px] leading-[19px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+                <pre className="rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
                   {cached.content}
                 </pre>
               </div>
             )
           ) : (
-            <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+            <div className="flex h-full items-center justify-center rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
               文件已不存在或暂不可读取
             </div>
           )}
@@ -524,11 +524,11 @@ function ChatPaneLeaf({
                 canDrag && "cursor-grab active:cursor-grabbing",
               )}
             >
-              <span className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">
+              <span className="truncate text-[12px]/[18px] font-semibold text-[var(--ink-primary)]">
                 {title}
               </span>
               {pal && (
-                <span className="hidden truncate font-mono text-[10px] text-[var(--ink-tertiary)] xl:inline">
+                <span className="hidden truncate font-mono text-[10px]/[14px] text-[var(--ink-tertiary)] xl:inline">
                   {pal.cwd.split("/").pop()}
                 </span>
               )}
@@ -541,7 +541,7 @@ function ChatPaneLeaf({
                 variant="secondary"
                 size="xs"
                 onClick={() => toggleZoomPane(workspace.id, sessionId)}
-                className="h-6 gap-1 px-2 text-[11px]"
+                className="h-6 gap-1 px-2 text-[11px]/[16px]"
               >
                 <Minimize2 className="size-3" />
                 还原分屏
@@ -1203,7 +1203,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
           data-slot="split-column-switcher"
           className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
         >
-          <span className="shrink-0 px-1 text-[11px] font-medium text-[var(--ink-tertiary)]">
+          <span className="shrink-0 px-1 text-[11px]/[16px] font-medium text-[var(--ink-tertiary)]">
             窄屏折叠 · {visibleColIndices.length}/{columns.length} 列
           </span>
           {columns.map((col, idx) => {
@@ -1220,7 +1220,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
                 data-col-active={isFocused ? "true" : "false"}
                 onClick={() => setActivePane(workspace.id, info.targetId)}
                 className={cn(
-                  "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                  "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px]/[18px] font-medium transition-[background-color,color,box-shadow] duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
                   isFocused
                     ? "bg-[var(--bg-sheet)] text-[var(--ink-primary)] shadow-[var(--shadow-tab)]"
                     : isVisible
@@ -1252,7 +1252,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
       >
         {!displayTree || leaves.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 rounded-[var(--r-sheet)] bg-[var(--bg-sheet)] shadow-[var(--shadow-sheet)]">
-            <p className="text-[13px] text-[var(--ink-tertiary)]">
+            <p className="text-[13px]/[20px] text-[var(--ink-tertiary)]">
               这个工作区还没有分屏面板
             </p>
             <Button size="sm" onClick={() => openCreateDialog("pal", workspace.id)}>
@@ -1387,7 +1387,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
               <div
                 data-slot="drop-preview-lift"
                 aria-hidden="true"
-                className="pointer-events-none absolute z-40 rounded-[var(--r-sheet)] border-[1.5px] border-[var(--accent)]/60 bg-transparent shadow-[var(--shadow-popover)] transition-[left,top,width,height] duration-150 ease-[var(--ease-soft)]"
+                className="pointer-events-none absolute z-40 rounded-[var(--r-sheet)] border border-[var(--accent)]/60 bg-transparent shadow-[var(--shadow-popover)] transition-[left,top,width,height] duration-150 ease-[var(--ease-soft)]"
                 style={{
                   left: dropRect.x + dropRect.width * 0.015,
                   top: dropRect.y + dropRect.height * 0.015,
@@ -1402,7 +1402,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
                 data-slot="drop-preview-edge"
                 data-zone={dropTarget.zone}
                 aria-hidden="true"
-                className="pointer-events-none absolute z-40 rounded-[calc(var(--r-sheet)-6px)] border-[1.5px] border-[var(--accent)]/50 bg-[var(--accent)]/12 transition-[left,top,width,height] duration-150 ease-[var(--ease-soft)]"
+                className="pointer-events-none absolute z-40 rounded-[calc(var(--r-sheet)-6px)] border border-[var(--accent)]/50 bg-[var(--accent)]/12 transition-[left,top,width,height] duration-150 ease-[var(--ease-soft)]"
                 style={{
                   left: dropRect.x + 6,
                   top: dropRect.y + 6,
@@ -1417,7 +1417,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
               <div
                 data-slot="pane-flash"
                 aria-hidden="true"
-                className="pointer-events-none absolute z-40 rounded-[var(--r-sheet)] border-[1.5px] border-[var(--accent)]/65 bg-[var(--accent)]/6 animate-in fade-in-0 duration-150"
+                className="pointer-events-none absolute z-40 rounded-[var(--r-sheet)] border border-[var(--accent)]/65 bg-[var(--accent)]/6 animate-in fade-in-0 duration-150"
                 style={{
                   left: flashRect.x,
                   top: flashRect.y,

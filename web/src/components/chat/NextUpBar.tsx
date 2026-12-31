@@ -53,7 +53,7 @@ export function NextUpBar({ palId, compact = false }: NextUpBarProps) {
       data-slot="next-up-bar"
       className={cn(
         "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-200",
-        compact ? "mx-1 py-1 pr-1.5 pl-3 text-[12px]" : "mx-3 py-1.5 pr-1.5 pl-3.5 text-[13px]",
+        compact ? "mx-1 py-1 pr-1.5 pl-3 text-[12px]/[18px]" : "mx-3 py-1.5 pr-1.5 pl-3.5 text-[13px]/[20px]",
       )}
     >
       <span className="shrink-0 text-[var(--ink-tertiary)]">下一件</span>
@@ -65,7 +65,7 @@ export function NextUpBar({ palId, compact = false }: NextUpBarProps) {
         size="xs"
         data-slot="next-up-start"
         onClick={() => void handleStart()}
-        className="h-6 shrink-0 px-2.5 text-[12px]"
+        className="h-6 shrink-0 px-2.5 text-[12px]/[18px]"
       >
         开始
       </Button>
@@ -76,7 +76,7 @@ export function NextUpBar({ palId, compact = false }: NextUpBarProps) {
           variant="secondary"
           data-slot="next-up-skip"
           onClick={() => skipNextUp(pal.id)}
-          className="h-6 shrink-0 bg-[var(--bg-hover)] px-2.5 text-[12px] hover:bg-[var(--bg-active)]"
+          className="h-6 shrink-0 bg-[var(--bg-hover)] px-2.5 text-[12px]/[18px] hover:bg-[var(--bg-active)]"
         >
           换一件
         </Button>

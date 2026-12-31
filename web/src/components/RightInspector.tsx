@@ -183,7 +183,7 @@ export function RightInspector({ width }: { width?: number }) {
                   data-slot="inspector-dynamic-tab"
                   onClick={() => activateContextTab(index)}
                   className={cn(
-                    "group/dtab inline-flex h-7 max-w-[152px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[11.5px] font-medium transition-colors select-none",
+                    "group/dtab inline-flex h-7 max-w-[152px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full pr-1 pl-2.5 text-[12px]/[16px] font-medium transition-colors select-none",
                     isSelected
                       ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                       : "bg-[var(--bg-subtle)]/80 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",

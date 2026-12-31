@@ -64,7 +64,7 @@ export function ArchivedDialog() {
 
           <div className="soft-scroll max-h-[320px] space-y-1.5 overflow-y-auto pr-0.5">
             {earlierItems.length === 0 ? (
-              <p className="py-8 text-center text-[12px] text-[var(--ink-tertiary)]">
+              <p className="py-8 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                 没有找到匹配的记录
               </p>
             ) : (
@@ -86,20 +86,20 @@ export function ArchivedDialog() {
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                        <p className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                           {item.name}
                         </p>
                         <Badge
                           variant="secondary"
-                          className="px-1.5 py-0 text-[10px] font-medium"
+                          className="px-1.5 py-0 text-[10px]/[14px] font-medium"
                         >
                           {harnessName}
                         </Badge>
-                        <span className="text-[10px] text-[var(--ink-tertiary)]">
+                        <span className="text-[10px]/[14px] text-[var(--ink-tertiary)]">
                           {kindLabel} · {formatRelative(item.at)}
                         </span>
                       </div>
-                      <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+                      <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {item.cwd}
                       </p>
                     </div>

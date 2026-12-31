@@ -76,7 +76,7 @@ export function RewindPanel({
       )}
     >
       <div className="space-y-1">
-        <p className={cn("font-semibold text-[var(--ink-primary)]", compact ? "text-[13px]" : "text-[14px]")}>
+        <p className={cn("font-semibold text-[var(--ink-primary)]", compact ? "text-[13px]/[20px]" : "text-[14px]/[20px]")}>
           回到这里重来？
         </p>
         <p className="text-[12px] leading-[18px] text-[var(--ink-secondary)]">
@@ -88,7 +88,7 @@ export function RewindPanel({
 
       {palId && canRestore === true && (
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[12px] bg-[var(--bg-subtle)]/80 px-3 py-2">
-          <span className="text-[12.5px] font-medium text-[var(--ink-primary)]">
+          <span className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
             代码也恢复到那时
           </span>
           <Switch
@@ -101,12 +101,12 @@ export function RewindPanel({
       )}
 
       {palId && canRestore === false && (
-        <p className="text-[11.5px] text-[var(--ink-tertiary)]">
+        <p className="text-[12px]/[16px] text-[var(--ink-tertiary)]">
           这一步之前的代码没法恢复
         </p>
       )}
 
-      {error && <p className="text-[11.5px] text-[var(--status-danger)]">{error}</p>}
+      {error && <p className="text-[12px]/[16px] text-[var(--status-danger)]">{error}</p>}
 
       <div className="flex items-center justify-end gap-2">
         <Button

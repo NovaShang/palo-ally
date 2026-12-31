@@ -214,10 +214,10 @@ export function PairingDialog() {
                     <Laptop className="size-4 text-[var(--accent)]" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                    <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                       本机 PaloAlly 服务已运行
                     </p>
-                    <p className="truncate text-[11px] text-[var(--ink-secondary)]">
+                    <p className="truncate text-[11px]/[16px] text-[var(--ink-secondary)]">
                       经回环通道直连 host.sock，免配对、不经过 Relay
                     </p>
                   </div>
@@ -236,10 +236,10 @@ export function PairingDialog() {
             )}
 
             <form onSubmit={(e) => void handleDirectSubmit(e)} className="space-y-3">
-              <div className="space-y-1.5 rounded-[18px] bg-[var(--bg-subtle)]/80 p-3 text-[12px] text-[var(--ink-secondary)]">
+              <div className="space-y-1.5 rounded-[18px] bg-[var(--bg-subtle)]/80 p-3 text-[12px]/[18px] text-[var(--ink-secondary)]">
                 <p>
                   在主机终端运行{" "}
-                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]">
+                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px]/[16px] text-[var(--ink-primary)]">
                     paloally pair --direct
                   </code>{" "}
                   获取 6 位配对码，全程不经过云端 Relay（需主机支持直连配对）。
@@ -249,7 +249,7 @@ export function PairingDialog() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="direct-addr-input"
-                  className="text-[12px] font-semibold text-[var(--ink-secondary)]"
+                  className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]"
                 >
                   主机地址（IP:端口）
                 </label>
@@ -264,7 +264,7 @@ export function PairingDialog() {
                       setProbeError(null);
                     }}
                     placeholder="127.0.0.1:47820"
-                    className="h-9 flex-1 font-mono text-[12px]"
+                    className="h-9 flex-1 font-mono text-[12px]/[18px]"
                   />
                   <Button
                     type="button"
@@ -284,21 +284,21 @@ export function PairingDialog() {
               {probeInfo && (
                 <div
                   data-slot="direct-probe-preview"
-                  className="space-y-1 rounded-[14px] bg-[var(--accent-soft)]/70 px-3 py-2 text-[11.5px]"
+                  className="space-y-1 rounded-[14px] bg-[var(--accent-soft)]/70 px-3 py-2 text-[12px]/[16px]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--ink-primary)]">
                       <CheckCircle2 className="size-3.5 shrink-0 text-[var(--accent)]" />
                       <span className="truncate">{probeInfo.hostName}</span>
                     </span>
-                    <Badge variant="success" className="shrink-0 px-1.5 py-0 text-[10px]">
+                    <Badge variant="success" className="shrink-0 px-1.5 py-0 text-[10px]/[14px]">
                       跳过 Relay
                     </Badge>
                   </div>
-                  <p className="truncate font-mono text-[10.5px] text-[var(--ink-secondary)]">
+                  <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-secondary)]">
                     主机：{probeInfo.daemonId} · :{probeInfo.port}
                   </p>
-                  <p className="flex items-center gap-1 truncate font-mono text-[10.5px] text-[var(--ink-tertiary)]">
+                  <p className="flex items-center gap-1 truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                     <ShieldCheck className="size-3 shrink-0" />
                     {probeInfo.hostFingerprint}
                   </p>
@@ -306,7 +306,7 @@ export function PairingDialog() {
               )}
 
               {probeError && (
-                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[11.5px] text-[var(--status-danger)]">
+                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px]/[16px] text-[var(--status-danger)]">
                   <AlertCircle className="size-3.5 shrink-0" />
                   <span>{probeError}</span>
                 </div>
@@ -316,7 +316,7 @@ export function PairingDialog() {
                 <div className="space-y-1">
                   <label
                     htmlFor="direct-code-input"
-                    className="text-[11.5px] font-medium text-[var(--ink-secondary)]"
+                    className="text-[12px]/[16px] font-medium text-[var(--ink-secondary)]"
                   >
                     6 位直连配对码
                   </label>
@@ -334,7 +334,7 @@ export function PairingDialog() {
                 <div className="space-y-1">
                   <label
                     htmlFor="direct-label-input"
-                    className="text-[11.5px] font-medium text-[var(--ink-secondary)]"
+                    className="text-[12px]/[16px] font-medium text-[var(--ink-secondary)]"
                   >
                     设备名称
                   </label>
@@ -349,7 +349,7 @@ export function PairingDialog() {
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px] text-[var(--status-danger)]">
+                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px]/[18px] text-[var(--status-danger)]">
                   <AlertCircle className="size-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -400,32 +400,32 @@ export function PairingDialog() {
 
           {/* TAB 2: Relay / Link */}
           <TabsContent value="relay" className="space-y-3">
-            <div className="space-y-1.5 rounded-[18px] bg-[var(--bg-subtle)]/80 p-3 text-[12px] text-[var(--ink-secondary)]">
+            <div className="space-y-1.5 rounded-[18px] bg-[var(--bg-subtle)]/80 p-3 text-[12px]/[18px] text-[var(--ink-secondary)]">
               <div className="flex items-start gap-2">
                 <Badge
                   variant="secondary"
-                  className="mt-0.5 h-4 min-w-4 justify-center px-1 text-[10px]"
+                  className="mt-0.5 h-4 min-w-4 justify-center px-1 text-[10px]/[14px]"
                 >
                   1
                 </Badge>
                 <span>
                   在主机终端运行{" "}
-                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]">
+                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px]/[16px] text-[var(--ink-primary)]">
                     paloally pair
                   </code>
-                  （加 <code className="font-mono text-[11px]">--direct</code> 可跳过 Relay）
+                  （加 <code className="font-mono text-[11px]/[16px]">--direct</code> 可跳过 Relay）
                 </span>
               </div>
               <div className="flex items-start gap-2">
                 <Badge
                   variant="secondary"
-                  className="mt-0.5 h-4 min-w-4 justify-center px-1 text-[10px]"
+                  className="mt-0.5 h-4 min-w-4 justify-center px-1 text-[10px]/[14px]"
                 >
                   2
                 </Badge>
                 <span>
                   粘贴生成的{" "}
-                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-primary)]">
+                  <code className="rounded bg-[var(--bg-sheet)] px-1.5 py-0.5 font-mono text-[11px]/[16px] text-[var(--ink-primary)]">
                     paloally://pair?...
                   </code>{" "}
                   配对链接
@@ -438,7 +438,7 @@ export function PairingDialog() {
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="pairing-link-input"
-                    className="text-[12px] font-semibold text-[var(--ink-secondary)]"
+                    className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]"
                   >
                     配对链接
                   </label>
@@ -447,7 +447,7 @@ export function PairingDialog() {
                     variant="ghost"
                     size="xs"
                     onClick={() => void handlePaste()}
-                    className="h-6 gap-1 px-2 text-[11px]"
+                    className="h-6 gap-1 px-2 text-[11px]/[16px]"
                   >
                     <ClipboardPaste className="size-3" />
                     粘贴
@@ -463,7 +463,7 @@ export function PairingDialog() {
                   }}
                   placeholder="paloally://pair?relay=...&daemon=...&code=...&hostkey=..."
                   rows={3}
-                  className="min-h-[72px] resize-none rounded-[16px] font-mono text-[11.5px]"
+                  className="min-h-[72px] resize-none rounded-[16px] font-mono text-[12px]/[16px]"
                 />
               </div>
 
@@ -472,8 +472,8 @@ export function PairingDialog() {
                   data-slot="pairing-preview"
                   className={
                     parsedPreview.ok
-                      ? "space-y-1 rounded-[14px] bg-[var(--accent-soft)]/70 px-3 py-2 text-[11.5px]"
-                      : "flex items-center gap-1.5 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[11.5px] text-[var(--status-danger)]"
+                      ? "space-y-1 rounded-[14px] bg-[var(--accent-soft)]/70 px-3 py-2 text-[12px]/[16px]"
+                      : "flex items-center gap-1.5 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px]/[16px] text-[var(--status-danger)]"
                   }
                 >
                   {parsedPreview.ok ? (
@@ -484,18 +484,18 @@ export function PairingDialog() {
                           <span>已识别配对链接</span>
                         </span>
                         {parsedPreview.direct && (
-                          <Badge variant="success" className="px-1.5 py-0 text-[10px]">
+                          <Badge variant="success" className="px-1.5 py-0 text-[10px]/[14px]">
                             仅直连 · 跳过 Relay
                           </Badge>
                         )}
                       </div>
-                      <p className="truncate font-mono text-[10.5px] text-[var(--ink-secondary)]">
+                      <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-secondary)]">
                         地址：{parsedPreview.relay}
                       </p>
-                      <p className="truncate font-mono text-[10.5px] text-[var(--ink-secondary)]">
+                      <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-secondary)]">
                         主机：{parsedPreview.daemonId}
                       </p>
-                      <p className="flex items-center gap-1 truncate font-mono text-[10.5px] text-[var(--ink-tertiary)]">
+                      <p className="flex items-center gap-1 truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         <ShieldCheck className="size-3 shrink-0" />
                         {parsedPreview.fingerprint}
                       </p>
@@ -513,7 +513,7 @@ export function PairingDialog() {
                 <div className="space-y-1">
                   <label
                     htmlFor="pairing-code-input"
-                    className="text-[11.5px] font-medium text-[var(--ink-secondary)]"
+                    className="text-[12px]/[16px] font-medium text-[var(--ink-secondary)]"
                   >
                     6 位配对码（链接已含可留空）
                   </label>
@@ -534,7 +534,7 @@ export function PairingDialog() {
                 <div className="space-y-1">
                   <label
                     htmlFor="pairing-label-input"
-                    className="text-[11.5px] font-medium text-[var(--ink-secondary)]"
+                    className="text-[12px]/[16px] font-medium text-[var(--ink-secondary)]"
                   >
                     设备名称
                   </label>
@@ -549,7 +549,7 @@ export function PairingDialog() {
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px] text-[var(--status-danger)]">
+                <div className="flex items-center gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[12px]/[18px] text-[var(--status-danger)]">
                   <AlertCircle className="size-4 shrink-0" />
                   <span>{error}</span>
                 </div>

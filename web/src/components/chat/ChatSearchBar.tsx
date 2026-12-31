@@ -85,10 +85,10 @@ export function ChatSearchBar({ palId }: ChatSearchBarProps) {
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder="搜索当前对话…"
-        className="h-7 min-w-0 flex-1 border-0 bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none"
+        className="h-7 min-w-0 flex-1 border-0 bg-transparent text-[13px]/[20px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] outline-none"
       />
       {query.trim() && (
-        <span className="shrink-0 px-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+        <span className="shrink-0 px-1 text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
           {searching
             ? "…"
             : matches.length > 0

@@ -41,7 +41,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-description"
-      className={cn("text-[12px] text-[var(--ink-secondary)]", className)}
+      className={cn("text-[12px]/[18px] text-[var(--ink-secondary)]", className)}
       {...props}
     />
   )

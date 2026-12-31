@@ -62,9 +62,16 @@
     background-color: var(--bg-chrome);
     color: var(--ink-primary);
     font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
     overflow: hidden;
+  }
+
+  @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 2dppx) {
+    html,
+    body,
+    #root {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
   }
 
   * {
@@ -104,7 +111,7 @@
   padding: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 18px;
 }
 
 .shiki code {

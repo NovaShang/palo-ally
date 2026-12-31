@@ -118,7 +118,7 @@ export function CommandPalette() {
                 }}
               />
               <span>{pal.name}</span>
-              <span className="ml-auto truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+              <span className="ml-auto truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                 {pal.cwd.split("/").pop()}
               </span>
             </CommandItem>

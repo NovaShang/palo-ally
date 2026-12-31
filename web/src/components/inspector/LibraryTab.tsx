@@ -116,17 +116,17 @@ export function LibraryTab() {
           }}
           className="w-full justify-start gap-1"
         >
-          <ToggleGroupItem value="scope" className="rounded-full px-2.5 text-[11.5px]">
+          <ToggleGroupItem value="scope" className="rounded-full px-2.5 text-[12px]/[16px]">
             {scopeLabel}
           </ToggleGroupItem>
-          <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[11.5px]">
+          <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[12px]/[16px]">
             全部 ({artifacts.length})
           </ToggleGroupItem>
         </ToggleGroup>
       )}
 
       {grouped.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+        <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
           <p>
             {isScopedContext && scopeOnly
               ? `${scopeLabel}还没有留存的成果`
@@ -148,7 +148,7 @@ export function LibraryTab() {
       ) : (
         grouped.map((group) => (
           <section key={group.folder} data-slot="library-folder-group" className="space-y-1.5">
-            <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
               {group.folder} ({group.items.length})
             </p>
             <div className="flex flex-col gap-1.5">
@@ -164,11 +164,11 @@ export function LibraryTab() {
                   >
                     <div className="flex w-full items-center gap-1.5">
                       <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                      <span className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                      <span className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                         {art.title}
                       </span>
                     </div>
-                    <span className="pl-5 text-[11px] text-[var(--ink-tertiary)]">
+                    <span className="pl-5 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                       {art.mainFile}
                     </span>
                   </button>

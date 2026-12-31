@@ -118,7 +118,7 @@ function AddFavoriteFolderDialog({
             >
               <ArrowUp className="size-3.5" />
             </Button>
-            <div className="min-w-0 flex-1 truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-[11.5px] text-[var(--ink-secondary)]">
+            <div className="min-w-0 flex-1 truncate rounded-full bg-[var(--bg-subtle)] px-3 py-1.5 font-mono text-[12px]/[16px] text-[var(--ink-secondary)]">
               {currentPath ? shortPath(currentPath) : "加载中…"}
             </div>
             <Tooltip>
@@ -149,7 +149,7 @@ function AddFavoriteFolderDialog({
                 <Loader2 className="size-4 animate-spin" />
               </div>
             ) : entries.length === 0 ? (
-              <div className="flex h-[148px] items-center justify-center text-[12px] text-[var(--ink-tertiary)]">
+              <div className="flex h-[148px] items-center justify-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                 此目录下没有子文件夹
               </div>
             ) : (
@@ -166,7 +166,7 @@ function AddFavoriteFolderDialog({
                     className="flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-left transition-colors hover:bg-[var(--bg-sheet)]"
                   >
                     <Folder className="size-3.5 shrink-0 text-[var(--accent)]" />
-                    <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--ink-primary)]">
+                    <span className="min-w-0 flex-1 truncate text-[13px]/[20px] text-[var(--ink-primary)]">
                       {entry.name}
                     </span>
                     <ChevronRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
@@ -177,7 +177,7 @@ function AddFavoriteFolderDialog({
           </div>
 
           {error && (
-            <p className="px-1 text-[11.5px] text-[var(--status-danger)]">
+            <p className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
               {error}
             </p>
           )}
@@ -300,7 +300,7 @@ export function FilesTab() {
                 <ToggleGroupItem
                   value={s.key}
                   title={favoriteFolders.find((f) => f.id === s.favId)?.path}
-                  className="rounded-full pr-6 pl-2.5 text-[11.5px]"
+                  className="rounded-full pr-6 pl-2.5 text-[12px]/[16px]"
                 >
                   <Folder className="mr-1 size-3 shrink-0 opacity-70" />
                   <span className="max-w-[96px] truncate">{s.label}</span>
@@ -318,7 +318,7 @@ export function FilesTab() {
               <ToggleGroupItem
                 key={s.key}
                 value={s.key}
-                className="rounded-full px-2.5 text-[11.5px]"
+                className="rounded-full px-2.5 text-[12px]/[16px]"
               >
                 {s.label}
               </ToggleGroupItem>
@@ -332,7 +332,7 @@ export function FilesTab() {
           size="xs"
           data-slot="files-add-folder"
           onClick={() => setAddFolderOpen(true)}
-          className="h-7 gap-1 px-2 text-[11.5px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          className="h-7 gap-1 px-2 text-[12px]/[16px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
         >
           <FolderPlus className="size-3" />
           目录
@@ -350,13 +350,13 @@ export function FilesTab() {
             void searchFiles(e.target.value);
           }}
           placeholder="搜索文件…"
-          className="h-8 pr-3 pl-8 text-[12px]"
+          className="h-8 pr-3 pl-8 text-[12px]/[18px]"
         />
       </div>
 
       {/* Breadcrumbs */}
       {!fileSearchResults && breadcrumbs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-0.5 px-1 text-[11px] text-[var(--ink-tertiary)]">
+        <div className="flex flex-wrap items-center gap-0.5 px-1 text-[11px]/[16px] text-[var(--ink-tertiary)]">
           <button
             type="button"
             onClick={() => void loadFiles(fileScope, "")}
@@ -386,7 +386,7 @@ export function FilesTab() {
       <div className="flex flex-col gap-0.5">
         {fileSearchResults ? (
           fileSearchResults.length === 0 ? (
-            <div className="rounded-[16px] bg-[var(--bg-subtle)]/65 p-5 text-center text-[12px] text-[var(--ink-tertiary)]">
+            <div className="rounded-[16px] bg-[var(--bg-subtle)]/65 p-5 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
               没有找到匹配的文件
             </div>
           ) : (
@@ -404,10 +404,10 @@ export function FilesTab() {
                   >
                     <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--ink-tertiary)]" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                      <p className="truncate text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
                         {hit.name}
                       </p>
-                      <p className="truncate font-mono text-[10px] text-[var(--ink-tertiary)]">
+                      <p className="truncate font-mono text-[10px]/[14px] text-[var(--ink-tertiary)]">
                         {hit.path}
                       </p>
                     </div>
@@ -442,7 +442,7 @@ export function FilesTab() {
             })
           )
         ) : fileEntries.length === 0 ? (
-          <div className="rounded-[16px] bg-[var(--bg-subtle)]/65 p-5 text-center text-[12px] text-[var(--ink-tertiary)]">
+          <div className="rounded-[16px] bg-[var(--bg-subtle)]/65 p-5 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
             空目录
           </div>
         ) : (
@@ -458,7 +458,7 @@ export function FilesTab() {
                   className="flex w-full cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-left transition-colors outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
                   <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--ink-primary)]">
+                  <span className="min-w-0 flex-1 truncate text-[13px]/[20px] text-[var(--ink-primary)]">
                     {entry.name}
                   </span>
                 </button>
@@ -475,10 +475,10 @@ export function FilesTab() {
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
                   <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[var(--ink-tertiary)]" />
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--ink-primary)]">
+                  <span className="min-w-0 flex-1 truncate text-[13px]/[20px] text-[var(--ink-primary)]">
                     {entry.name}
                   </span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-[var(--ink-tertiary)] group-hover:hidden">
+                  <span className="shrink-0 text-[10px]/[14px] tabular-nums text-[var(--ink-tertiary)] group-hover:hidden">
                     {entry.size} B
                   </span>
                 </button>

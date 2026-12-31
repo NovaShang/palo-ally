@@ -134,12 +134,12 @@ function WorkspaceCenterInfo({ workspace }: { workspace: Workspace }) {
     <div className="flex min-w-0 items-center gap-1.5">
       <div className="flex min-w-0 items-center gap-1.5 pr-1">
         <FolderKanban className="size-3.5 shrink-0 text-[var(--accent)]" />
-        <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+        <span className="truncate text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
           {workspaceTitle(workspace, pals)}
         </span>
         <Badge
           variant="secondary"
-          className="px-2 py-0 text-[11px] font-normal tabular-nums text-[var(--ink-tertiary)]"
+          className="px-2 py-0 text-[11px]/[16px] font-normal tabular-nums text-[var(--ink-tertiary)]"
         >
           {t("common.screens", { n: leaves.length })}
         </Badge>
@@ -414,7 +414,7 @@ export function TopBar() {
                 size="sm"
                 data-slot="host-switcher-trigger"
                 aria-label={t("topbar.switchDevice")}
-                className="gap-1.5 px-2.5 text-[13px] font-medium text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
+                className="gap-1.5 px-2.5 text-[13px]/[20px] font-medium text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
               >
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
@@ -429,7 +429,7 @@ export function TopBar() {
                 <span className="truncate">{hostName}</span>
                 <Badge
                   variant={connectionState === "online" ? "success" : "secondary"}
-                  className="shrink-0 px-1.5 py-0 text-[10px] font-normal"
+                  className="shrink-0 px-1.5 py-0 text-[10px]/[14px] font-normal"
                 >
                   {hostRouteText}
                 </Badge>
@@ -468,7 +468,7 @@ export function TopBar() {
               {otherSavedHosts.length > 0 && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-[10.5px] font-normal text-[var(--ink-tertiary)]">
+                  <DropdownMenuLabel className="text-[11px]/[16px] font-normal text-[var(--ink-tertiary)]">
                     {t("topbar.otherHostsTab")}
                   </DropdownMenuLabel>
                   {otherSavedHosts.map((h) => (
@@ -542,7 +542,7 @@ export function TopBar() {
                 <button
                   type="button"
                   data-slot="collapsed-status-summary"
-                  className="ml-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-sheet)] px-2.5 text-[11px] font-medium whitespace-nowrap text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                  className="ml-1 inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-sheet)] px-2.5 text-[11px]/[16px] font-medium whitespace-nowrap text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
                   <span
                     className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -559,7 +559,7 @@ export function TopBar() {
               <PopoverContent align="start" className="w-[248px] p-1.5">
                 <div className="flex flex-col gap-0.5">
                   {waitingPals.length > 0 && (
-                    <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                    <div className="px-2.5 pt-1 pb-0.5 text-[10px]/[14px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
                       等你确认 ({waitingPals.length})
                     </div>
                   )}
@@ -577,11 +577,11 @@ export function TopBar() {
                         className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: "var(--status-waiting)" }}
                       />
-                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                      <span className="min-w-0 flex-1 truncate text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
                         {pal.name}
                       </span>
                       {pal.pending > 0 && (
-                        <Badge variant="warning" className="px-1.5 py-0 text-[10px] tabular-nums">
+                        <Badge variant="warning" className="px-1.5 py-0 text-[10px]/[14px] tabular-nums">
                           {pal.pending}
                         </Badge>
                       )}
@@ -589,7 +589,7 @@ export function TopBar() {
                   ))}
 
                   {donePals.length > 0 && (
-                    <div className="px-2.5 pt-1.5 pb-0.5 text-[10px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                    <div className="px-2.5 pt-1.5 pb-0.5 text-[10px]/[14px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
                       刚做完 ({donePals.length})
                     </div>
                   )}
@@ -607,7 +607,7 @@ export function TopBar() {
                         className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: "var(--status-done)" }}
                       />
-                      <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                      <span className="min-w-0 flex-1 truncate text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
                         {pal.name}
                       </span>
                     </button>
@@ -627,7 +627,7 @@ export function TopBar() {
           <>
             <PalDetailPopover pal={activePal} />
             {palSubtitle && (
-              <span className="hidden max-w-[200px] truncate text-[12px] text-[var(--ink-tertiary)] xl:inline">
+              <span className="hidden max-w-[200px] truncate text-[12px]/[18px] text-[var(--ink-tertiary)] xl:inline">
                 {palSubtitle}
               </span>
             )}
@@ -653,7 +653,7 @@ export function TopBar() {
           <>
             <AssistantDetailPopover name={assistantName} />
             {palSubtitle && (
-              <span className="hidden max-w-[200px] truncate text-[12px] text-[var(--ink-tertiary)] xl:inline">
+              <span className="hidden max-w-[200px] truncate text-[12px]/[18px] text-[var(--ink-tertiary)] xl:inline">
                 {palSubtitle}
               </span>
             )}

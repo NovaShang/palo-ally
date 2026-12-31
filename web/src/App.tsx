@@ -230,7 +230,7 @@ export function App() {
       <div className="flex h-full w-full items-center justify-center bg-[var(--bg-chrome)]">
         <div className="flex flex-col items-center gap-3">
           <PaloMark size={40} />
-          <p className="text-[13px] text-[var(--ink-tertiary)]">正在连接 Palo 工作台…</p>
+          <p className="text-[13px]/[20px] text-[var(--ink-tertiary)]">正在连接 Palo 工作台…</p>
         </div>
       </div>
     );

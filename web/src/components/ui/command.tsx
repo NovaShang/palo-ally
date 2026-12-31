@@ -73,7 +73,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "flex h-11 w-full bg-transparent py-3 text-[14px] text-[var(--ink-primary)] outline-hidden placeholder:text-[var(--ink-tertiary)] disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-11 w-full bg-transparent py-3 text-[14px]/[20px] text-[var(--ink-primary)] outline-hidden placeholder:text-[var(--ink-tertiary)] disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}
@@ -104,7 +104,7 @@ function CommandEmpty({
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"
-      className="py-8 text-center text-[13px] text-[var(--ink-tertiary)]"
+      className="py-8 text-center text-[13px]/[20px] text-[var(--ink-tertiary)]"
       {...props}
     />
   )
@@ -118,7 +118,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden p-1.5 text-[var(--ink-primary)] [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[var(--ink-tertiary)]",
+        "overflow-hidden p-1.5 text-[var(--ink-primary)] [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px]/[16px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-[var(--ink-tertiary)]",
         className
       )}
       {...props}
@@ -147,7 +147,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "relative flex cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-[13px] outline-hidden select-none transition-colors duration-100 data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-45 data-[selected=true]:bg-[var(--bg-hover)] data-[selected=true]:text-[var(--ink-primary)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
+        "relative flex cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-45 data-[selected=true]:bg-[var(--bg-hover)] data-[selected=true]:text-[var(--ink-primary)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
         className
       )}
       {...props}
@@ -163,7 +163,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px] font-medium tracking-wider text-[var(--ink-tertiary)]",
+        "ml-auto rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px]/[14px] font-medium tracking-wider text-[var(--ink-tertiary)]",
         className
       )}
       {...props}

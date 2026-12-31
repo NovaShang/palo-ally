@@ -163,14 +163,14 @@ export function PalDetailPopover({
         {trigger ?? (
           <Button
             variant="ghost"
-            className="h-7 max-w-[440px] gap-1.5 px-2.5 text-left text-[13px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
+            className="h-7 max-w-[440px] gap-1.5 px-2.5 text-left text-[13px]/[20px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
           >
             <span
               className="h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: dotColor }}
             />
             <span className="truncate">{pal.name}</span>
-            <span className="hidden truncate text-[12px] font-normal text-[var(--ink-tertiary)] lg:inline">
+            <span className="hidden truncate text-[12px]/[18px] font-normal text-[var(--ink-tertiary)] lg:inline">
               · {shortCwd(pal.cwd)}
             </span>
             <ChevronDown className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
@@ -194,7 +194,7 @@ export function PalDetailPopover({
                   autoFocus
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
-                  className="h-7 text-[13px]"
+                  className="h-7 text-[13px]/[20px]"
                 />
                 <Button type="submit" size="icon-xs" aria-label="确认重命名">
                   <Check className="size-3.5" />
@@ -202,7 +202,7 @@ export function PalDetailPopover({
               </form>
             ) : (
               <div className="flex items-center gap-1">
-                <p className="truncate text-[14px] font-semibold text-[var(--ink-primary)]">
+                <p className="truncate text-[14px]/[20px] font-semibold text-[var(--ink-primary)]">
                   {pal.name}
                 </p>
                 {canRename && (
@@ -219,7 +219,7 @@ export function PalDetailPopover({
                 )}
               </div>
             )}
-            <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+            <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
               {pal.cwd}
             </p>
           </div>
@@ -256,7 +256,7 @@ export function PalDetailPopover({
 
         {/* Context & Cost Card */}
         <div className="space-y-2 rounded-[14px] bg-[var(--bg-subtle)] p-3">
-          <div className="flex items-center justify-between text-[12px]">
+          <div className="flex items-center justify-between text-[12px]/[18px]">
             <span className="text-[var(--ink-secondary)]">上下文用量</span>
             <div className="flex items-center gap-2">
               <span className="tabular-nums font-medium text-[var(--ink-primary)]">
@@ -275,7 +275,7 @@ export function PalDetailPopover({
           </div>
           <Progress value={pal.contextPct ?? 0} />
           {detail && (
-            <div className="flex items-center justify-between pt-0.5 text-[11px] text-[var(--ink-tertiary)]">
+            <div className="flex items-center justify-between pt-0.5 text-[11px]/[16px] text-[var(--ink-tertiary)]">
               <span>
                 今日费用{" "}
                 <strong className="font-medium tabular-nums text-[var(--ink-secondary)]">
@@ -362,14 +362,14 @@ export function PalDetailPopover({
         </div>
 
         {terminalNotice && (
-          <p className="truncate rounded-[10px] bg-[var(--bg-code)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--ink-secondary)]">
+          <p className="truncate rounded-[10px] bg-[var(--bg-code)] px-2.5 py-1.5 font-mono text-[11px]/[16px] text-[var(--ink-secondary)]">
             {terminalNotice}
           </p>
         )}
 
         {/* Workspace quick action */}
         {workspaces.length > 0 && (
-          <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--bg-subtle)]/70 px-3 py-2 text-[12px]">
+          <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--bg-subtle)]/70 px-3 py-2 text-[12px]/[18px]">
             <span className="inline-flex min-w-0 items-center gap-1.5 text-[var(--ink-secondary)]">
               <Columns2 className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
               <span className="truncate">
@@ -381,7 +381,7 @@ export function PalDetailPopover({
                 type="button"
                 size="xs"
                 variant="ghost"
-                className="h-6 px-2 text-[11px] text-[var(--accent)]"
+                className="h-6 px-2 text-[11px]/[16px] text-[var(--accent)]"
                 onClick={() => {
                   selectWorkspace(currentWs.id);
                   setOpen(false);
@@ -394,7 +394,7 @@ export function PalDetailPopover({
                 type="button"
                 size="xs"
                 variant="ghost"
-                className="h-6 px-2 text-[11px] text-[var(--accent)]"
+                className="h-6 px-2 text-[11px]/[16px] text-[var(--accent)]"
                 onClick={() => void movePalToWorkspace(pal.id, workspaces[0].id)}
               >
                 移入「{workspaces[0].name}」
@@ -406,7 +406,7 @@ export function PalDetailPopover({
         {/* Model Select */}
         {detail && detail.models.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">模型</p>
+            <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">模型</p>
             <Select
               value={selectedModelId}
               onValueChange={(val) => {
@@ -431,7 +431,7 @@ export function PalDetailPopover({
         {/* Effort ToggleGroup */}
         {detail && efforts.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
               思考强度
             </p>
             <ToggleGroup
@@ -456,7 +456,7 @@ export function PalDetailPopover({
         {/* Permission mode ToggleGroup */}
         {detail && detail.permissionModes.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
               权限模式
             </p>
             <ToggleGroup
@@ -484,7 +484,7 @@ export function PalDetailPopover({
         {/* Running Tasks */}
         {detail && detail.tasks.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
               进行中的任务
             </p>
             <div className="space-y-1.5">
@@ -494,11 +494,11 @@ export function PalDetailPopover({
                   className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--bg-subtle)] px-2.5 py-2"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12px] font-medium text-[var(--ink-primary)]">
+                    <p className="truncate text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
                       {t.title}
                     </p>
                     {t.summary && (
-                      <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                      <p className="truncate text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {t.summary}
                       </p>
                     )}
@@ -524,7 +524,7 @@ export function PalDetailPopover({
             <CollapsibleTrigger asChild>
               <button
                 type="button"
-                className="flex w-full cursor-pointer items-center gap-1 text-[11px] font-semibold text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+                className="flex w-full cursor-pointer items-center gap-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
               >
                 <ChevronRight
                   className={`size-3.5 transition-transform duration-150 ${pastOpen ? "rotate-90" : ""}`}
@@ -538,10 +538,10 @@ export function PalDetailPopover({
                   key={t.id}
                   className="flex items-center justify-between gap-2 rounded-[12px] bg-[var(--bg-subtle)]/65 px-2.5 py-1.5"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-secondary)]">
+                  <span className="min-w-0 flex-1 truncate text-[12px]/[18px] text-[var(--ink-secondary)]">
                     {t.title}
                   </span>
-                  <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                  <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]/[14px]">
                     {t.status === "done"
                       ? "已完成"
                       : t.status === "stopped"

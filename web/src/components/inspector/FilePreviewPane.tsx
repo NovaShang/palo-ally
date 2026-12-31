@@ -299,7 +299,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
 
   if (loadError || !cached) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
         <p>{loadError || "文件已不存在或暂不可读取"}</p>
       </div>
     );
@@ -319,10 +319,10 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             inWorkspace && !dirty && "cursor-grab active:cursor-grabbing",
           )}
         >
-          <p className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+          <p className="truncate text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
             {cached.title}
           </p>
-          <p className="truncate font-mono text-[10.5px] text-[var(--ink-tertiary)]">
+          <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
             {cached.path}
           </p>
         </div>
@@ -342,14 +342,14 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
               <ToggleGroupItem
                 value="preview"
                 aria-label="预览模式"
-                className="h-6 rounded-full px-2 text-[11px]"
+                className="h-6 rounded-full px-2 text-[11px]/[16px]"
               >
                 <Eye className="size-3" />
               </ToggleGroupItem>
               <ToggleGroupItem
                 value="code"
                 aria-label={isArtifact ? "源码模式" : "编辑模式"}
-                className="h-6 rounded-full px-2 text-[11px]"
+                className="h-6 rounded-full px-2 text-[11px]/[16px]"
               >
                 <Code2 className="size-3" />
               </ToggleGroupItem>
@@ -422,7 +422,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
       {isTruncated && !isTooLargeNotice && !isBinaryNotice && (
         <div
           data-slot="truncated-file-banner"
-          className="flex shrink-0 items-center gap-1.5 rounded-[14px] bg-[var(--status-waiting)]/12 px-3 py-1.5 text-[11px] text-[var(--ink-primary)]"
+          className="flex shrink-0 items-center gap-1.5 rounded-[14px] bg-[var(--status-waiting)]/12 px-3 py-1.5 text-[11px]/[16px] text-[var(--ink-primary)]"
         >
           <AlertTriangle className="size-3.5 shrink-0 text-[var(--status-waiting)]" />
           <span className="min-w-0 truncate">{t("file.truncatedBanner")}</span>
@@ -432,7 +432,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
       {!isArtifact && dirty?.externalChanged && !isConflict && (
         <div
           data-slot="external-change-banner"
-          className="flex shrink-0 items-center justify-between gap-2 rounded-full bg-[var(--status-waiting)]/12 px-3 py-1.5 text-[11px] text-[var(--ink-primary)]"
+          className="flex shrink-0 items-center justify-between gap-2 rounded-full bg-[var(--status-waiting)]/12 px-3 py-1.5 text-[11px]/[16px] text-[var(--ink-primary)]"
         >
           <span className="flex min-w-0 items-center gap-1.5 truncate">
             <AlertTriangle className="size-3.5 shrink-0 text-[var(--status-waiting)]" />
@@ -442,7 +442,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             size="xs"
             variant="secondary"
             onClick={() => void handleReload()}
-            className="h-6 shrink-0 px-2 text-[11px]"
+            className="h-6 shrink-0 px-2 text-[11px]/[16px]"
           >
             <RefreshCw className="size-3" />
             重新加载
@@ -453,18 +453,18 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
       {isConflict && (
         <div
           data-slot="file-conflict-banner"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[11px] text-[var(--status-danger)]"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[var(--status-danger-bg)] px-3 py-2 text-[11px]/[16px] text-[var(--status-danger)]"
         >
           <span className="font-medium">保存冲突：文件已被外部修改</span>
           <div className="flex items-center gap-1.5">
-            <Button size="xs" variant="secondary" onClick={() => void handleReload()} className="h-6 px-2 text-[11px]">
+            <Button size="xs" variant="secondary" onClick={() => void handleReload()} className="h-6 px-2 text-[11px]/[16px]">
               重新加载
             </Button>
             <Button
               size="xs"
               variant="destructive"
               onClick={() => void handleSave(true)}
-              className="h-6 bg-[var(--status-danger)] px-2 text-[11px] text-white hover:bg-[var(--status-danger)]/90"
+              className="h-6 bg-[var(--status-danger)] px-2 text-[11px]/[16px] text-white hover:bg-[var(--status-danger)]/90"
             >
               覆盖保存
             </Button>
@@ -473,11 +473,11 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
       )}
 
       {saveError && !isConflict && (
-        <p className="shrink-0 px-1 text-[11px] text-[var(--status-danger)]">{saveError}</p>
+        <p className="shrink-0 px-1 text-[11px]/[16px] text-[var(--status-danger)]">{saveError}</p>
       )}
 
       {!isArtifact && (dirty || savedNotice || syncedRecently) && !isConflict && (
-        <div className="flex shrink-0 items-center justify-between gap-2 rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-[11px]">
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-[11px]/[16px]">
           {dirty ? (
             <>
               <span className="flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
@@ -489,7 +489,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
                   size="xs"
                   variant="ghost"
                   onClick={() => discardFileDraft(cacheKey)}
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-[11px]/[16px]"
                 >
                   放弃
                 </Button>
@@ -498,7 +498,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
                   data-slot="file-save-btn"
                   disabled={!canSave || saving}
                   onClick={() => void handleSave(false)}
-                  className="h-6 gap-1 px-2.5 text-[11px]"
+                  className="h-6 gap-1 px-2.5 text-[11px]/[16px]"
                 >
                   {saving ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
                   保存
@@ -524,13 +524,13 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-subtle)]/55 p-6 text-center"
           >
             <FileWarning className="size-6 text-[var(--ink-tertiary)]" />
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+            <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
               {t("file.binaryTitle")}
             </p>
-            <p className="max-w-[260px] text-[12px] text-[var(--ink-secondary)]">
+            <p className="max-w-[260px] text-[12px]/[18px] text-[var(--ink-secondary)]">
               {t("file.binaryDesc")}
             </p>
-            <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 font-mono text-[11px] text-[var(--ink-tertiary)]">
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
               <span className="rounded-full bg-[var(--bg-sheet)] px-2 py-0.5 ring-1 ring-[var(--ring-subtle)]">
                 {cached.mediaType}
               </span>
@@ -547,14 +547,14 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-subtle)]/55 p-6 text-center"
           >
             <FileWarning className="size-6 text-[var(--status-waiting)]" />
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+            <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
               {t("file.tooLargeTitle")}
             </p>
-            <p className="max-w-[260px] text-[12px] text-[var(--ink-secondary)]">
+            <p className="max-w-[260px] text-[12px]/[18px] text-[var(--ink-secondary)]">
               {t("file.tooLargeDesc")}
             </p>
             {cached.size != null && cached.size > 0 && (
-              <span className="mt-1 rounded-full bg-[var(--bg-sheet)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--ink-tertiary)] ring-1 ring-[var(--ring-subtle)]">
+              <span className="mt-1 rounded-full bg-[var(--bg-sheet)] px-2.5 py-0.5 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)] ring-1 ring-[var(--ring-subtle)]">
                 {formatBytes(cached.size)}
               </span>
             )}
@@ -569,7 +569,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
           </div>
         ) : supportsRichPreview && viewMode === "preview" ? (
           richKind === "markdown" ? (
-            <div className="soft-scroll h-full overflow-y-auto rounded-[16px] bg-[var(--bg-subtle)]/45 p-3.5 text-[13px]">
+            <div className="soft-scroll h-full overflow-y-auto rounded-[16px] bg-[var(--bg-subtle)]/45 p-3.5 text-[13px]/[20px]">
               <MarkdownContent text={displayContent} compact />
             </div>
           ) : richKind === "html" ? (
@@ -597,7 +597,7 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
             data-slot="large-file-pre"
             className="flex h-full min-h-[260px] flex-col overflow-hidden rounded-[16px] border border-[var(--ring-subtle)] bg-[var(--bg-code)]"
           >
-            <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--bg-subtle)]/80 px-3 py-1.5 text-[11px] text-[var(--ink-secondary)]">
+            <div className="flex shrink-0 items-center justify-between gap-2 bg-[var(--bg-subtle)]/80 px-3 py-1.5 text-[11px]/[16px] text-[var(--ink-secondary)]">
               <span className="truncate">
                 {t("file.largePlainNotice", {
                   size: formatBytes(cached.size ?? displayContent.length),
@@ -609,12 +609,12 @@ export function FilePreviewPane({ tab }: { tab: PaneTab }) {
                 variant="secondary"
                 data-slot="large-file-edit-btn"
                 onClick={() => setForceLargeEditor(true)}
-                className="h-6 shrink-0 px-2.5 text-[11px]"
+                className="h-6 shrink-0 px-2.5 text-[11px]/[16px]"
               >
                 {t("file.openEditor")}
               </Button>
             </div>
-            <pre className="soft-scroll min-h-0 flex-1 overflow-auto p-3.5 font-mono text-[12px] leading-[19px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
+            <pre className="soft-scroll min-h-0 flex-1 overflow-auto p-3.5 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-words text-[var(--ink-primary)]">
               {displayContent}
             </pre>
           </div>

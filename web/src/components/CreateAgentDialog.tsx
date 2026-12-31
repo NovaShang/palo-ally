@@ -362,7 +362,7 @@ export function CreateAgentDialog() {
                   取消
                 </Button>
               </div>
-              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+              <DialogTitle className="truncate text-center text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
                 新建工作区
               </DialogTitle>
               <div className="flex items-center justify-end">
@@ -389,12 +389,12 @@ export function CreateAgentDialog() {
               />
 
               <div className="space-y-1.5">
-                <div className="px-2 text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+                <div className="px-2 text-[11px]/[16px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
                   放进去的 agent
                 </div>
 
                 {pals.length === 0 ? (
-                  <p className="rounded-[18px] bg-[var(--bg-subtle)]/70 px-4 py-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+                  <p className="rounded-[18px] bg-[var(--bg-subtle)]/70 px-4 py-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                     先新建一个 agent，再把它放进工作区。
                   </p>
                 ) : (
@@ -419,7 +419,7 @@ export function CreateAgentDialog() {
                             className="h-2 w-2 shrink-0 rounded-full"
                             style={{ backgroundColor: attentionDotColor(pal) }}
                           />
-                          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                          <span className="min-w-0 flex-1 truncate text-[13px]/[20px] font-medium">
                             {pal.name}
                           </span>
                           {selected && (
@@ -433,7 +433,7 @@ export function CreateAgentDialog() {
               </div>
 
               {failure && (
-                <p className="px-2 text-[12px] text-[var(--status-danger)]">{failure}</p>
+                <p className="px-2 text-[12px]/[18px] text-[var(--status-danger)]">{failure}</p>
               )}
             </div>
           </form>
@@ -452,7 +452,7 @@ export function CreateAgentDialog() {
                   返回
                 </Button>
               </div>
-              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+              <DialogTitle className="truncate text-center text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
                 打开文件夹
               </DialogTitle>
               <div className="flex items-center justify-end">
@@ -500,7 +500,7 @@ export function CreateAgentDialog() {
                         type="button"
                         onClick={() => void loadBrowseAt(crumb.path)}
                         className={cn(
-                          "shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-[12px] transition-colors outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                          "shrink-0 cursor-pointer rounded-full px-1.5 py-0.5 text-[12px]/[18px] transition-colors outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
                           isLast
                             ? "font-semibold text-[var(--ink-primary)]"
                             : "text-[var(--ink-secondary)]",
@@ -522,11 +522,11 @@ export function CreateAgentDialog() {
                   <Loader2 className="size-4 animate-spin" />
                 </div>
               ) : browseError && (!browseState || browseState.entries.length === 0) ? (
-                <p className="py-12 text-center text-[12px] text-[var(--ink-tertiary)]">
+                <p className="py-12 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   {browseError}
                 </p>
               ) : browseState && browseState.entries.length === 0 ? (
-                <p className="py-12 text-center text-[12px] text-[var(--ink-tertiary)]">
+                <p className="py-12 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   里面没有文件夹
                 </p>
               ) : (
@@ -541,7 +541,7 @@ export function CreateAgentDialog() {
                         key={entry.name}
                         type="button"
                         onClick={() => void loadBrowseAt(nextPath)}
-                        className="flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                        className="flex w-full cursor-pointer items-center gap-2.5 rounded-full px-3 py-2 text-left text-[13px]/[20px] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                       >
                         <Folder className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
                         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
@@ -556,7 +556,7 @@ export function CreateAgentDialog() {
             {/* Confirm Bar */}
             <div className="space-y-2 border-t border-[var(--ring-subtle)] px-4 py-3">
               {failure && (
-                <p className="text-center text-[12px] text-[var(--status-danger)]">
+                <p className="text-center text-[12px]/[18px] text-[var(--status-danger)]">
                   {failure}
                 </p>
               )}
@@ -591,7 +591,7 @@ export function CreateAgentDialog() {
                   取消
                 </Button>
               </div>
-              <DialogTitle className="truncate text-center text-[15px] font-semibold text-[var(--ink-primary)]">
+              <DialogTitle className="truncate text-center text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
                 新建 agent
               </DialogTitle>
               <div />
@@ -628,10 +628,10 @@ export function CreateAgentDialog() {
                           : "border-transparent bg-[var(--bg-subtle)]/65 hover:bg-[var(--bg-hover)]",
                       )}
                     >
-                      <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
+                      <span className="truncate text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                         {harnessFamily(h)}
                       </span>
-                      <span className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                      <span className="truncate text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {harnessDefaultModel(h)}
                       </span>
                     </button>
@@ -642,7 +642,7 @@ export function CreateAgentDialog() {
 
             <div className="soft-scroll max-h-[320px] overflow-y-auto px-2 pb-1.5">
               {failure && (
-                <p className="px-3 py-1.5 text-[12px] text-[var(--status-danger)]">
+                <p className="px-3 py-1.5 text-[12px]/[18px] text-[var(--status-danger)]">
                   {failure}
                 </p>
               )}
@@ -652,7 +652,7 @@ export function CreateAgentDialog() {
                   <Loader2 className="size-4 animate-spin" />
                 </div>
               ) : shownFolders.length === 0 ? (
-                <p className="py-8 text-center text-[12px] text-[var(--ink-tertiary)]">
+                <p className="py-8 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   没有匹配的文件夹。
                 </p>
               ) : (
@@ -680,10 +680,10 @@ export function CreateAgentDialog() {
                       >
                         <Folder className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                          <p className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                             {folder.name}
                           </p>
-                          <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+                          <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                             {shortPath(folder.path)}
                           </p>
                         </div>
@@ -703,14 +703,14 @@ export function CreateAgentDialog() {
                 data-slot="choose-other-folder"
                 disabled={submitting}
                 onClick={openFolderPicker}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2 text-left text-[13px] font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:opacity-60"
+                className="flex w-full cursor-pointer items-center gap-3 rounded-[14px] px-3 py-2 text-left text-[13px]/[20px] font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:opacity-60"
               >
                 <FolderPlus className="size-4 shrink-0 text-[var(--ink-tertiary)]" />
                 <span>选择其他文件夹…</span>
               </button>
 
               {contextWorkspace && (
-                <p className="px-3 pt-1 pb-1 text-[11px] text-[var(--ink-tertiary)]">
+                <p className="px-3 pt-1 pb-1 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   {createDialog.workspaceId
                     ? `将加入工作区「${workspaceTitle(contextWorkspace, pals)}」`
                     : `⌘↩ 加到工作区「${workspaceTitle(contextWorkspace, pals)}」`}

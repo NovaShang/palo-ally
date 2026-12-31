@@ -34,7 +34,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit cursor-pointer items-center justify-between gap-2 rounded-full border border-[var(--ring-subtle)] bg-[var(--bg-subtle)] px-3 text-[13px] whitespace-nowrap text-[var(--ink-primary)] transition-[color,background-color,border-color,box-shadow] duration-150 outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:cursor-not-allowed disabled:opacity-45 data-[placeholder]:text-[var(--ink-tertiary)] data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:text-[12px] *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
+        "flex w-fit cursor-pointer items-center justify-between gap-2 rounded-full border border-[var(--ring-subtle)] bg-[var(--bg-subtle)] px-3 text-[13px]/[20px] whitespace-nowrap text-[var(--ink-primary)] transition-[color,background-color,border-color,box-shadow] duration-150 outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:cursor-not-allowed disabled:opacity-45 data-[placeholder]:text-[var(--ink-tertiary)] data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:text-[12px]/[18px] *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
         className
       )}
       {...props}
@@ -91,7 +91,7 @@ function SelectLabel({
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn("px-3 py-1.5 text-[11px] font-medium text-[var(--ink-tertiary)]", className)}
+      className={cn("px-3 py-1.5 text-[11px]/[16px] font-medium text-[var(--ink-tertiary)]", className)}
       {...props}
     />
   )
@@ -106,7 +106,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-full py-1.5 pr-8 pl-3 text-[13px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)] *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex w-full cursor-pointer items-center gap-2 rounded-full py-1.5 pr-8 pl-3 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)] *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}

@@ -64,7 +64,7 @@ function softMinimalTheme(isDark: boolean) {
       },
       ".cm-scroller": {
         overflow: "auto",
-        lineHeight: "1.6",
+        lineHeight: "18px",
         fontFamily: "var(--font-mono)",
       },
       ".cm-content": {
@@ -89,7 +89,7 @@ function softMinimalTheme(isDark: boolean) {
       },
       "&.cm-focused .cm-cursor": {
         borderLeftColor: "var(--accent)",
-        borderLeftWidth: "1.5px",
+        borderLeftWidth: "2px",
       },
       "&.cm-focused .cm-selectionBackground, ::selection": {
         backgroundColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(0,0,0,0.1)",

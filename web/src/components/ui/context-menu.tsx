@@ -63,7 +63,7 @@ function ContextMenuSubTrigger({
       data-slot="context-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[inset]:pl-8 data-[state=open]:bg-[var(--bg-hover)] data-[state=open]:text-[var(--ink-primary)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
+        "flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[inset]:pl-8 data-[state=open]:bg-[var(--bg-hover)] data-[state=open]:text-[var(--ink-primary)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)]",
         className
       )}
       {...props}
@@ -123,7 +123,7 @@ function ContextMenuItem({
       data-inset={inset}
       data-variant={variant}
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[inset]:pl-8 data-[variant=destructive]:text-[var(--status-danger)] data-[variant=destructive]:focus:bg-[var(--status-danger-bg)] data-[variant=destructive]:focus:text-[var(--status-danger)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)] data-[variant=destructive]:*:[svg]:text-[var(--status-danger)]!",
+        "relative flex cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 data-[inset]:pl-8 data-[variant=destructive]:text-[var(--status-danger)] data-[variant=destructive]:focus:bg-[var(--status-danger-bg)] data-[variant=destructive]:focus:text-[var(--status-danger)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-[var(--ink-tertiary)] data-[variant=destructive]:*:[svg]:text-[var(--status-danger)]!",
         className
       )}
       {...props}
@@ -141,7 +141,7 @@ function ContextMenuCheckboxItem({
     <ContextMenuPrimitive.CheckboxItem
       data-slot="context-menu-checkbox-item"
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-full py-1.5 pr-3 pl-8 text-[13px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-pointer items-center gap-2 rounded-full py-1.5 pr-3 pl-8 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       checked={checked}
@@ -166,7 +166,7 @@ function ContextMenuRadioItem({
     <ContextMenuPrimitive.RadioItem
       data-slot="context-menu-radio-item"
       className={cn(
-        "relative flex cursor-pointer items-center gap-2 rounded-full py-1.5 pr-3 pl-8 text-[13px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-pointer items-center gap-2 rounded-full py-1.5 pr-3 pl-8 text-[13px]/[20px] outline-hidden select-none transition-colors duration-100 focus:bg-[var(--bg-hover)] focus:text-[var(--ink-primary)] data-[disabled]:pointer-events-none data-[disabled]:opacity-45 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className
       )}
       {...props}
@@ -193,7 +193,7 @@ function ContextMenuLabel({
       data-slot="context-menu-label"
       data-inset={inset}
       className={cn(
-        "px-3 py-1 text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)] data-[inset]:pl-8",
+        "px-3 py-1 text-[11px]/[16px] font-semibold tracking-wide text-[var(--ink-tertiary)] data-[inset]:pl-8",
         className
       )}
       {...props}
@@ -222,7 +222,7 @@ function ContextMenuShortcut({
     <span
       data-slot="context-menu-shortcut"
       className={cn(
-        "ml-auto text-[11px] tracking-widest text-[var(--ink-tertiary)]",
+        "ml-auto text-[11px]/[16px] tracking-widest text-[var(--ink-tertiary)]",
         className
       )}
       {...props}

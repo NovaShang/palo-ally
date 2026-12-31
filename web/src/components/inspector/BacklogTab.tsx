@@ -134,14 +134,14 @@ function SortableQueuedRow({
             value={textDraft}
             onChange={(e) => setTextDraft(e.target.value)}
             placeholder="待办内容"
-            className="h-8 bg-[var(--bg-sheet)] text-[12.5px]"
+            className="h-8 bg-[var(--bg-sheet)] text-[13px]/[20px]"
           />
           <Textarea
             value={noteDraft}
             onChange={(e) => setNoteDraft(e.target.value)}
             placeholder="备注（可选）"
             rows={2}
-            className="min-h-[54px] resize-none rounded-[14px] bg-[var(--bg-sheet)] px-3 py-2 text-[11.5px]"
+            className="min-h-[54px] resize-none rounded-[14px] bg-[var(--bg-sheet)] px-3 py-2 text-[12px]/[16px]"
           />
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <DropdownMenu>
@@ -151,7 +151,7 @@ function SortableQueuedRow({
                   variant="secondary"
                   size="xs"
                   data-slot="backlog-assign-trigger"
-                  className="h-6 max-w-[140px] gap-1 px-2 text-[11px]"
+                  className="h-6 max-w-[140px] gap-1 px-2 text-[11px]/[16px]"
                 >
                   <UserRound className="size-3 shrink-0" />
                   <span className="truncate">{assignedLabel || "未指派"}</span>
@@ -182,7 +182,7 @@ function SortableQueuedRow({
                 variant="ghost"
                 size="xs"
                 onClick={() => void onStart()}
-                className="h-6 gap-1 px-2 text-[11px]"
+                className="h-6 gap-1 px-2 text-[11px]/[16px]"
               >
                 <Play className="size-3" />
                 开始
@@ -192,7 +192,7 @@ function SortableQueuedRow({
                 variant="ghost"
                 size="xs"
                 onClick={onCancelEdit}
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-[11px]/[16px]"
               >
                 取消
               </Button>
@@ -201,7 +201,7 @@ function SortableQueuedRow({
                 size="xs"
                 data-slot="backlog-edit-save"
                 disabled={!textDraft.trim() || saving}
-                className="h-6 px-2.5 text-[11px]"
+                className="h-6 px-2.5 text-[11px]/[16px]"
               >
                 保存
               </Button>
@@ -248,13 +248,13 @@ function SortableQueuedRow({
         onClick={onStartEdit}
         className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:underline"
       >
-        <p className="text-[12.5px] leading-[18px] text-[var(--ink-primary)]">
+        <p className="text-[13px]/[18px] text-[var(--ink-primary)]">
           {item.text}
         </p>
         {(item.note || assignedLabel) && (
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-tertiary)]">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]/[16px] text-[var(--ink-tertiary)]">
             {assignedLabel && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]/[14px] font-normal">
                 {assignedLabel}
               </Badge>
             )}
@@ -457,7 +457,7 @@ export function BacklogTab() {
             <ToggleGroupItem
               key={folder}
               value={folder}
-              className="rounded-full px-2.5 text-[11.5px]"
+              className="rounded-full px-2.5 text-[12px]/[16px]"
             >
               {label}
             </ToggleGroupItem>
@@ -467,7 +467,7 @@ export function BacklogTab() {
         {/* Doing section */}
         {doingItems.length > 0 && (
           <section className="space-y-1.5">
-            <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
               正在做 ({doingItems.length})
             </p>
             <div className="flex flex-col gap-1.5">
@@ -491,16 +491,16 @@ export function BacklogTab() {
                       <Circle className="h-3.5 w-3.5 fill-[var(--accent)]/15" />
                     </button>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[12.5px] leading-[18px] text-[var(--ink-primary)]">
+                      <p className="text-[13px]/[18px] text-[var(--ink-primary)]">
                         {item.text}
                       </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-tertiary)]">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {badgeLabel && (
                           <button
                             type="button"
                             onClick={() => item.pal && selectPal(item.pal)}
                             className={cn(
-                              "inline-flex cursor-pointer items-center rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85",
+                              "inline-flex cursor-pointer items-center rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px]/[16px] font-medium text-[var(--accent)] transition-opacity hover:opacity-85",
                               !item.pal && "cursor-default",
                             )}
                           >
@@ -551,11 +551,11 @@ export function BacklogTab() {
 
         {/* Queued section (DnD sortable) */}
         <section className="space-y-1.5">
-          <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+          <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
             排队 ({queuedItems.length})
           </p>
           {queuedItems.length === 0 ? (
-            <div className="rounded-[16px] bg-[var(--bg-subtle)]/55 px-4 py-5 text-center text-[12px] text-[var(--ink-tertiary)]">
+            <div className="rounded-[16px] bg-[var(--bg-subtle)]/55 px-4 py-5 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
               暂无排队的待办
             </div>
           ) : (
@@ -605,7 +605,7 @@ export function BacklogTab() {
               <button
                 type="button"
                 data-slot="backlog-done-toggle"
-                className="flex w-full cursor-pointer items-center gap-1.5 rounded-full px-1.5 py-1 text-[11px] font-semibold text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+                className="flex w-full cursor-pointer items-center gap-1.5 rounded-full px-1.5 py-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
               >
                 <ChevronDown
                   className={cn(
@@ -655,7 +655,7 @@ export function BacklogTab() {
       {undoState && (
         <div
           data-slot="backlog-undo-toast"
-          className="absolute right-3 bottom-14 left-3 z-20 flex items-center justify-between gap-2 rounded-full bg-[var(--ink-primary)] px-3.5 py-2 text-[11.5px] text-[var(--bg-sheet)] shadow-[var(--shadow-popover)] animate-in fade-in-0 slide-in-from-bottom-2 duration-150"
+          className="absolute right-3 bottom-14 left-3 z-20 flex items-center justify-between gap-2 rounded-full bg-[var(--ink-primary)] px-3.5 py-2 text-[12px]/[16px] text-[var(--bg-sheet)] shadow-[var(--shadow-popover)] animate-in fade-in-0 slide-in-from-bottom-2 duration-150"
         >
           <span className="min-w-0 truncate">
             已删除「{undoState.item.text}」
@@ -680,7 +680,7 @@ export function BacklogTab() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="新增一条待办…"
-          className="h-8 min-w-0 flex-1 text-[12px]"
+          className="h-8 min-w-0 flex-1 text-[12px]/[18px]"
         />
         <Button type="submit" size="icon" aria-label="新增待办">
           <Plus className="size-4" />

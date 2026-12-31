@@ -154,7 +154,7 @@ export function MemoryEditorDialog() {
         data-slot="memory-file-item"
         onClick={() => void loadFile(file.path, memoryDialog.agentId)}
         className={cn(
-          "flex w-full cursor-pointer items-center gap-2 rounded-full px-2.5 py-1.5 text-left text-[12.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+          "flex w-full cursor-pointer items-center gap-2 rounded-full px-2.5 py-1.5 text-left text-[13px]/[20px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
           selected
             ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
             : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]",
@@ -165,15 +165,15 @@ export function MemoryEditorDialog() {
         ) : (
           <FileText className="size-3.5 shrink-0 opacity-80" />
         )}
-        <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]">
+        <span className="min-w-0 flex-1 truncate font-mono text-[12px]/[16px]">
           {file.path}
         </span>
         {file.missing ? (
-          <Badge variant="secondary" className="px-1.5 py-0 text-[9.5px]">
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]/[14px]">
             新建
           </Badge>
         ) : (
-          <span className="shrink-0 text-[10px] tabular-nums text-[var(--ink-tertiary)]">
+          <span className="shrink-0 text-[10px]/[14px] tabular-nums text-[var(--ink-tertiary)]">
             {formatBytes(file.size)}
           </span>
         )}
@@ -199,8 +199,8 @@ export function MemoryEditorDialog() {
                 <BookOpen className="size-3.5" />
               </span>
               <div>
-                <DialogTitle className="text-[15px]">{memoryDialog.title}</DialogTitle>
-                <DialogDescription className="text-[12px]">
+                <DialogTitle className="text-[15px]/[22px]">{memoryDialog.title}</DialogTitle>
+                <DialogDescription className="text-[12px]/[18px]">
                   核心记忆 {formatBytes(coreSize)} · 保存时自动检测并发修改冲突
                 </DialogDescription>
               </div>
@@ -212,7 +212,7 @@ export function MemoryEditorDialog() {
           {/* File list sidebar */}
           <div className="soft-scroll flex w-[216px] shrink-0 flex-col gap-3 overflow-y-auto rounded-[16px] bg-[var(--bg-subtle)]/70 p-2.5">
             {loadingList ? (
-              <div className="flex items-center gap-2 p-2 text-[12px] text-[var(--ink-tertiary)]">
+              <div className="flex items-center gap-2 p-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
                 <Loader2 className="size-3.5 animate-spin" />
                 正在加载…
               </div>
@@ -220,7 +220,7 @@ export function MemoryEditorDialog() {
               <>
                 {coreFiles.length > 0 && (
                   <div className="space-y-1">
-                    <p className="px-2 text-[10.5px] font-semibold text-[var(--ink-tertiary)]">
+                    <p className="px-2 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                       核心记忆
                     </p>
                     {coreFiles.map(renderFileItem)}
@@ -228,7 +228,7 @@ export function MemoryEditorDialog() {
                 )}
                 {autoFiles.length > 0 && (
                   <div className="space-y-1">
-                    <p className="px-2 text-[10.5px] font-semibold text-[var(--ink-tertiary)]">
+                    <p className="px-2 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                       自动记忆
                     </p>
                     {autoFiles.map(renderFileItem)}
@@ -242,16 +242,16 @@ export function MemoryEditorDialog() {
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate font-mono text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                <span className="truncate font-mono text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                   {activePath ?? "未选择文件"}
                 </span>
                 {dirty && (
-                  <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                  <Badge variant="warning" className="px-1.5 py-0 text-[10px]/[14px]">
                     未保存
                   </Badge>
                 )}
                 {savedNotice && (
-                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--status-done)]">
+                  <span className="inline-flex items-center gap-1 text-[12px]/[16px] text-[var(--status-done)]">
                     <Check className="size-3" />
                     已保存
                   </span>
@@ -285,7 +285,7 @@ export function MemoryEditorDialog() {
             {conflictError && (
               <div
                 data-slot="memory-conflict-banner"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[var(--status-warning-bg)] px-3 py-2 text-[12px] text-[var(--status-waiting)]"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] bg-[var(--status-warning-bg)] px-3 py-2 text-[12px]/[18px] text-[var(--status-waiting)]"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <AlertTriangle className="size-3.5 shrink-0" />
@@ -296,7 +296,7 @@ export function MemoryEditorDialog() {
                     type="button"
                     size="xs"
                     variant="secondary"
-                    className="h-6 bg-[var(--bg-sheet)] px-2 text-[11px]"
+                    className="h-6 bg-[var(--bg-sheet)] px-2 text-[11px]/[16px]"
                     onClick={() => activePath && void loadFile(activePath, memoryDialog.agentId)}
                   >
                     载入最新
@@ -304,7 +304,7 @@ export function MemoryEditorDialog() {
                   <Button
                     type="button"
                     size="xs"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-[11px]/[16px]"
                     onClick={() => void handleSave(true)}
                   >
                     覆盖保存
@@ -314,7 +314,7 @@ export function MemoryEditorDialog() {
             )}
 
             {error && (
-              <p className="px-1 text-[12px] text-[var(--status-danger)]">{error}</p>
+              <p className="px-1 text-[12px]/[18px] text-[var(--status-danger)]">{error}</p>
             )}
 
             <Textarea
@@ -326,7 +326,7 @@ export function MemoryEditorDialog() {
                 setSavedNotice(false);
               }}
               placeholder={loadingFile ? "正在读取内容…" : "写下希望记住的规则或偏好…"}
-              className="soft-scroll min-h-0 flex-1 resize-none rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[12.5px] leading-[20px] ring-1 ring-[var(--ring-subtle)] focus-visible:ring-[1.5px] focus-visible:ring-[var(--ring-focus)]"
+              className="soft-scroll min-h-0 flex-1 resize-none rounded-[16px] bg-[var(--bg-code)] p-3.5 font-mono text-[13px]/[20px] ring-1 ring-[var(--ring-subtle)] focus-visible:ring-[1.5px] focus-visible:ring-[var(--ring-focus)]"
             />
           </div>
         </div>

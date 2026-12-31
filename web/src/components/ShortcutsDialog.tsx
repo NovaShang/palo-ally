@@ -76,14 +76,14 @@ export function ShortcutsDialog() {
         <div className="soft-scroll max-h-[76vh] space-y-3 overflow-y-auto pr-0.5">
           {GROUPS.map((group) => (
             <div key={group.titleKey} className="space-y-1">
-              <p className="px-1 text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+              <p className="px-1 text-[11px]/[16px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
                 {t(group.titleKey)}
               </p>
               <div className="divide-y divide-[var(--divider-soft)] rounded-[18px] bg-[var(--bg-subtle)] px-3.5 py-0.5">
                 {group.items.map((item) => (
                   <div
                     key={item.labelKey}
-                    className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]"
+                    className="flex items-center justify-between gap-3 py-1.5 text-[13px]/[20px]"
                   >
                     <span className="text-[var(--ink-primary)]">
                       {t(item.labelKey)}
@@ -92,7 +92,7 @@ export function ShortcutsDialog() {
                       {item.keys.map((k) => (
                         <kbd
                           key={k}
-                          className="inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[10.5px] font-medium text-[var(--ink-secondary)] shadow-[var(--shadow-tab)]"
+                          className="inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[11px]/[16px] font-medium text-[var(--ink-secondary)] shadow-[var(--shadow-tab)]"
                         >
                           {k}
                         </kbd>

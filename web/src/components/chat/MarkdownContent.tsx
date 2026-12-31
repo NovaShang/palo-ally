@@ -26,7 +26,7 @@ function isFilePath(raw: string): boolean {
 export function UnifiedDiffLines({ diff }: { diff: string }) {
   const lines = diff.replace(/\n$/, "").split("\n");
   return (
-    <div className="soft-scroll overflow-x-auto font-mono text-[11.5px] leading-[18px]">
+    <div className="soft-scroll overflow-x-auto font-mono text-[12px]/[18px]">
       {lines.map((line, i) => {
         const isAdd = line.startsWith("+") && !line.startsWith("+++");
         const isDel = line.startsWith("-") && !line.startsWith("---");
@@ -85,7 +85,7 @@ function CodeBlock({
   return (
     <div className="my-2 overflow-hidden rounded-[14px] bg-[var(--bg-code)] ring-1 ring-[var(--ring-subtle)]">
       <div className="flex items-center justify-between gap-2 bg-[var(--bg-subtle)]/70 px-3 py-1.5">
-        <span className="font-mono text-[10.5px] font-medium uppercase tracking-wide text-[var(--ink-tertiary)]">
+        <span className="font-mono text-[11px]/[16px] font-medium uppercase tracking-wide text-[var(--ink-tertiary)]">
           {lang || "code"}
         </span>
         <Button
@@ -94,7 +94,7 @@ function CodeBlock({
           size="xs"
           aria-label="复制代码"
           onClick={handleCopy}
-          className="h-5 gap-1 px-2 text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          className="h-5 gap-1 px-2 text-[11px]/[16px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
         >
           {copied ? (
             <>
@@ -121,7 +121,7 @@ function CodeBlock({
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <pre className="soft-scroll overflow-x-auto px-3.5 py-2.5 font-mono text-[12px] leading-[19px] text-[var(--ink-primary)]">
+        <pre className="soft-scroll overflow-x-auto px-3.5 py-2.5 font-mono text-[12px]/[18px] text-[var(--ink-primary)]">
           <code>{trimmed}</code>
         </pre>
       )}
@@ -182,7 +182,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
       className={cn(
         "min-w-0 break-words text-[var(--ink-primary)]",
         compact
-          ? "text-[13px] leading-[19px]"
+          ? "text-[13px]/[20px]"
           : "text-[length:var(--chat-font-size)] leading-[var(--chat-line-height)]",
       )}
     >
@@ -194,17 +194,17 @@ export const MarkdownContent = React.memo(function MarkdownContent({
             <p className="my-1.5 whitespace-pre-wrap first:mt-0 last:mb-0">{children}</p>
           ),
           h1: ({ children }) => (
-            <h1 className="mt-3 mb-1.5 text-[1.2em] font-semibold tracking-tight first:mt-0">
+            <h1 className="mt-3 mb-1.5 text-[17px]/[24px] font-semibold tracking-tight first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mt-3 mb-1 text-[1.1em] font-semibold tracking-tight first:mt-0">
+            <h2 className="mt-3 mb-1 text-[15px]/[22px] font-semibold tracking-tight first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mt-2.5 mb-1 text-[1em] font-semibold first:mt-0">{children}</h3>
+            <h3 className="mt-2.5 mb-1 text-[14px]/[20px] font-semibold first:mt-0">{children}</h3>
           ),
           strong: ({ children }) => (
             <strong className="font-semibold text-[var(--ink-primary)]">{children}</strong>
@@ -268,13 +268,13 @@ export const MarkdownContent = React.memo(function MarkdownContent({
           hr: () => <hr className="my-3 border-0 border-t border-[var(--divider-soft)]" />,
           table: ({ children }) => (
             <div className="soft-scroll my-2 overflow-x-auto rounded-[12px] ring-1 ring-[var(--ring-subtle)]">
-              <table className="w-full border-collapse text-left text-[12.5px]">
+              <table className="w-full border-collapse text-left text-[12px]/[18px]">
                 {children}
               </table>
             </div>
           ),
           thead: ({ children }) => (
-            <thead className="bg-[var(--bg-subtle)]/90 text-[11.5px] font-semibold text-[var(--ink-secondary)]">
+            <thead className="bg-[var(--bg-subtle)]/90 text-[12px]/[16px] font-semibold text-[var(--ink-secondary)]">
               {children}
             </thead>
           ),
@@ -298,7 +298,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
                   data-slot="inline-file-link"
                   onClick={() => void openFileLink(raw.trim(), palId)}
                   title={`在右侧栏预览 ${raw.trim()}`}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-[var(--bg-code)] px-1.5 py-0.5 align-baseline font-mono text-[0.86em] text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-[var(--bg-code)] px-1.5 py-0.5 align-baseline font-mono text-[12px]/[18px] text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
                   <FileCode2 className="size-3 shrink-0" />
                   <span>{raw.trim()}</span>
@@ -306,7 +306,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
               );
             }
             return (
-              <code className="rounded-[6px] bg-[var(--bg-code)] px-1.5 py-0.5 font-mono text-[0.88em] text-[var(--ink-primary)]">
+              <code className="rounded-[6px] bg-[var(--bg-code)] px-1.5 py-0.5 font-mono text-[12px]/[18px] text-[var(--ink-primary)]">
                 {children}
               </code>
             );

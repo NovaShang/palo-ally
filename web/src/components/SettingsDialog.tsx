@@ -101,7 +101,7 @@ export function SettingsDialog() {
         <div className="soft-scroll max-h-[70vh] space-y-4 overflow-y-auto pr-1">
           {/* Appearance: Light / Dark */}
           <div className="space-y-1.5">
-            <p className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+            <p className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]">
               {t("settings.appearance")}
             </p>
             <ToggleGroup
@@ -126,10 +126,10 @@ export function SettingsDialog() {
           {/* Exact 9 assistant theme presets */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <p className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+              <p className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]">
                 {t("settings.accent")}
               </p>
-              <span className="text-[11px] text-[var(--ink-tertiary)]">
+              <span className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                 {THEME_PRESETS.find((p) => p.id === themeId)?.name}
               </span>
             </div>
@@ -159,7 +159,7 @@ export function SettingsDialog() {
                     </span>
                     <span
                       className={cn(
-                        "text-[10.5px]",
+                        "text-[11px]/[16px]",
                         selected
                           ? "font-semibold text-[var(--ink-primary)]"
                           : "text-[var(--ink-tertiary)]",
@@ -176,7 +176,7 @@ export function SettingsDialog() {
           {/* Language & Font Size */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <p className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+              <p className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]">
                 {t("settings.language")}
               </p>
               <ToggleGroup
@@ -192,21 +192,21 @@ export function SettingsDialog() {
                 <ToggleGroupItem
                   value="auto"
                   data-slot="settings-lang-auto"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.langAuto")}
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="zh"
                   data-slot="settings-lang-zh"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.langZh")}
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="en"
                   data-slot="settings-lang-en"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.langEn")}
                 </ToggleGroupItem>
@@ -214,7 +214,7 @@ export function SettingsDialog() {
             </div>
 
             <div className="space-y-1.5">
-              <p className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+              <p className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]">
                 {t("settings.fontSize")}
               </p>
               <ToggleGroup
@@ -230,21 +230,21 @@ export function SettingsDialog() {
                 <ToggleGroupItem
                   value="compact"
                   data-slot="settings-font-compact"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.fontCompact")}
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="default"
                   data-slot="settings-font-default"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.fontDefault")}
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="large"
                   data-slot="settings-font-large"
-                  className="px-1 text-[11px]"
+                  className="px-1 text-[11px]/[16px]"
                 >
                   {t("settings.fontLarge")}
                 </ToggleGroupItem>
@@ -256,7 +256,7 @@ export function SettingsDialog() {
           <div className="space-y-1.5">
             <label
               htmlFor="assistant-name"
-              className="block text-[12px] font-semibold text-[var(--ink-secondary)]"
+              className="block text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]"
             >
               {t("settings.assistantName")}
             </label>
@@ -273,17 +273,17 @@ export function SettingsDialog() {
           {/* Session management: foldDays & maxAwake */}
           {settings && (
             <div className="space-y-3 rounded-[18px] bg-[var(--bg-subtle)] p-3.5">
-              <p className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+              <p className="text-[12px]/[18px] font-semibold text-[var(--ink-secondary)]">
                 {t("settings.sessions")}
               </p>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-[12.5px] font-medium text-[var(--ink-primary)]">
+                    <p className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                       {t("settings.foldDays")}
                     </p>
-                    <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+                    <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                       {t("settings.foldDaysHint")}
                     </p>
                   </div>
@@ -303,7 +303,7 @@ export function SettingsDialog() {
                       key={d}
                       value={String(d)}
                       data-slot={`settings-fold-${d}`}
-                      className="px-1 text-[11px] tabular-nums"
+                      className="px-1 text-[11px]/[16px] tabular-nums"
                     >
                       {d === 0 ? t("common.never") : t("common.days", { n: d })}
                     </ToggleGroupItem>
@@ -313,10 +313,10 @@ export function SettingsDialog() {
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <div>
-                  <p className="text-[12.5px] font-medium text-[var(--ink-primary)]">
+                  <p className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                     {t("settings.maxAwake")}
                   </p>
-                  <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+                  <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                     {t("settings.maxAwakeHint")}
                   </p>
                 </div>
@@ -334,7 +334,7 @@ export function SettingsDialog() {
                   </Button>
                   <span
                     data-slot="settings-max-awake-val"
-                    className="min-w-6 text-center text-[12px] font-semibold tabular-nums text-[var(--ink-primary)]"
+                    className="min-w-6 text-center text-[12px]/[18px] font-semibold tabular-nums text-[var(--ink-primary)]"
                   >
                     {maxAwake}
                   </span>
@@ -360,10 +360,10 @@ export function SettingsDialog() {
               <div className="flex min-w-0 items-center gap-2">
                 <Bell className="size-3.5 shrink-0 text-[var(--ink-secondary)]" />
                 <div className="min-w-0">
-                  <p className="text-[13px] font-medium text-[var(--ink-primary)]">
+                  <p className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                     {t("settings.notifications")}
                   </p>
-                  <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+                  <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                     {notifPerm === "unsupported"
                       ? t("settings.notificationsUnsupported")
                       : notifPerm === "denied"
@@ -385,10 +385,10 @@ export function SettingsDialog() {
           {settings && (
             <div className="flex items-center justify-between gap-3 rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5">
               <div>
-                <p className="text-[13px] font-medium text-[var(--ink-primary)]">
+                <p className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                   {t("settings.useCredit")}
                 </p>
-                <p className="text-[11px] text-[var(--ink-tertiary)]">
+                <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   {t("settings.useCreditHint")}
                 </p>
               </div>
@@ -412,11 +412,11 @@ export function SettingsDialog() {
             }}
             className="flex w-full cursor-pointer items-center justify-between rounded-[16px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-hover)]"
           >
-            <span className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
+            <span className="flex items-center gap-2 text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
               <Keyboard className="size-3.5 text-[var(--ink-secondary)]" />
               {t("settings.shortcuts")}
             </span>
-            <kbd className="inline-flex h-5 items-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[10.5px] text-[var(--ink-tertiary)] shadow-[var(--shadow-tab)]">
+            <kbd className="inline-flex h-5 items-center rounded-[6px] bg-[var(--bg-sheet)] px-1.5 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)] shadow-[var(--shadow-tab)]">
               ⌘/
             </kbd>
           </button>
@@ -443,10 +443,10 @@ function HostUpdateSection() {
     >
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className="text-[13px] font-medium text-[var(--ink-primary)]">
+          <p className="text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
             {t("settings.hostVersion", { ver: hostVersion ? `v${hostVersion}` : "—" })}
           </p>
-          <p className="text-[11px] text-[var(--ink-tertiary)]">
+          <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
             {connectionMode === "demo"
               ? t("settings.hostDemo")
               : connectionMode === "local"
@@ -460,7 +460,7 @@ function HostUpdateSection() {
               type="button"
               disabled={!connected || hostUpdateState.checking}
               onClick={() => void checkHostUpdate(false)}
-              className="cursor-pointer rounded-full bg-[var(--accent)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-on-accent)] transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="cursor-pointer rounded-full bg-[var(--accent)] px-3 py-1 text-[12px]/[16px] font-medium text-[var(--ink-on-accent)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {t("settings.updateNow")}
             </button>
@@ -470,7 +470,7 @@ function HostUpdateSection() {
             data-slot="host-update-check-btn"
             disabled={!connected || hostUpdateState.checking}
             onClick={() => void checkHostUpdate(true)}
-            className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[12px]/[16px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
           >
             {hostUpdateState.checking ? t("settings.checking") : t("settings.checkUpdate")}
           </button>
@@ -478,7 +478,7 @@ function HostUpdateSection() {
       </div>
 
       {hostUpdateState.result && (
-        <p data-slot="host-update-status" className="text-[11px] text-[var(--ink-secondary)]">
+        <p data-slot="host-update-status" className="text-[11px]/[16px] text-[var(--ink-secondary)]">
           {hostUpdateState.result.detail ||
             (hostUpdateState.result.status === "latest"
               ? t("settings.updateLatest", { ver: hostUpdateState.result.current })
@@ -490,7 +490,7 @@ function HostUpdateSection() {
         </p>
       )}
       {hostUpdateState.error && (
-        <p className="text-[11px] text-[var(--status-danger)]">
+        <p className="text-[11px]/[16px] text-[var(--status-danger)]">
           {hostUpdateState.error}
         </p>
       )}

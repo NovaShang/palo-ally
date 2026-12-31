@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { Slot } from "radix-ui"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow,transform,opacity] duration-150 ease-[var(--ease-soft)] outline-none select-none active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full text-[13px]/[20px] font-medium whitespace-nowrap transition-[color,background-color,box-shadow,transform,opacity] duration-150 ease-[var(--ease-soft)] outline-none select-none active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] disabled:pointer-events-none disabled:opacity-45 aria-invalid:border-destructive aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -24,8 +24,8 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-8 px-3.5 rounded-full",
-        xs: "h-6 gap-1 rounded-full px-2.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1.5 rounded-full px-3 text-[12px]",
+        xs: "h-6 gap-1 rounded-full px-2.5 text-[11px]/[16px] [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1.5 rounded-full px-3 text-[12px]/[16px]",
         lg: "h-9 rounded-full px-4",
         icon: "size-8 rounded-full",
         "icon-xs": "size-6 rounded-full [&_svg:not([class*='size-'])]:size-3.5",

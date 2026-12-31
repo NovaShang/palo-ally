@@ -168,7 +168,7 @@ function InvitePanel({
       className="min-w-0 space-y-3 overflow-hidden rounded-[20px] bg-[var(--bg-subtle)] p-4"
     >
       <div className="flex items-center justify-between">
-        <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+        <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
           添加新设备
         </p>
         <Button type="button" variant="ghost" size="xs" onClick={onClose}>
@@ -179,7 +179,7 @@ function InvitePanel({
       {addedDevice ? (
         <div className="flex flex-col items-center gap-2 py-4 text-center">
           <CheckCircle2 className="size-8 text-[var(--status-done)]" />
-          <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+          <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
             「{addedDevice.label}」已经连上这台主机
           </p>
         </div>
@@ -189,7 +189,7 @@ function InvitePanel({
         </div>
       ) : error ? (
         <div className="space-y-2 py-4 text-center">
-          <p className="text-[12px] text-[var(--status-danger)]">{error}</p>
+          <p className="text-[12px]/[18px] text-[var(--status-danger)]">{error}</p>
           <Button type="button" variant="secondary" size="xs" onClick={() => void loadInvite()}>
             再试一次
           </Button>
@@ -203,7 +203,7 @@ function InvitePanel({
               dangerouslySetInnerHTML={{ __html: qrSvg }}
             />
             {expired && (
-              <span className="absolute rounded-full bg-black/70 px-3 py-1 text-[11px] font-medium text-white">
+              <span className="absolute rounded-full bg-black/70 px-3 py-1 text-[11px]/[16px] font-medium text-white">
                 已过期
               </span>
             )}
@@ -211,7 +211,7 @@ function InvitePanel({
           <div className="flex items-center gap-2">
             <span
               data-slot="invite-countdown"
-              className="text-[11.5px] tabular-nums text-[var(--ink-secondary)]"
+              className="text-[12px]/[16px] tabular-nums text-[var(--ink-secondary)]"
             >
               {formatCountdown(invite.expiresAt, now)}
             </span>
@@ -224,7 +224,7 @@ function InvitePanel({
           <div className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-[14px] bg-[var(--bg-sheet)] p-2">
             <code
               data-slot="invite-link-text"
-              className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-[var(--ink-secondary)]"
+              className="min-w-0 flex-1 truncate font-mono text-[11px]/[16px] text-[var(--ink-secondary)]"
             >
               {invite.link}
             </code>
@@ -233,7 +233,7 @@ function InvitePanel({
               variant="secondary"
               size="xs"
               onClick={() => void handleCopy()}
-              className="h-7 shrink-0 gap-1 px-2.5 text-[11px]"
+              className="h-7 shrink-0 gap-1 px-2.5 text-[11px]/[16px]"
             >
               {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
               {copied ? "已复制" : "复制"}
@@ -360,10 +360,10 @@ export function DevicesDialog() {
                 <div className="flex items-start gap-2.5">
                   <KeyRound className="mt-0.5 size-4 shrink-0 text-[var(--status-waiting)]" />
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                    <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                       {status?.auth?.signedOut ? "已退出登录" : "登录过期了"}
                     </p>
-                    <p className="text-[11.5px] text-[var(--ink-secondary)]">
+                    <p className="text-[12px]/[16px] text-[var(--ink-secondary)]">
                       Palo、agent 和定时巡检都已暂停，重新登录后自动恢复。
                     </p>
                   </div>
@@ -387,7 +387,7 @@ export function DevicesDialog() {
 
             {!authExpired && (usage?.guard || hitLimit) && (
               <div className="space-y-2 rounded-[18px] bg-[var(--accent-soft)]/75 p-3.5">
-                <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                   {usage?.guard
                     ? `${formatLimitLabel(usage.guard.kind, usage.guard.scope)}已用到 ${usage.guard.used}%`
                     : `${formatLimitLabel(hitLimit!.kind, hitLimit!.scope)}额度用完了`}
@@ -405,7 +405,7 @@ export function DevicesDialog() {
                           selectPal(ag.id);
                           setOpen(false);
                         }}
-                        className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                        className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-2.5 py-0.5 text-[11px]/[16px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         {ag.name}（暂停中）
                       </button>
@@ -419,11 +419,11 @@ export function DevicesDialog() {
             <div className="space-y-3 rounded-[18px] bg-[var(--bg-subtle)] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  <span className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                     套餐额度
                   </span>
                   {usage?.stale && (
-                    <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
+                    <Badge variant="warning" className="px-1.5 py-0 text-[10px]/[14px]">
                       暂未刷新
                     </Badge>
                   )}
@@ -441,18 +441,18 @@ export function DevicesDialog() {
               </div>
 
               {!usage || usage.state === "loading" ? (
-                <p className="py-2 text-[12px] text-[var(--ink-tertiary)]">
+                <p className="py-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   {connected ? "正在读取额度信息…" : "离线中，暂无额度数据"}
                 </p>
               ) : usage.state !== "limits" || usage.limits.length === 0 ? (
-                <p className="py-2 text-[12px] text-[var(--ink-tertiary)]">
+                <p className="py-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   当前主机未返回套餐额度明细（{usage.state}）
                 </p>
               ) : (
                 <div className="space-y-2.5">
                   {usage.limits.map((lim) => (
                     <div key={`${lim.kind}-${lim.scope ?? "all"}`} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11.5px]">
+                      <div className="flex items-center justify-between text-[12px]/[16px]">
                         <span className="text-[var(--ink-secondary)]">
                           {formatLimitLabel(lim.kind, lim.scope)}
                         </span>
@@ -473,7 +473,7 @@ export function DevicesDialog() {
 
               {usage?.credit && (
                 <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center justify-between text-[11.5px]">
+                  <div className="flex items-center justify-between text-[12px]/[16px]">
                     <span className="text-[var(--ink-secondary)]">本月额外额度</span>
                     <span className="tabular-nums text-[var(--ink-tertiary)]">
                       {usage.credit.currency || "$"}
@@ -497,10 +497,10 @@ export function DevicesDialog() {
               {settings && (
                 <div className="flex items-center justify-between gap-3 rounded-[14px] bg-[var(--bg-sheet)] px-3 py-2">
                   <div>
-                    <p className="text-[12px] font-medium text-[var(--ink-primary)]">
+                    <p className="text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
                       超额时使用额外额度
                     </p>
-                    <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+                    <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                       关闭时接近上限会自动暂停新任务
                     </p>
                   </div>
@@ -516,10 +516,10 @@ export function DevicesDialog() {
             {/* Account card */}
             <div className="flex items-center justify-between gap-3 rounded-[18px] bg-[var(--bg-subtle)] p-3.5">
               <div className="min-w-0">
-                <p className="text-[12px] font-semibold text-[var(--ink-primary)]">
+                <p className="text-[12px]/[18px] font-semibold text-[var(--ink-primary)]">
                   {usage?.account?.email || (authExpired ? "未登录" : "主机账号")}
                 </p>
-                <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                <p className="truncate text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   {[
                     usage?.account?.organization,
                     usage?.account?.plan?.toUpperCase(),
@@ -567,11 +567,11 @@ export function DevicesDialog() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Laptop className="size-4 shrink-0 text-[var(--accent)]" />
-                  <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                  <span className="truncate text-[14px]/[20px] font-semibold text-[var(--ink-primary)]">
                     {hostName}
                   </span>
                   {hostVersion && (
-                    <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+                    <span className="text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
                       v{hostVersion}
                     </span>
                   )}
@@ -582,7 +582,7 @@ export function DevicesDialog() {
               </div>
 
               {pairedHost && (
-                <div className="space-y-0.5 font-mono text-[10.5px] text-[var(--ink-tertiary)]">
+                <div className="space-y-0.5 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   <p className="truncate">ID：{pairedHost.daemonId}</p>
                   <p className="flex items-center gap-1 truncate">
                     <ShieldCheck className="size-3 shrink-0" />
@@ -637,7 +637,7 @@ export function DevicesDialog() {
             {/* Other saved hosts (1 host = 1 tab) */}
             {otherHosts.length > 0 && (
               <div className="space-y-1.5">
-                <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                   其他已配对主机（新标签页打开）
                 </p>
                 {otherHosts.map((h) => (
@@ -647,10 +647,10 @@ export function DevicesDialog() {
                   >
                     <Laptop className="size-3.5 shrink-0 text-[var(--ink-secondary)]" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12.5px] font-medium text-[var(--ink-primary)]">
+                      <p className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                         {h.hostLabel || h.daemonId}
                       </p>
-                      <p className="truncate font-mono text-[10px] text-[var(--ink-tertiary)]">
+                      <p className="truncate font-mono text-[10px]/[14px] text-[var(--ink-tertiary)]">
                         {h.daemonId}
                       </p>
                     </div>
@@ -678,7 +678,7 @@ export function DevicesDialog() {
             {/* Paired devices */}
             <div className="space-y-2">
               <div className="flex items-center justify-between px-1">
-                <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                   连着这台主机的设备 ({devices.length})
                 </p>
                 {!showInvite && (
@@ -689,7 +689,7 @@ export function DevicesDialog() {
                     data-slot="add-device-btn"
                     disabled={!connected}
                     onClick={() => setShowInvite(true)}
-                    className="h-6 gap-1 px-2.5 text-[11px]"
+                    className="h-6 gap-1 px-2.5 text-[11px]/[16px]"
                   >
                     <Plus className="size-3" />
                     添加设备
@@ -715,16 +715,16 @@ export function DevicesDialog() {
                       <Icon className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                          <p className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                          <p className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                             {dev.label}
                           </p>
                           {dev.current && (
-                            <Badge variant="default" className="px-1.5 py-0 text-[10px]">
+                            <Badge variant="default" className="px-1.5 py-0 text-[10px]/[14px]">
                               这台
                             </Badge>
                           )}
                         </div>
-                        <p className="text-[11px] text-[var(--ink-tertiary)]">
+                        <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                           {dev.online || dev.current ? "在线" : formatLastSeen(dev.lastSeen)}
                         </p>
                       </div>
@@ -748,7 +748,7 @@ export function DevicesDialog() {
                 })}
               </div>
               {actionError && (
-                <p className="px-1 text-[11.5px] text-[var(--status-danger)]">
+                <p className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
                   {actionError}
                 </p>
               )}

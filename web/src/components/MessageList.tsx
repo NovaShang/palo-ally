@@ -222,7 +222,7 @@ const MessageRow = React.memo(function MessageRow({
 }: MessageRowProps) {
   const divider = showDivider ? (
     <div className="flex justify-center py-1">
-      <span className="rounded-full bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 text-[10.5px] tabular-nums text-[var(--ink-tertiary)]">
+      <span className="rounded-full bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
         {formatDividerLabel(msg.ts)}
       </span>
     </div>
@@ -302,7 +302,7 @@ const MessageRow = React.memo(function MessageRow({
           <ToolStepsBlock taskId={msg.taskId} />
         </div>
         <div className="flex items-center gap-2 px-1">
-          <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+          <span className="text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
             {formatTime(msg.ts)}
           </span>
           <MessageHoverActions
@@ -320,7 +320,7 @@ const MessageRow = React.memo(function MessageRow({
     return wrapRow(
       <Card className="group/msg gap-2 rounded-[18px] p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
+          <span className="inline-flex items-center gap-1.5 text-[12px]/[18px] font-semibold text-[var(--accent)]">
             <Sparkles className="h-3.5 w-3.5" />
             {msg.card.title}
           </span>
@@ -331,7 +331,7 @@ const MessageRow = React.memo(function MessageRow({
               palId={palId}
               align="end"
             />
-            <span className="text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+            <span className="text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
               {formatTime(msg.ts)}
             </span>
           </div>
@@ -348,7 +348,7 @@ const MessageRow = React.memo(function MessageRow({
     <button
       type="button"
       onClick={() => onReplyJump(msg.replyTo!.messageId)}
-      className="inline-flex max-w-[82%] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
+      className="inline-flex max-w-[82%] cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px]/[16px] text-[var(--ink-tertiary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-secondary)]"
     >
       <CornerUpLeft className="size-3 shrink-0" />
       <span className="truncate">{msg.replyTo.excerpt}</span>
@@ -381,7 +381,7 @@ const MessageRow = React.memo(function MessageRow({
           />
           <span
             className={cn(
-              "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
+              "text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
               hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
             )}
           >
@@ -397,7 +397,7 @@ const MessageRow = React.memo(function MessageRow({
       {(msg.from || msg.forwardedTo) && (
         <div className="flex flex-wrap items-center gap-1.5 px-1">
           {msg.from && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px]/[16px] font-medium text-[var(--accent)]">
               <Sparkles className="size-3 shrink-0" />
               {msg.from.toLowerCase() === "palo"
                 ? "Palo 转来的"
@@ -405,7 +405,7 @@ const MessageRow = React.memo(function MessageRow({
             </span>
           )}
           {msg.forwardedTo && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px]/[16px] font-medium text-[var(--ink-secondary)]">
               <ArrowRight className="size-3 shrink-0 text-[var(--ink-tertiary)]" />
               发给了 {msg.forwardedTo}
             </span>
@@ -432,7 +432,7 @@ const MessageRow = React.memo(function MessageRow({
       <div className="flex items-center gap-2 px-1">
         <span
           className={cn(
-            "text-[11px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
+            "text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)] transition-opacity",
             hideCompactTime && "opacity-0 group-hover/msg:opacity-100",
           )}
         >
@@ -616,7 +616,7 @@ export function MessageList({
     return (
       <div
         ref={setCombinedRef}
-        className="flex h-full items-center justify-center text-[13px] text-[var(--ink-tertiary)]"
+        className="flex h-full items-center justify-center text-[13px]/[20px] text-[var(--ink-tertiary)]"
       >
         {emptyHint}
       </div>
@@ -642,7 +642,7 @@ export function MessageList({
             size="xs"
             data-slot="expand-local-history-btn"
             onClick={handleExpandLocal}
-            className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+            className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[12px]/[16px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
           >
             {t("chat.expandLocalHistory", { n: hiddenLocalCount })}
           </Button>
@@ -658,7 +658,7 @@ export function MessageList({
               data-slot="load-older-btn"
               disabled={loadingHistory}
               onClick={onLoadOlder}
-              className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+              className="gap-1.5 bg-[var(--bg-subtle)]/80 px-3 text-[12px]/[16px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
             >
               {loadingHistory && <Loader2 className="size-3 animate-spin" />}
               {loadingHistory ? t("chat.loadingOlder") : t("chat.loadOlder")}

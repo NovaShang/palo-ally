@@ -124,7 +124,7 @@ export function ToolStepsBlock({
           <button
             type="button"
             data-slot="tool-steps-trigger"
-            className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-left text-[12px] text-[var(--ink-secondary)] transition-[background-color,color] duration-150 outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+            className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-left text-[12px]/[18px] text-[var(--ink-secondary)] transition-[background-color,color] duration-150 outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
           >
             {isRunning ? (
               <Loader2 className="size-3.5 shrink-0 animate-spin text-[var(--status-working)]" />
@@ -139,7 +139,7 @@ export function ToolStepsBlock({
             {stepCount > 0 && (
               <Badge
                 variant="secondary"
-                className="bg-[var(--bg-sheet)]/80 px-1.5 py-0 text-[10.5px] font-normal tabular-nums text-[var(--ink-tertiary)]"
+                className="bg-[var(--bg-sheet)]/80 px-1.5 py-0 text-[11px]/[16px] font-normal tabular-nums text-[var(--ink-tertiary)]"
               >
                 {stepCount} 步
               </Badge>
@@ -159,7 +159,7 @@ export function ToolStepsBlock({
             variant="ghost"
             size="xs"
             onClick={() => void stopTask(task.id)}
-            className="h-6 gap-1 px-2 text-[11px] text-[var(--ink-tertiary)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
+            className="h-6 gap-1 px-2 text-[11px]/[16px] text-[var(--ink-tertiary)] hover:bg-[var(--status-danger-bg)] hover:text-[var(--status-danger)]"
           >
             <Square className="size-2.5 fill-current" />
             停止
@@ -173,18 +173,18 @@ export function ToolStepsBlock({
           className="flex flex-col gap-2 rounded-[14px] bg-[var(--bg-subtle)]/80 p-2.5 ring-1 ring-[var(--ring-subtle)]"
         >
           {task?.summary && (
-            <p className="px-1 text-[11.5px] text-[var(--ink-secondary)]">
+            <p className="px-1 text-[12px]/[16px] text-[var(--ink-secondary)]">
               {task.summary}
             </p>
           )}
 
           {loading ? (
-            <div className="flex items-center gap-2 px-1 py-2 text-[12px] text-[var(--ink-tertiary)]">
+            <div className="flex items-center gap-2 px-1 py-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
               <Loader2 className="size-3.5 animate-spin" />
               正在读取执行记录…
             </div>
           ) : steps.length === 0 ? (
-            <p className="px-1 py-1 text-[12px] text-[var(--ink-tertiary)]">
+            <p className="px-1 py-1 text-[12px]/[18px] text-[var(--ink-tertiary)]">
               暂无详细步骤
             </p>
           ) : (
@@ -196,7 +196,7 @@ export function ToolStepsBlock({
                   key={`${step.ts}-${idx}`}
                   className="flex flex-col gap-1.5 rounded-[11px] bg-[var(--bg-sheet)] px-2.5 py-2 ring-1 ring-[var(--ring-subtle)]"
                 >
-                  <div className="flex items-center gap-2 text-[12px]">
+                  <div className="flex items-center gap-2 text-[12px]/[18px]">
                     <Icon className="size-3.5 shrink-0 text-[var(--ink-tertiary)]" />
                     <span className="font-medium text-[var(--ink-primary)]">
                       {step.label || step.tool || "步骤"}
@@ -213,13 +213,13 @@ export function ToolStepsBlock({
                   </div>
 
                   {step.command && (
-                    <pre className="soft-scroll overflow-x-auto rounded-[8px] bg-[var(--bg-code)] px-2.5 py-1.5 font-mono text-[11.5px] text-[var(--ink-primary)]">
+                    <pre className="soft-scroll overflow-x-auto rounded-[8px] bg-[var(--bg-code)] px-2.5 py-1.5 font-mono text-[12px]/[16px] text-[var(--ink-primary)]">
                       $ {step.command}
                     </pre>
                   )}
 
                   {step.text && (!diffText || diffText !== step.text) && (
-                    <p className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-[17px] text-[var(--ink-secondary)]">
+                    <p className="whitespace-pre-wrap break-words font-mono text-[12px]/[18px] text-[var(--ink-secondary)]">
                       {step.text}
                     </p>
                   )}

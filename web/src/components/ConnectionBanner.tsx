@@ -43,7 +43,7 @@ export function ConnectionBanner() {
       {showConnection && (
         <div
           data-slot="connection-banner"
-          className="flex items-center justify-between gap-3 rounded-full bg-[var(--status-danger-bg)] px-3.5 py-1.5 text-[12px] text-[var(--status-danger)]"
+          className="flex items-center justify-between gap-3 rounded-full bg-[var(--status-danger-bg)] px-3.5 py-1.5 text-[12px]/[18px] text-[var(--status-danger)]"
         >
           <div className="flex min-w-0 items-center gap-2">
             {connectionState === "rejected" ? (
@@ -69,7 +69,7 @@ export function ConnectionBanner() {
                 variant="secondary"
                 size="xs"
                 onClick={() => void reconnectNow()}
-                className="h-6 gap-1 px-2.5 text-[11px]"
+                className="h-6 gap-1 px-2.5 text-[11px]/[16px]"
               >
                 <RefreshCw className="size-3" />
                 {t("banner.reconnect")}
@@ -82,7 +82,7 @@ export function ConnectionBanner() {
                   variant="secondary"
                   size="xs"
                   onClick={() => setPairingOpen(true)}
-                  className="h-6 px-2.5 text-[11px]"
+                  className="h-6 px-2.5 text-[11px]/[16px]"
                 >
                   {connectionMode === "local"
                     ? t("banner.switchConnection")
@@ -93,7 +93,7 @@ export function ConnectionBanner() {
                   variant="ghost"
                   size="xs"
                   onClick={() => void switchToDemoMode()}
-                  className="h-6 px-2.5 text-[11px] text-[var(--status-danger)] hover:bg-[var(--bg-sheet)]/50"
+                  className="h-6 px-2.5 text-[11px]/[16px] text-[var(--status-danger)] hover:bg-[var(--bg-sheet)]/50"
                 >
                   {t("banner.backToDemo")}
                 </Button>
@@ -106,7 +106,7 @@ export function ConnectionBanner() {
       {authExpired && (
         <div
           data-slot="auth-expired-banner"
-          className="flex items-center justify-between gap-3 rounded-full bg-[var(--status-waiting)]/14 px-3.5 py-1.5 text-[12px] text-[var(--ink-primary)]"
+          className="flex items-center justify-between gap-3 rounded-full bg-[var(--status-waiting)]/14 px-3.5 py-1.5 text-[12px]/[18px] text-[var(--ink-primary)]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <KeyRound className="size-3.5 shrink-0 text-[var(--status-waiting)]" />
@@ -124,7 +124,7 @@ export function ConnectionBanner() {
             type="button"
             size="xs"
             onClick={() => openLoginDialog("again")}
-            className="h-6 shrink-0 px-3 text-[11px]"
+            className="h-6 shrink-0 px-3 text-[11px]/[16px]"
           >
             {t("banner.relogin")}
           </Button>
@@ -134,7 +134,7 @@ export function ConnectionBanner() {
       {creditGuard && usage?.guard && (
         <div
           data-slot="credit-guard-banner"
-          className="flex items-center justify-between gap-3 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px] text-[var(--ink-primary)]"
+          className="flex items-center justify-between gap-3 rounded-full bg-[var(--accent-soft)] px-3.5 py-1.5 text-[12px]/[18px] text-[var(--ink-primary)]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <Gauge className="size-3.5 shrink-0 text-[var(--accent)]" />
@@ -156,7 +156,7 @@ export function ConnectionBanner() {
             variant="secondary"
             size="xs"
             onClick={() => setDevicesOpen(true)}
-            className="h-6 shrink-0 px-3 text-[11px]"
+            className="h-6 shrink-0 px-3 text-[11px]/[16px]"
           >
             {t("banner.viewQuota")}
           </Button>

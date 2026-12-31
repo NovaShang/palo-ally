@@ -178,23 +178,23 @@ function AgentRow({
               style={{ backgroundColor: dot.color }}
               title={dot.label}
             />
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+            <span className="min-w-0 flex-1 truncate text-[13px]/[20px] font-medium">
               {pal.name}
             </span>
             {dropHint === "group" && (
-              <span className="shrink-0 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-on-accent)]">
+              <span className="shrink-0 rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px]/[14px] font-medium text-[var(--ink-on-accent)]">
                 建工作区
               </span>
             )}
             {pal.openInTerminal && !dropHint && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+              <Badge variant="secondary" className="px-1.5 py-0 text-[10px]/[14px]">
                 终端
               </Badge>
             )}
             {pal.pending > 0 && dropHint !== "group" && (
               <Badge
                 variant="warning"
-                className="px-1.5 py-0 text-[10px] font-semibold tabular-nums"
+                className="px-1.5 py-0 text-[10px]/[14px] font-semibold tabular-nums"
               >
                 {pal.pending}
               </Badge>
@@ -671,11 +671,11 @@ export function Sidebar({
                   : "离线"
             }
           />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+          <span className="min-w-0 flex-1 truncate text-[13px]/[20px] font-medium">
             {assistantName}
           </span>
           {openPendingCount > 0 && (
-            <Badge className="px-1.5 py-0 text-[10px] font-semibold tabular-nums">
+            <Badge className="px-1.5 py-0 text-[10px]/[14px] font-semibold tabular-nums">
               {openPendingCount}
             </Badge>
           )}
@@ -687,7 +687,7 @@ export function Sidebar({
         {/* 工作区 */}
         <section className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 py-0.5">
-            <span className="text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+            <span className="text-[11px]/[16px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
               {t("sidebar.workspaces")}
             </span>
             <Tooltip>
@@ -782,11 +782,11 @@ export function Sidebar({
                               wsActive ? "text-[var(--accent)]" : "text-[var(--ink-tertiary)]",
                             )}
                           />
-                          <span className="truncate text-[13px] font-medium">
+                          <span className="truncate text-[13px]/[20px] font-medium">
                             {workspaceTitle(ws, pals)}
                           </span>
                         </button>
-                        <span className="pr-1 text-[11px] tabular-nums text-[var(--ink-tertiary)]">
+                        <span className="pr-1 text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
                           {wsDrop === "into" ? "移入" : members.length}
                         </span>
                       </div>
@@ -869,7 +869,7 @@ export function Sidebar({
         {/* agent */}
         <section className="flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 py-0.5">
-            <span className="text-[11px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
+            <span className="text-[11px]/[16px] font-semibold tracking-wide text-[var(--ink-tertiary)]">
               {t("sidebar.agents")}
             </span>
             <Tooltip>
@@ -922,7 +922,7 @@ export function Sidebar({
               setArchivedOpen(true);
               onNavigate?.();
             }}
-            className="mt-1 h-8 w-full justify-start gap-2 px-3 text-[12px] font-normal text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+            className="mt-1 h-8 w-full justify-start gap-2 px-3 text-[12px]/[18px] font-normal text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
           >
             <Archive className="size-3.5 shrink-0" />
             <span>{t("sidebar.archived", { n: archivedCount })}</span>
@@ -942,13 +942,13 @@ export function Sidebar({
             }}
             className="flex w-full cursor-pointer flex-col gap-1 rounded-[18px] bg-[var(--status-waiting)]/14 p-3 text-left transition-[background-color,transform] duration-150 outline-none hover:bg-[var(--status-waiting)]/22 focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] active:scale-[0.99]"
           >
-            <div className="flex items-center justify-between text-[11.5px]">
+            <div className="flex items-center justify-between text-[12px]/[16px]">
               <span className="font-semibold text-[var(--ink-primary)]">
                 {status.auth.signedOut ? t("sidebar.signedOut") : t("sidebar.authExpired")}
               </span>
               <span className="text-[var(--status-waiting)]">{t("sidebar.relogin")}</span>
             </div>
-            <p className="text-[10.5px] text-[var(--ink-tertiary)]">
+            <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
               {t("sidebar.authExpiredHint")}
             </p>
           </button>
@@ -961,7 +961,7 @@ export function Sidebar({
             }}
             className="flex w-full cursor-pointer flex-col gap-2 rounded-[18px] bg-[var(--bg-subtle)]/90 p-3 text-left transition-[background-color,box-shadow,transform] duration-150 outline-none hover:bg-[var(--bg-sheet)] focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] active:scale-[0.99]"
           >
-            <div className="flex items-center justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[11px]/[16px]">
               <span className="font-medium text-[var(--ink-secondary)]">
                 {usage?.guard ? t("sidebar.quotaPaused") : t("sidebar.quota")}
               </span>

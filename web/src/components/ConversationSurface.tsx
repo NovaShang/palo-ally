@@ -187,7 +187,7 @@ export function ConversationSurface({
               variant="secondary"
               data-slot="scroll-to-bottom"
               onClick={() => scrollToBottom("smooth")}
-              className="pointer-events-auto gap-1 bg-[var(--bg-composer)] px-3 text-[11.5px] text-[var(--ink-primary)] shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] hover:bg-[var(--bg-hover)]"
+              className="pointer-events-auto gap-1 bg-[var(--bg-composer)] px-3 text-[12px]/[16px] text-[var(--ink-primary)] shadow-[var(--shadow-popover)] ring-1 ring-[var(--ring-subtle)] hover:bg-[var(--bg-hover)]"
             >
               <ArrowDown className="size-3" />
               回到底部
@@ -221,7 +221,7 @@ export function ConversationSurface({
                           void dismissSuggestion(sug.id);
                           void sendAssistantMessage(sug.text);
                         }}
-                        className="cursor-pointer py-1 text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
+                        className="cursor-pointer py-1 text-[12px]/[18px] font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
                       >
                         {sug.label || sug.text}
                       </button>
@@ -276,7 +276,7 @@ export function ConversationSurface({
         >
           <div className="flex flex-col items-center gap-1.5 text-[var(--accent)]">
             <Upload className={isMain ? "size-7" : "size-5"} />
-            <p className={isMain ? "text-[14px] font-semibold" : "text-[12.5px] font-semibold"}>
+            <p className={isMain ? "text-[14px]/[20px] font-semibold" : "text-[13px]/[20px] font-semibold"}>
               松开即可添加到附件
             </p>
           </div>

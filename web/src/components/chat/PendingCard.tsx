@@ -84,7 +84,7 @@ export function PendingCardShell({
         compact ? "gap-1.5 rounded-[16px] p-3" : "gap-2 p-3.5",
       )}
     >
-      <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-tertiary)]">
+      <div className="flex items-center gap-1.5 text-[12px]/[16px] text-[var(--ink-tertiary)]">
         <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--status-waiting)]" />
         <span className="truncate">{headerParts.join(" · ")}</span>
       </div>
@@ -101,7 +101,7 @@ export function PendingCardShell({
       )}
 
       {background && (
-        <div className="text-[12px] leading-[17px] text-[var(--ink-secondary)]">
+        <div className="text-[12px] leading-[18px] text-[var(--ink-secondary)]">
           <p className={cn(!bgExpanded && isLongBg && "line-clamp-3", "whitespace-pre-wrap")}>
             {background}
           </p>
@@ -109,7 +109,7 @@ export function PendingCardShell({
             <button
               type="button"
               onClick={() => setBgExpanded((v) => !v)}
-              className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 text-[11px] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+              className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 text-[11px]/[16px] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
             >
               {bgExpanded ? (
                 <>
@@ -130,7 +130,7 @@ export function PendingCardShell({
       {actions && <div className="mt-1 flex flex-col gap-1.5">{actions}</div>}
 
       {error && (
-        <p className="text-[11.5px] text-[var(--status-danger)]">{error}</p>
+        <p className="text-[12px]/[16px] text-[var(--status-danger)]">{error}</p>
       )}
     </div>
   );
@@ -157,7 +157,7 @@ export function PendingFoldedLine({
   return (
     <div
       data-slot="pending-folded-line"
-      className="flex flex-col gap-1.5 py-0.5 text-[12px] text-[var(--ink-tertiary)]"
+      className="flex flex-col gap-1.5 py-0.5 text-[12px]/[18px] text-[var(--ink-tertiary)]"
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <button
@@ -196,7 +196,7 @@ export function PendingFoldedLine({
       </div>
 
       {expanded && detail && (
-        <div className="rounded-[12px] bg-[var(--bg-subtle)]/70 px-3 py-2 text-[11.5px] text-[var(--ink-secondary)] ring-1 ring-[var(--ring-subtle)]">
+        <div className="rounded-[12px] bg-[var(--bg-subtle)]/70 px-3 py-2 text-[12px]/[16px] text-[var(--ink-secondary)] ring-1 ring-[var(--ring-subtle)]">
           {detail}
         </div>
       )}
@@ -237,7 +237,7 @@ export function ApprovalCard({
         done={approval.status === "allowed"}
         detail={
           approval.detail ? (
-            <pre className="whitespace-pre-wrap break-words font-mono text-[11.5px]">
+            <pre className="whitespace-pre-wrap break-words font-mono text-[12px]/[16px]">
               {approval.detail}
             </pre>
           ) : undefined
@@ -274,7 +274,7 @@ export function ApprovalCard({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="附言（可选，会随决定发给 agent）"
-              className="h-8 text-[12px]"
+              className="h-8 text-[12px]/[18px]"
             />
           )}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -319,7 +319,7 @@ export function ApprovalCard({
             </Button>
           </div>
           {approval.suggestedScope && (
-            <p className="truncate font-mono text-[10.5px] text-[var(--ink-tertiary)]">
+            <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
               同类范围：{approval.suggestedScope}
             </p>
           )}
@@ -340,7 +340,7 @@ export function ApprovalCard({
             <button
               type="button"
               onClick={() => setCmdExpanded((v) => !v)}
-              className="mt-1 cursor-pointer text-[11px] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
+              className="mt-1 cursor-pointer text-[11px]/[16px] text-[var(--ink-tertiary)] hover:text-[var(--ink-secondary)]"
             >
               {cmdExpanded ? "收起" : "展开全部"}
             </button>
@@ -348,7 +348,7 @@ export function ApprovalCard({
         </div>
       )}
       {approval.careful && (
-        <div className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--status-waiting)]">
+        <div className="inline-flex items-center gap-1.5 text-[12px]/[16px] text-[var(--status-waiting)]">
           <ShieldAlert className="size-3.5 shrink-0" />
           <span>这一步需要你仔细看一下。</span>
         </div>
@@ -395,10 +395,10 @@ export function QuestionCard({
               const a = question.answers?.[item.question];
               return (
                 <div key={item.question}>
-                  <p className="text-[11px] text-[var(--ink-tertiary)]">
+                  <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                     {item.question}
                   </p>
-                  <p className="text-[12px] text-[var(--ink-primary)]">
+                  <p className="text-[12px]/[18px] text-[var(--ink-primary)]">
                     {a && a.trim() ? a : "已跳过"}
                   </p>
                 </div>
@@ -520,13 +520,13 @@ export function QuestionCard({
               {!single && (
                 <div>
                   {(item.header || item.multiSelect) && (
-                    <p className="text-[11px] text-[var(--ink-tertiary)]">
+                    <p className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                       {[item.header, item.multiSelect ? "可多选" : null]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
                   )}
-                  <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
                     {item.question}
                   </p>
                 </div>
@@ -561,11 +561,11 @@ export function QuestionCard({
                         )}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[12.5px] font-medium text-[var(--ink-primary)]">
+                        <span className="block text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                           {opt.label}
                         </span>
                         {opt.description && (
-                          <span className="block text-[11px] text-[var(--ink-tertiary)]">
+                          <span className="block text-[11px]/[16px] text-[var(--ink-tertiary)]">
                             {opt.description}
                           </span>
                         )}
@@ -579,7 +579,7 @@ export function QuestionCard({
                     type="button"
                     onClick={() => toggleOther(idx, item)}
                     className={cn(
-                      "flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
+                      "flex w-full cursor-pointer items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[13px]/[20px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]",
                       isOther
                         ? "bg-[var(--accent-soft)] text-[var(--ink-primary)]"
                         : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]",
@@ -607,7 +607,7 @@ export function QuestionCard({
                         setOtherText((prev) => ({ ...prev, [idx]: e.target.value }))
                       }
                       placeholder="说说你的想法…"
-                      className="h-8 ml-6 w-[calc(100%-1.5rem)] text-[12px]"
+                      className="h-8 ml-6 w-[calc(100%-1.5rem)] text-[12px]/[18px]"
                     />
                   )}
                 </div>
@@ -689,13 +689,13 @@ export function HelperProposalCard({
         </div>
       }
     >
-      <div className="space-y-0.5 text-[12px]">
+      <div className="space-y-0.5 text-[12px]/[18px]">
         <p className="text-[var(--ink-secondary)]">
           <span className="text-[var(--ink-tertiary)]">名字：</span>
           <span className="font-medium text-[var(--ink-primary)]">{proposal.name}</span>
         </p>
         {proposal.cwd && (
-          <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+          <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
             目录：{shortCwd(proposal.cwd)}
           </p>
         )}
@@ -773,7 +773,7 @@ export function PalAdoptCard({
       }
     >
       {proposal.cwd && (
-        <p className="truncate font-mono text-[11px] text-[var(--ink-tertiary)]">
+        <p className="truncate font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
           目录：{shortCwd(proposal.cwd)}
         </p>
       )}
@@ -902,7 +902,7 @@ export function GenericPendingCard({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="写你的回答…"
-                className="h-8 flex-1 text-[12px]"
+                className="h-8 flex-1 text-[12px]/[18px]"
               />
               <Button
                 type="submit"

@@ -122,7 +122,7 @@ export function AssistantDetailPopover({
         {trigger ?? (
           <Button
             variant="ghost"
-            className="h-7 gap-1.5 px-2.5 text-[13px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
+            className="h-7 gap-1.5 px-2.5 text-[13px]/[20px] font-semibold text-[var(--ink-primary)] data-[state=open]:bg-[var(--bg-hover)]"
           >
             <span
               className="h-2 w-2 shrink-0 rounded-full"
@@ -157,7 +157,7 @@ export function AssistantDetailPopover({
                     autoFocus
                     value={nameDraft}
                     onChange={(e) => setNameDraft(e.target.value)}
-                    className="h-7 text-[13px]"
+                    className="h-7 text-[13px]/[20px]"
                   />
                   <Button type="submit" size="icon-xs" aria-label="保存名字">
                     <Check className="size-3.5" />
@@ -168,12 +168,12 @@ export function AssistantDetailPopover({
                   type="button"
                   onClick={() => setEditingName(true)}
                   title="点击修改助理名字"
-                  className="truncate text-left text-[14px] font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)]"
+                  className="truncate text-left text-[14px]/[20px] font-semibold text-[var(--ink-primary)] hover:text-[var(--accent)]"
                 >
                   {name}
                 </button>
               )}
-              <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
+              <p className="truncate text-[11px]/[16px] text-[var(--ink-tertiary)]">
                 {status?.online ? `在线 · ${hostName}` : "离线"}
                 {status?.busy ? " · 正在回复" : ""}
               </p>
@@ -196,13 +196,13 @@ export function AssistantDetailPopover({
 
         <Tabs defaultValue="overview" className="w-full gap-3">
           <TabsList className="grid w-full grid-cols-3 rounded-full bg-[var(--bg-subtle)] p-0.5">
-            <TabsTrigger value="overview" className="rounded-full text-[12px]">
+            <TabsTrigger value="overview" className="rounded-full text-[12px]/[18px]">
               概览
             </TabsTrigger>
-            <TabsTrigger value="watches" className="rounded-full text-[12px]">
+            <TabsTrigger value="watches" className="rounded-full text-[12px]/[18px]">
               巡检 ({watches.length})
             </TabsTrigger>
-            <TabsTrigger value="tasks" className="rounded-full text-[12px]">
+            <TabsTrigger value="tasks" className="rounded-full text-[12px]/[18px]">
               记录 ({tasks.length})
             </TabsTrigger>
           </TabsList>
@@ -211,7 +211,7 @@ export function AssistantDetailPopover({
           <TabsContent value="overview" className="mt-0 space-y-3">
             {/* Context & compact */}
             <div className="space-y-2 rounded-[14px] bg-[var(--bg-subtle)] p-3">
-              <div className="flex items-center justify-between text-[12px]">
+              <div className="flex items-center justify-between text-[12px]/[18px]">
                 <span className="text-[var(--ink-secondary)]">上下文用量</span>
                 <div className="flex items-center gap-2">
                   <span className="tabular-nums font-medium text-[var(--ink-primary)]">
@@ -238,7 +238,7 @@ export function AssistantDetailPopover({
             {/* Model select */}
             {modelInfo && modelInfo.models.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                   模型
                 </p>
                 <Select
@@ -248,7 +248,7 @@ export function AssistantDetailPopover({
                     void setAssistantModel(val, m?.efforts.at(-1) ?? null);
                   }}
                 >
-                  <SelectTrigger className="h-8 w-full text-[12.5px]">
+                  <SelectTrigger className="h-8 w-full text-[13px]/[20px]">
                     <SelectValue placeholder="选择模型" />
                   </SelectTrigger>
                   <SelectContent>
@@ -265,7 +265,7 @@ export function AssistantDetailPopover({
             {/* Effort */}
             {efforts.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                   思考强度
                 </p>
                 <ToggleGroup
@@ -287,7 +287,7 @@ export function AssistantDetailPopover({
 
             {/* Identity theme color swatches */}
             <div className="space-y-1.5">
-              <p className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+              <p className="text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
                 主题色
               </p>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -329,7 +329,7 @@ export function AssistantDetailPopover({
           {/* Watches Tab */}
           <TabsContent value="watches" className="mt-0 space-y-2.5">
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[11px] text-[var(--ink-tertiary)]">
+              <span className="text-[11px]/[16px] text-[var(--ink-tertiary)]">
                 定时提醒与主动检查
               </span>
               <Button
@@ -352,7 +352,7 @@ export function AssistantDetailPopover({
                   value={watchTitle}
                   onChange={(e) => setWatchTitle(e.target.value)}
                   placeholder="标题，例如：晚间复盘"
-                  className="h-8 text-[12px]"
+                  className="h-8 text-[12px]/[18px]"
                 />
                 <div className="flex items-center gap-1.5">
                   <ToggleGroup
@@ -366,10 +366,10 @@ export function AssistantDetailPopover({
                       }
                     }}
                   >
-                    <ToggleGroupItem value="schedule" className="px-2.5 text-[11.5px]">
+                    <ToggleGroupItem value="schedule" className="px-2.5 text-[12px]/[16px]">
                       定时
                     </ToggleGroupItem>
-                    <ToggleGroupItem value="check" className="px-2.5 text-[11.5px]">
+                    <ToggleGroupItem value="check" className="px-2.5 text-[12px]/[16px]">
                       间隔
                     </ToggleGroupItem>
                   </ToggleGroup>
@@ -377,14 +377,14 @@ export function AssistantDetailPopover({
                     value={watchTiming}
                     onChange={(e) => setWatchTiming(e.target.value)}
                     placeholder={watchKind === "schedule" ? "09:00" : "分钟"}
-                    className="h-8 flex-1 text-[12px]"
+                    className="h-8 flex-1 text-[12px]/[18px]"
                   />
                 </div>
                 <Input
                   value={watchInstruction}
                   onChange={(e) => setWatchInstruction(e.target.value)}
                   placeholder="指令说明（可选）"
-                  className="h-8 text-[12px]"
+                  className="h-8 text-[12px]/[18px]"
                 />
                 <div className="flex justify-end gap-1.5">
                   <Button
@@ -404,7 +404,7 @@ export function AssistantDetailPopover({
 
             <div className="space-y-1.5">
               {watches.length === 0 ? (
-                <p className="rounded-[14px] bg-[var(--bg-subtle)]/70 p-4 text-center text-[12px] text-[var(--ink-tertiary)]">
+                <p className="rounded-[14px] bg-[var(--bg-subtle)]/70 p-4 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   还没有定时巡检
                 </p>
               ) : (
@@ -416,16 +416,16 @@ export function AssistantDetailPopover({
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5">
                         <Clock className="size-3 shrink-0 text-[var(--accent)]" />
-                        <span className="truncate text-[12.5px] font-medium text-[var(--ink-primary)]">
+                        <span className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                           {w.title}
                         </span>
-                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]/[14px]">
                           {w.kind === "schedule"
                             ? w.at?.[0] ?? w.cron ?? "定时"
                             : `每 ${w.intervalMinutes ?? 15}m`}
                         </Badge>
                       </div>
-                      <p className="line-clamp-2 text-[11px] text-[var(--ink-tertiary)]">
+                      <p className="line-clamp-2 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {w.progress || w.instruction}
                       </p>
                     </div>
@@ -457,7 +457,7 @@ export function AssistantDetailPopover({
           {/* Tasks Tab */}
           <TabsContent value="tasks" className="mt-0 space-y-1.5">
             {tasks.length === 0 ? (
-              <p className="rounded-[14px] bg-[var(--bg-subtle)]/70 p-4 text-center text-[12px] text-[var(--ink-tertiary)]">
+              <p className="rounded-[14px] bg-[var(--bg-subtle)]/70 p-4 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
                 暂无任务记录
               </p>
             ) : (
@@ -482,12 +482,12 @@ export function AssistantDetailPopover({
                           )}
                         />
                       )}
-                      <span className="truncate text-[12.5px] font-medium text-[var(--ink-primary)]">
+                      <span className="truncate text-[13px]/[20px] font-medium text-[var(--ink-primary)]">
                         {t.title}
                       </span>
                     </div>
                     {t.summary && (
-                      <p className="line-clamp-2 text-[11px] text-[var(--ink-tertiary)]">
+                      <p className="line-clamp-2 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                         {t.summary}
                       </p>
                     )}

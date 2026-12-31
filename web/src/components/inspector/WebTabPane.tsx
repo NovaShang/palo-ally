@@ -97,7 +97,7 @@ export function WebTabPane({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="输入网址，例如 http://localhost:5173"
-            className="h-8 pl-8 text-[12px]"
+            className="h-8 pl-8 text-[12px]/[18px]"
           />
         </div>
 
@@ -154,10 +154,10 @@ export function WebTabPane({
             <Globe className="size-5 text-[var(--accent)]" />
           </div>
           <div className="space-y-1">
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">
+            <p className="text-[13px]/[20px] font-semibold text-[var(--ink-primary)]">
               在右侧栏打开网页
             </p>
-            <p className="text-[11.5px] text-[var(--ink-tertiary)]">
+            <p className="text-[12px]/[16px] text-[var(--ink-tertiary)]">
               切换其他标签时不会重载；部分外部站点可能限制内嵌浏览。
             </p>
           </div>
@@ -165,14 +165,14 @@ export function WebTabPane({
             <button
               type="button"
               onClick={() => commitUrl("http://localhost:5173")}
-              className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[12px]/[16px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               localhost:5173
             </button>
             <button
               type="button"
               onClick={() => commitUrl("https://example.com")}
-              className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[11.5px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="cursor-pointer rounded-full bg-[var(--bg-sheet)] px-3 py-1 text-[12px]/[16px] font-medium text-[var(--ink-primary)] shadow-[var(--shadow-tab)] transition-colors hover:bg-[var(--bg-hover)]"
             >
               example.com
             </button>

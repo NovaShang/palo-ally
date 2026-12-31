@@ -136,17 +136,17 @@ export function PendingTab() {
           }}
           className="w-full justify-start gap-1"
         >
-          <ToggleGroupItem value="scope" className="rounded-full px-2.5 text-[11.5px]">
+          <ToggleGroupItem value="scope" className="rounded-full px-2.5 text-[12px]/[16px]">
             {scopeLabel} ({scopedOpenCount})
           </ToggleGroupItem>
-          <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[11.5px]">
+          <ToggleGroupItem value="all" className="rounded-full px-2.5 text-[12px]/[16px]">
             全部 ({totalOpenCount})
           </ToggleGroupItem>
         </ToggleGroup>
       )}
 
       {openItems.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px] text-[var(--ink-tertiary)]">
+        <div className="flex flex-col items-center gap-2 rounded-[16px] bg-[var(--bg-subtle)]/70 p-6 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
           <p>
             {isScopedContext && scopeOnly
               ? `${scopeLabel}没有需要你拍板的事`
@@ -170,7 +170,7 @@ export function PendingTab() {
 
       {doneItems.length > 0 && (
         <div className="mt-1 space-y-1.5">
-          <p className="px-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+          <p className="px-1 text-[11px]/[16px] font-semibold text-[var(--ink-tertiary)]">
             最近处理过
           </p>
           <div className="flex flex-col gap-1 rounded-[16px] bg-[var(--bg-subtle)]/55 px-3 py-2">

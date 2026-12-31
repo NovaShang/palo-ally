@@ -323,15 +323,15 @@ export function Composer({
                     : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]",
                 )}
               >
-                <span className="shrink-0 font-mono text-[12.5px] font-semibold text-[var(--accent)]">
+                <span className="shrink-0 font-mono text-[13px]/[20px] font-semibold text-[var(--accent)]">
                   /{cmd.name}
                 </span>
                 {cmd.argumentHint && (
-                  <span className="shrink-0 font-mono text-[11px] text-[var(--ink-tertiary)]">
+                  <span className="shrink-0 font-mono text-[11px]/[16px] text-[var(--ink-tertiary)]">
                     {cmd.argumentHint}
                   </span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-secondary)]">
+                <span className="min-w-0 flex-1 truncate text-[12px]/[18px] text-[var(--ink-secondary)]">
                   {cmd.description}
                 </span>
               </button>
@@ -346,7 +346,7 @@ export function Composer({
           data-slot="queued-bar"
           className={cn(
             "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
-            isMain ? "mx-2 py-1 pr-1.5 pl-3.5 text-[12.5px]" : "mx-0.5 py-1 pr-1.5 pl-3 text-[11.5px]",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3.5 text-[13px]/[20px]" : "mx-0.5 py-1 pr-1.5 pl-3 text-[12px]/[16px]",
           )}
         >
           <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--status-working)]" />
@@ -362,7 +362,7 @@ export function Composer({
               size="xs"
               data-slot="queued-handle-now"
               onClick={() => void onHandleNow()}
-              className="h-6 shrink-0 px-2.5 text-[11.5px]"
+              className="h-6 shrink-0 px-2.5 text-[12px]/[16px]"
             >
               插队处理
             </Button>
@@ -374,7 +374,7 @@ export function Composer({
               variant="secondary"
               data-slot="queued-withdraw"
               onClick={() => void onWithdrawQueued(queuedList[0].id)}
-              className="h-6 shrink-0 bg-[var(--bg-hover)] px-2 text-[11.5px] hover:bg-[var(--bg-active)]"
+              className="h-6 shrink-0 bg-[var(--bg-hover)] px-2 text-[12px]/[16px] hover:bg-[var(--bg-active)]"
             >
               撤回
             </Button>
@@ -388,7 +388,7 @@ export function Composer({
           data-slot="reply-draft-bar"
           className={cn(
             "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
-            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[11.5px]",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]/[18px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[12px]/[16px]",
           )}
         >
           <CornerUpLeft className="size-3.5 shrink-0 text-[var(--accent)]" />
@@ -416,7 +416,7 @@ export function Composer({
           aria-live="polite"
           className={cn(
             "flex items-center gap-2 rounded-full bg-[var(--bg-composer)] shadow-[var(--shadow-composer)] ring-1 ring-[var(--ring-subtle)] animate-in fade-in-0 slide-in-from-bottom-1 duration-150",
-            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[11.5px]",
+            isMain ? "mx-2 py-1 pr-1.5 pl-3 text-[12px]/[18px]" : "mx-0.5 py-0.5 pr-1 pl-2.5 text-[12px]/[16px]",
           )}
         >
           {voice.listening ? (
@@ -430,7 +430,7 @@ export function Composer({
                 variant="secondary"
                 size="xs"
                 onClick={voice.stop}
-                className="h-5 shrink-0 px-2 text-[11px]"
+                className="h-5 shrink-0 px-2 text-[11px]/[16px]"
               >
                 {t("voice.stop")}
               </Button>
@@ -492,11 +492,11 @@ export function Composer({
                       <FileText className="size-3.5" />
                     </span>
                   )}
-                  <span className="max-w-[120px] truncate text-[11.5px] text-[var(--ink-primary)]">
+                  <span className="max-w-[120px] truncate text-[12px]/[16px] text-[var(--ink-primary)]">
                     {att.name ?? "图片"}
                   </span>
                   {att.size != null && att.kind !== "image" && (
-                    <span className="text-[10px] tabular-nums text-[var(--ink-tertiary)]">
+                    <span className="text-[10px]/[14px] tabular-nums text-[var(--ink-tertiary)]">
                       {formatBytes(att.size)}
                     </span>
                   )}
@@ -514,13 +514,13 @@ export function Composer({
               );
             })}
             {uploading && (
-              <span className="inline-flex items-center gap-1 px-1 text-[11.5px] text-[var(--ink-tertiary)]">
+              <span className="inline-flex items-center gap-1 px-1 text-[12px]/[16px] text-[var(--ink-tertiary)]">
                 <Loader2 className="size-3 animate-spin" />
                 上传中…
               </span>
             )}
             {uploadError && (
-              <span className="px-1 text-[11.5px] text-[var(--status-danger)]">
+              <span className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
                 {uploadError}
               </span>
             )}

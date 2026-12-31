@@ -37,7 +37,7 @@ function ImageAttachmentThumb({ att }: { att: Attachment }) {
 
   if (!url) {
     return (
-      <div className="flex h-20 w-24 items-center justify-center rounded-[12px] bg-[var(--bg-subtle)] text-[11px] text-[var(--ink-tertiary)]">
+      <div className="flex h-20 w-24 items-center justify-center rounded-[12px] bg-[var(--bg-subtle)] text-[11px]/[16px] text-[var(--ink-tertiary)]">
         图片加载中
       </div>
     );
@@ -93,11 +93,11 @@ function FileAttachmentChip({ att }: { att: Attachment }) {
     >
       <FileText className="size-4 shrink-0 text-[var(--accent)]" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-medium text-[var(--ink-primary)]">
+        <span className="block truncate text-[12px]/[18px] font-medium text-[var(--ink-primary)]">
           {att.name ?? "文件"}
         </span>
         {att.size != null && (
-          <span className="block text-[10.5px] tabular-nums text-[var(--ink-tertiary)]">
+          <span className="block text-[11px]/[16px] tabular-nums text-[var(--ink-tertiary)]">
             {formatBytes(att.size)}
           </span>
         )}

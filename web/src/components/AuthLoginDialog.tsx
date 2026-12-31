@@ -156,7 +156,7 @@ export function AuthLoginDialog() {
         {done ? (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <CheckCircle2 className="size-10 text-[var(--status-done)]" />
-            <p className="text-[14px] font-semibold text-[var(--ink-primary)]">
+            <p className="text-[14px]/[20px] font-semibold text-[var(--ink-primary)]">
               {doneText}
             </p>
             <Button type="button" onClick={closeLoginDialog} className="mt-2 px-6">
@@ -167,7 +167,7 @@ export function AuthLoginDialog() {
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             {/* Step 1: Authorize */}
             <div className="space-y-2 rounded-[18px] bg-[var(--bg-subtle)]/80 p-3.5">
-              <p className="text-[11.5px] font-semibold text-[var(--ink-secondary)]">
+              <p className="text-[12px]/[16px] font-semibold text-[var(--ink-secondary)]">
                 {purpose === "switching" && !wasExpired
                   ? "1. 授权（先在页面里切换账号）"
                   : "1. 打开授权页"}
@@ -210,7 +210,7 @@ export function AuthLoginDialog() {
                   重新开始
                 </Button>
               ) : (
-                <div className="flex items-center gap-2 text-[12px] text-[var(--ink-tertiary)]">
+                <div className="flex items-center gap-2 text-[12px]/[18px] text-[var(--ink-tertiary)]">
                   <Loader2 className="size-3.5 animate-spin" />
                   正在主机上准备登录…
                 </div>
@@ -222,7 +222,7 @@ export function AuthLoginDialog() {
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="auth-code-input"
-                  className="text-[11.5px] font-semibold text-[var(--ink-secondary)]"
+                  className="text-[12px]/[16px] font-semibold text-[var(--ink-secondary)]"
                 >
                   2. 粘贴授权码
                 </label>
@@ -232,7 +232,7 @@ export function AuthLoginDialog() {
                   size="xs"
                   disabled={!login?.url || checking}
                   onClick={() => void handlePaste()}
-                  className="h-6 gap-1 px-2 text-[11px]"
+                  className="h-6 gap-1 px-2 text-[11px]/[16px]"
                 >
                   <ClipboardPaste className="size-3" />
                   粘贴
@@ -245,27 +245,27 @@ export function AuthLoginDialog() {
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="粘贴授权页显示的代码"
                 disabled={!login?.url || checking}
-                className="h-9 font-mono text-[12px]"
+                className="h-9 font-mono text-[12px]/[18px]"
               />
 
               {checking && (
-                <p className="flex items-center gap-1.5 px-1 text-[11.5px] text-[var(--ink-tertiary)]">
+                <p className="flex items-center gap-1.5 px-1 text-[12px]/[16px] text-[var(--ink-tertiary)]">
                   <Loader2 className="size-3 animate-spin" />
                   正在验证并登录…
                 </p>
               )}
               {login?.state === "invalid" && (
-                <p className="px-1 text-[11.5px] text-[var(--status-danger)]">
+                <p className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
                   代码不对，请确认整段复制了。
                 </p>
               )}
               {login?.state === "failed" && (
-                <p className="px-1 text-[11.5px] text-[var(--status-danger)]">
+                <p className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
                   没登录成功：{login.error || "未知原因"}
                 </p>
               )}
               {localError && (
-                <p className="px-1 text-[11.5px] text-[var(--status-danger)]">
+                <p className="px-1 text-[12px]/[16px] text-[var(--status-danger)]">
                   {localError}
                 </p>
               )}

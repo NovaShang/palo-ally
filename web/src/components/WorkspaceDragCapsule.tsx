@@ -31,7 +31,7 @@ export function WorkspaceDragCapsule() {
           style={{ backgroundColor: drag.dotColor || "var(--status-idle)" }}
         />
       )}
-      <span className="truncate text-[12px] font-semibold">{drag.label}</span>
+      <span className="truncate text-[12px]/[18px] font-semibold">{drag.label}</span>
     </div>
   );
 }
