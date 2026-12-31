@@ -145,10 +145,25 @@ export const MarkdownContent = React.memo(function MarkdownContent({
   palId,
 }: MarkdownContentProps) {
   const openFileLink = useAppStore((s) => s.openFileLink);
+  const rootRef = React.useRef<HTMLDivElement>(null);
   const needsMath = hasMathSyntax(text);
   const [mathPlugins, setMathPlugins] = React.useState<MathPlugins | null>(() =>
     needsMath ? getCachedMathPlugins() : null,
   );
+
+  React.useLayoutEffect(() => {
+    if (!needsMath || !mathPlugins || !rootRef.current) return;
+    const blocks = rootRef.current.querySelectorAll<HTMLElement>(
+      ".katex-display, p:has(.katex)",
+    );
+    blocks.forEach((el) => {
+      el.style.minHeight = "";
+      const h = el.getBoundingClientRect().height;
+      if (h > 0) {
+        el.style.minHeight = `${Math.ceil(h / 2) * 2}px`;
+      }
+    });
+  }, [compact, mathPlugins, needsMath, text]);
 
   React.useEffect(() => {
     if (!needsMath || mathPlugins) return;
@@ -179,6 +194,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({
 
   return (
     <div
+      ref={rootRef}
       className={cn(
         "min-w-0 break-words text-[var(--ink-primary)]",
         compact

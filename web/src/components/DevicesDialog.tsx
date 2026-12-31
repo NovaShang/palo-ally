@@ -334,6 +334,7 @@ export function DevicesDialog() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
         data-slot="devices-dialog"
+        onOpenAutoFocus={(e) => e.preventDefault()}
         className="w-[calc(100%-2rem)] sm:max-w-[540px]"
       >
         <DialogHeader>

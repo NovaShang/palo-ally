@@ -42,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WORKSPACE_DROP_EVENT } from "@/components/WorkspaceDragCapsule";
+import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { LayoutNode, Pal, Workspace } from "@/protocol/types";
 import {
@@ -798,6 +799,7 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
   const effectiveZoomId =
     zoomedPaneId && leaves.includes(zoomedPaneId) ? zoomedPaneId : null;
   const chatSearchOpen = useAppStore((s) => s.chatSearchOpen);
+  const { t } = useI18n();
 
   // If search is opened while a document leaf is focused, focus the first chat leaf
   React.useEffect(() => {
@@ -1223,7 +1225,10 @@ export function WorkspaceSplitView({ workspace }: { workspace: Workspace }) {
           className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-0.5 py-0.5"
         >
           <span className="shrink-0 px-1 text-[11px]/[16px] font-medium text-[var(--ink-tertiary)]">
-            窄屏折叠 · {visibleColIndices.length}/{columns.length} 列
+            {t("ws.narrowCollapsed", {
+              shown: visibleColIndices.length,
+              total: columns.length,
+            })}
           </span>
           {columns.map((col, idx) => {
             const info = describeColumn(col);

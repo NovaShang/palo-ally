@@ -10,15 +10,19 @@ import {
   FolderPlus,
   Loader2,
   Search,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n";
+import { formatShortcut } from "@/lib/shortcuts";
 import { cn, shortPath, workspaceTitle } from "@/lib/utils";
 import type {
   FolderBrowseResult,
@@ -97,6 +101,7 @@ export function CreateAgentDialog() {
   const createPal = useAppStore((s) => s.createPal);
   const loadRecentFolders = useAppStore((s) => s.loadRecentFolders);
   const browseFolders = useAppStore((s) => s.browseFolders);
+  const { t } = useI18n();
 
   // Shared dialog state
   const [submitting, setSubmitting] = React.useState(false);
@@ -351,28 +356,29 @@ export function CreateAgentDialog() {
 
         {isWorkspace ? (
           <form onSubmit={(e) => void handleCreateWorkspace(e)} className="flex flex-col">
-            <header className="grid h-12 shrink-0 grid-cols-[76px_1fr_76px] items-center px-3.5">
-              <div className="flex items-center justify-start">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={closeCreateDialog}
-                >
-                  取消
-                </Button>
-              </div>
-              <DialogTitle className="truncate text-center text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
-                新建工作区
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
+              <DialogTitle className="truncate text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
+                {t("create.wsTitle")}
               </DialogTitle>
-              <div className="flex items-center justify-end">
+              <div className="flex items-center gap-1.5">
                 <Button
                   type="submit"
                   size="xs"
                   disabled={chosenIds.size === 0 || submitting}
                 >
-                  创建
+                  {t("create.submit")}
                 </Button>
+                <DialogClose asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t("common.close")}
+                    className="text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </DialogClose>
               </div>
             </header>
 
@@ -580,21 +586,21 @@ export function CreateAgentDialog() {
           </div>
         ) : (
           <div className="flex flex-col">
-            <header className="grid h-12 shrink-0 grid-cols-[76px_1fr_76px] items-center px-3.5">
-              <div className="flex items-center justify-start">
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
+              <DialogTitle className="truncate text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
+                {t("create.agentTitle")}
+              </DialogTitle>
+              <DialogClose asChild>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  onClick={closeCreateDialog}
+                  size="icon-xs"
+                  aria-label={t("common.close")}
+                  className="text-[var(--ink-tertiary)] hover:text-[var(--ink-primary)]"
                 >
-                  取消
+                  <X className="size-4" />
                 </Button>
-              </div>
-              <DialogTitle className="truncate text-center text-[15px]/[22px] font-semibold text-[var(--ink-primary)]">
-                新建 agent
-              </DialogTitle>
-              <div />
+              </DialogClose>
             </header>
 
             <div className="px-4 pt-0.5 pb-2.5">
@@ -713,7 +719,7 @@ export function CreateAgentDialog() {
                 <p className="px-3 pt-1 pb-1 text-[11px]/[16px] text-[var(--ink-tertiary)]">
                   {createDialog.workspaceId
                     ? `将加入工作区「${workspaceTitle(contextWorkspace, pals)}」`
-                    : `⌘↩ 加到工作区「${workspaceTitle(contextWorkspace, pals)}」`}
+                    : `${formatShortcut(["mod", "↩"])} 加到工作区「${workspaceTitle(contextWorkspace, pals)}」`}
                 </p>
               )}
             </div>

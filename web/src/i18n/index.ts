@@ -346,6 +346,13 @@ export const MESSAGES = {
     "web.openExternal": "在新标签页打开",
     "web.emptyTitle": "在右侧栏打开网页",
     "web.emptyDesc": "切换其他标签时不会重载；部分外部站点可能限制内嵌浏览。",
+    "files.addFolder": "目录",
+    "files.searchPlaceholder": "搜索文件…",
+    "files.empty": "空目录",
+    "ws.narrowCollapsed": "窄屏折叠 · {shown}/{total} 列",
+    "create.agentTitle": "新建 agent",
+    "create.wsTitle": "新建工作区",
+    "create.submit": "创建",
   },
   en: {
     // Common
@@ -690,6 +697,13 @@ export const MESSAGES = {
     "web.openExternal": "Open in new tab",
     "web.emptyTitle": "Open a web page here",
     "web.emptyDesc": "Pages stay alive across tabs; some sites block iframe embedding.",
+    "files.addFolder": "Folder",
+    "files.searchPlaceholder": "Search files…",
+    "files.empty": "Empty folder",
+    "ws.narrowCollapsed": "Narrow split · {shown}/{total} cols",
+    "create.agentTitle": "New Agent",
+    "create.wsTitle": "New Workspace",
+    "create.submit": "Create",
   },
 } as const;
 

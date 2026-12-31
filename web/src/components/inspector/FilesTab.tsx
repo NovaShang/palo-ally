@@ -28,6 +28,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useI18n } from "@/i18n";
 import { cn, shortPath } from "@/lib/utils";
 import type { FileEntry, FileScope } from "@/protocol/types";
 import { useAppStore } from "@/store/appStore";
@@ -217,6 +218,7 @@ export function FilesTab() {
   const openFilePreview = useAppStore((s) => s.openFilePreview);
   const keepFileAsArtifact = useAppStore((s) => s.keepFileAsArtifact);
   const removeFavoriteFolder = useAppStore((s) => s.removeFavoriteFolder);
+  const { t } = useI18n();
 
   const [query, setQuery] = React.useState("");
   const [addFolderOpen, setAddFolderOpen] = React.useState(false);
@@ -349,7 +351,7 @@ export function FilesTab() {
             setQuery(e.target.value);
             void searchFiles(e.target.value);
           }}
-          placeholder="搜索文件…"
+          placeholder={t("files.searchPlaceholder")}
           className="h-8 pr-3 pl-8 text-[12px]/[18px]"
         />
       </div>
@@ -443,7 +445,7 @@ export function FilesTab() {
           )
         ) : fileEntries.length === 0 ? (
           <div className="rounded-[16px] bg-[var(--bg-subtle)]/65 p-5 text-center text-[12px]/[18px] text-[var(--ink-tertiary)]">
-            空目录
+            {t("files.empty")}
           </div>
         ) : (
           fileEntries.map((entry) => {

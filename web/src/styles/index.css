@@ -120,8 +120,11 @@
 }
 
 .katex-display {
-  margin: 0.5rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  margin: 8px 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.25rem 0;
+  padding: 4px 0;
 }

@@ -6,6 +6,7 @@
   /* Core surfaces */
   --bg-chrome: #F2F3F6;
   --bg-sheet: #FFFFFF;
+  --bg-popover: #FFFFFF;
   --bg-sheet-rgb: 255, 255, 255;
   --bg-chrome-rgb: 242, 243, 246;
   --bg-subtle: #F4F5F8;
@@ -26,6 +27,7 @@
 
   /* Subtle strokes (avoid unnecessary divider lines; use tonal separation first) */
   --ring-subtle: rgba(22, 23, 27, 0.06);
+  --ring-popover: rgba(22, 23, 27, 0.08);
   --ring-hover: rgba(22, 23, 27, 0.11);
   --ring-focus: color-mix(in srgb, var(--accent) 45%, transparent);
   --divider-soft: rgba(22, 23, 27, 0.05);
@@ -129,6 +131,7 @@
 
   --bg-chrome: #101014;
   --bg-sheet: #19191E;
+  --bg-popover: #22222A;
   --bg-sheet-rgb: 25, 25, 30;
   --bg-chrome-rgb: 16, 16, 20;
   --bg-subtle: #212128;
@@ -146,6 +149,7 @@
   --ink-on-accent: #FFFFFF;
 
   --ring-subtle: rgba(255, 255, 255, 0.07);
+  --ring-popover: rgba(255, 255, 255, 0.11);
   --ring-hover: rgba(255, 255, 255, 0.13);
   --divider-soft: rgba(255, 255, 255, 0.06);
 
